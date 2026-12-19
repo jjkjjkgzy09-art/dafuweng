@@ -46,9 +46,7 @@ export type TurnPhase = "preRoll" | "awaitBuy" | "awaitBuild" | "awaitPay" | "po
 
 export type PropertyKind =
   | "residential"
-  | "commercial"
   | "resort"
-  | "workshop"
   | "nightmarket"
   | "signature";
 

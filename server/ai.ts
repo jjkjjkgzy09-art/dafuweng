@@ -15,7 +15,7 @@ import {
   currentPlayer,
 } from "./game";
 
-const TYPE_CYCLE: PropertyKind[] = ["signature", "residential", "commercial", "resort", "nightmarket", "workshop"];
+const TYPE_CYCLE: PropertyKind[] = ["signature", "residential", "resort", "nightmarket"];
 
 function richestRival(state: GameState, me: PlayerState): PlayerState | undefined {
   return [...state.players]

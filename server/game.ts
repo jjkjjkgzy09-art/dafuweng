@@ -29,8 +29,8 @@ import {
 import { RAIL_IDS, TILES, regionTiles, tileById } from "../shared/board";
 import { CARDS, randomCard } from "../shared/cards";
 import { emptyHoldings, initialStocks } from "../shared/stocks";
-import { buildCost, propertyLabel, signatureOf } from "../shared/properties";
-import { commercialTaxRate, computeCityToll } from "./tolls";
+import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../shared/properties";
+import { computeCityToll } from "./tolls";
 import type {
   AvatarId,
   BannerState,
@@ -503,17 +503,6 @@ function advanceTurn(state: GameState) {
       }
     }
     if (state.round > 1 && state.round % GLOBAL_EVENT_EVERY === 0) applyGlobalEvent(state);
-    if (state.round % 2 === 0) {
-      for (const rt of state.tiles) {
-        if (rt.propertyType === "workshop" && rt.level > 0 && rt.ownerId && !rt.mortgaged) {
-          const owner = playerById(state, rt.ownerId);
-          if (owner && !owner.bankrupt) {
-            giveCard(owner, 1);
-            log(state, `${owner.name} 的黑市作坊悄悄产出一张 ${CARDS[owner.cards[owner.cards.length - 1]!].name}。`);
-          }
-        }
-      }
-    }
     log(state, `—— 第 ${state.round} 轮 ——`);
   }
   beginTurn(state);
@@ -917,6 +906,7 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
   let kind = rt.propertyType;
   if (rt.level <= 0) {
     if (!propertyType) return "请选择房产类型";
+    if (!PROPERTY_TYPES.some((pt) => pt.id === propertyType)) return "请选择房产类型";
     if (propertyType === "signature" && !signatureOf(def.name)) return "该城没有限定建筑";
     kind = propertyType;
   }
@@ -1039,7 +1029,7 @@ export function actionUseCard(
     const t = opts.targetId ? playerById(state, opts.targetId) : undefined;
     if (!t || t.bankrupt || t.id === p.id) return "请选择对手";
     consume();
-    const rate = commercialTaxRate(state, t.id);
+    const rate = CARD_TAX_RATE;
     const tax = Math.round(t.cash * rate);
     charge(state, t, tax, `被 ${p.name} 查税`, null);
     banner(state, { title: "查税卡", text: `${t.name} 被举报，上交 ${Math.round(rate * 100)}% 现金！`, tone: "sabotage" });

@@ -1,12 +1,10 @@
 import { regionTiles, tileById } from "../shared/board";
 import {
-  COMMERCIAL_MULT,
   LAND_MULT,
   NIGHT_MULT,
   RESIDENTIAL_MULT,
   RESORT_MULT,
   SIGNATURE_MULT,
-  WORKSHOP_MULT,
   signatureOf,
 } from "../shared/properties";
 import type { GameState, PlayerState, PropertyKind } from "../shared/types";
@@ -16,10 +14,6 @@ function ownsRegion(state: GameState, ownerId: string, region: NonNullable<Retur
     const rt = state.tiles[t.id]!;
     return rt.ownerId === ownerId && !rt.mortgaged;
   });
-}
-
-function regionOwnedCount(state: GameState, ownerId: string, region: NonNullable<ReturnType<typeof tileById>["region"]>): number {
-  return regionTiles(region).filter((t) => state.tiles[t.id]!.ownerId === ownerId && !state.tiles[t.id]!.mortgaged).length;
 }
 
 function stockValue(state: GameState, p: PlayerState): number {
@@ -52,9 +46,7 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
   const kind: PropertyKind | null = rt.level > 0 ? rt.propertyType : null;
   let mult = LAND_MULT;
   if (kind === "residential") mult = RESIDENTIAL_MULT[rt.level]!;
-  else if (kind === "commercial") mult = COMMERCIAL_MULT[rt.level]!;
   else if (kind === "resort") mult = RESORT_MULT[rt.level]!;
-  else if (kind === "workshop") mult = WORKSHOP_MULT[rt.level]!;
   else if (kind === "nightmarket") mult = NIGHT_MULT[rt.level]!;
   else if (kind === "signature") mult = SIGNATURE_MULT[rt.level]!;
   else if (rt.level > 0) mult = RESIDENTIAL_MULT[rt.level]!;
@@ -75,18 +67,6 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
   if (kind === "residential" && rt.level >= 4) {
     toll = Math.round(toll * 1.25);
     notes.push("顶奢豪宅满级加价");
-  }
-
-  if (kind === "commercial" && def.region) {
-    const extra = Math.max(0, regionOwnedCount(state, rt.ownerId, def.region) - 1);
-    if (extra > 0) {
-      toll = Math.round(toll * (1 + extra * 0.22));
-      notes.push(`网红商圈连锁+${extra}`);
-    }
-    if (state.event?.id === "boom") {
-      toll = Math.round(toll * 1.5);
-      notes.push("商圈吃到楼市红利");
-    }
   }
 
   if (kind === "resort" && rt.level >= 1) {
@@ -247,9 +227,4 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
   }
 
   return { toll: Math.max(0, Math.round(toll)), note: notes.join(" · "), skipTurn };
-}
-
-export function commercialTaxRate(state: GameState, playerId: string): number {
-  const n = state.tiles.filter((t) => t.ownerId === playerId && t.propertyType === "commercial" && t.level > 0).length;
-  return Math.min(0.45, 0.25 + n * 0.05);
 }

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: china-monopoly-3d
+    name: china-monopoly-pixel
     runtime: node
     plan: free
     buildCommand: npm install && npm run build
