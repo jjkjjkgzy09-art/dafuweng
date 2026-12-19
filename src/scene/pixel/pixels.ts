@@ -1,5 +1,5 @@
 export const PIXEL_FONT =
-  '"WenQuanYi Micro Hei","Noto Sans SC","PingFang SC","Microsoft YaHei","Droid Sans Fallback",sans-serif';
+  '"WenQuanYi Micro Hei","Noto Sans SC","Noto Color Emoji","PingFang SC","Microsoft YaHei","Droid Sans Fallback",sans-serif';
 
 export function makeCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement("canvas");
@@ -104,6 +104,7 @@ export async function ensurePixelFont() {
     await Promise.all([
       document.fonts.load(`800 16px ${PIXEL_FONT}`),
       document.fonts.load(`700 12px ${PIXEL_FONT}`),
+      document.fonts.load(`800 12px "Noto Color Emoji"`),
       document.fonts.ready,
     ]);
   } catch {

@@ -43,6 +43,14 @@ try {
   await page.getByTestId("game-root").waitFor({ timeout: 15000 });
   await page.waitForTimeout(1800);
 
+  const lotteryPrompt = page.getByTestId("lottery-round-prompt");
+  await lotteryPrompt.waitFor({ timeout: 8000 });
+  const lotteryText = await lotteryPrompt.innerText();
+  if (!lotteryText.includes("本轮要花 ¥200 买彩票吗")) throw new Error(`lottery prompt missing: ${lotteryText}`);
+  await shot(page, "garden_mobile_lottery_prompt_390x844.png");
+  await page.getByTestId("lottery-prompt-skip").click();
+  await lotteryPrompt.waitFor({ state: "hidden" });
+
   const cities = await page.getByTestId("board-city-list").innerText();
   for (const city of ["保定", "杭州", "大连", "牡丹江", "桂林"]) {
     if (!cities.includes(city)) throw new Error(`missing city ${city}`);
@@ -65,6 +73,46 @@ try {
   await shot(page, "polish_mobile_fullboard_390x844.png");
 
   const canvas = page.getByTestId("pixel-board");
+  const tapTile = async (tileId) => {
+    const TILE = 64;
+    const cam = await canvas.evaluate((el) => ({
+      x: Number(el.dataset.camX),
+      y: Number(el.dataset.camY),
+      zoom: Number(el.dataset.camZoom),
+    }));
+    const i = ((tileId % 48) + 48) % 48;
+    let col = 0;
+    let row = 0;
+    if (i <= 12) {
+      col = 12 - i;
+      row = 12;
+    } else if (i <= 24) {
+      col = 0;
+      row = 12 - (i - 12);
+    } else if (i <= 36) {
+      col = i - 24;
+      row = 0;
+    } else {
+      col = 12;
+      row = i - 36;
+    }
+    const wx = col * TILE + TILE / 2;
+    const wy = row * TILE + TILE / 2;
+    const boxNow = await canvas.boundingBox();
+    if (!boxNow) throw new Error("pixel board missing for tile tap");
+    const sx = (wx - cam.x) * cam.zoom + boxNow.width / 2;
+    const sy = (wy - cam.y) * cam.zoom + boxNow.height / 2;
+    await page.mouse.click(boxNow.x + sx, boxNow.y + sy);
+  };
+  await tapTile(27);
+  await page.getByTestId("tile-inspect").waitFor({ timeout: 4000 });
+  const tileCard = await page.getByTestId("tile-inspect").innerText();
+  if (!tileCard.includes("广州南站") && !tileCard.includes("高铁")) {
+    throw new Error(`tile info card incomplete: ${tileCard}`);
+  }
+  await shot(page, "garden_mobile_tile_info_390x844.png");
+  await page.getByTestId("tile-inspect-dismiss").click();
+
   const readCam = async () =>
     canvas.evaluate((el) => ({
       x: Number(el.dataset.camX),
@@ -175,6 +223,11 @@ try {
       await page.getByTestId("skip-build").click();
       continue;
     }
+    if (await page.getByTestId("lottery-prompt-skip").count()) {
+      await page.getByTestId("lottery-prompt-skip").click();
+      await page.waitForTimeout(200);
+      continue;
+    }
     if (await page.getByTestId("roll-dice").count()) {
       await page.getByTestId("roll-dice").click();
       const fx = page.getByTestId("dice-fx");
@@ -213,6 +266,50 @@ try {
     await page.waitForTimeout(700);
   }
   if (!built) throw new Error("did not reach property picker");
+
+  let upgradeShot = false;
+  for (let step = 0; step < 80 && !upgradeShot; step++) {
+    if (await page.getByTestId("lottery-prompt-skip").count()) {
+      await page.getByTestId("lottery-prompt-skip").click();
+      await page.waitForTimeout(200);
+      continue;
+    }
+    if (await page.getByTestId("upgrade-property").count()) {
+      const hint = await page.getByTestId("turn-hint").innerText();
+      if (!hint.includes("升级")) throw new Error(`upgrade hint missing: ${hint}`);
+      await page.getByTestId("fit-board").click();
+      await page.waitForTimeout(300);
+      await shot(page, "garden_mobile_fullboard_390x844.png");
+      upgradeShot = true;
+      break;
+    }
+    if (await page.getByTestId("buy-city").count()) {
+      await page.getByTestId("buy-city").click();
+      await page.waitForTimeout(300);
+      continue;
+    }
+    if (await page.getByTestId("build-picker").count()) {
+      await page.getByTestId("skip-build").click({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      continue;
+    }
+    if (await page.getByTestId("roll-dice").count()) {
+      await page.getByTestId("roll-dice").click();
+      await page.waitForTimeout(1600);
+      continue;
+    }
+    if (await page.getByTestId("end-turn").count()) {
+      await page.getByTestId("end-turn").click();
+      await page.waitForTimeout(500);
+      continue;
+    }
+    if (await page.getByTestId("tile-prompt-dismiss").count()) {
+      await page.getByTestId("tile-prompt-dismiss").click();
+      continue;
+    }
+    await page.waitForTimeout(600);
+  }
+  if (!upgradeShot) throw new Error("did not reach upgrade prompt with 升级房产 button");
   if (!fs.existsSync(path.join(ART, "mobile_dice_fx_390x844.png"))) {
     throw new Error("dice fx screenshot missing");
   }

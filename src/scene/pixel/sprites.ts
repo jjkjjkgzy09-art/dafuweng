@@ -373,14 +373,14 @@ function ensureIcons() {
     [
       "................",
       "......kkkk......",
-      ".....kwwwwk.....",
-      "....kwwwwwwk....",
-      "...kwwkwwkwwk...",
-      "..kwwwwwwwwwwk..",
-      ".kwwwwwwwwwwwwk.",
-      "kwwwwwwwwwwwwwwk",
-      ".kkwwwwwwwwwwkk.",
-      "...kkwwwwwwkk...",
+      ".....kyyyyk.....",
+      "....kyyyyyyk....",
+      "...kyykyykyyk...",
+      "..kyyyyyyyyyyk..",
+      ".kyyyyyyyyyyyyk.",
+      "kyyyyyyyyyyyyyyk",
+      ".kkyyyyyyyyyykk.",
+      "...kkyyyyyykk...",
       ".....kkkkkk.....",
       "................",
       "................",
@@ -388,7 +388,7 @@ function ensureIcons() {
       "................",
       "................",
     ],
-    { w: "#f4f1ea" },
+    { y: "#f6d36a" },
   );
   ICONS.roadblock = icon(
     [

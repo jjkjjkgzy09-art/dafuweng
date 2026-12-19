@@ -1,257 +1,460 @@
 import { INTERIOR } from "./layout";
-import { drawSprite, hash2, makeCanvas, px } from "./pixels";
-import { getIcon } from "./sprites";
+import { drawCrispText, hash2, makeCanvas, px } from "./pixels";
 
-const GRASS = ["#6fbf55", "#63b34c", "#79c85e", "#5aaa45", "#84d066"];
-const DIRT = ["#c9a06a", "#be945c", "#d4ae78"];
-const STONE = ["#cfc6b4", "#c2b8a4", "#d8d0c0"];
-const WATER = ["#3d8ec4", "#4aa3d8", "#2f7aaf"];
+const GRASS = ["#5aaa45", "#4f9a3c", "#63b34c", "#3f8a34", "#79c85e", "#6fbf55"];
+const MOSS = ["#3d7a32", "#2f6a2a", "#4a8a38"];
+const FLOWER = ["#f4a0b5", "#f7c4a8", "#d4a0e8", "#ffe08a", "#ff8fab", "#fff4d6"];
+const WOOD = "#8d5524";
+const WOOD_DK = "#6b3e26";
+const WOOD_LT = "#c9a06a";
+const OUT = "#3b2414";
 
 export interface TownCache {
   canvas: HTMLCanvasElement;
   waterMask: Uint8Array;
   lanterns: { x: number; y: number }[];
-  ducks: { x: number; y: number; phase: number }[];
-  clouds: { x: number; y: number; s: number }[];
-}
-
-function riverY(x: number): number {
-  return 210 + Math.sin(x / 46) * 38 + Math.sin(x / 19) * 12;
-}
-
-function inRiver(x: number, y: number): boolean {
-  const cy = riverY(x);
-  const w = 18 + Math.sin(x / 30) * 4;
-  return Math.abs(y - cy) < w;
+  mushrooms: { x: number; y: number }[];
+  fairy: { x: number; y: number; phase: number }[];
+  ribbons: { x: number; y: number; c: string; phase: number; s: number }[];
 }
 
 function inPond(x: number, y: number): boolean {
-  const dx = x - 520;
-  const dy = y - 470;
-  return dx * dx / 1.3 + dy * dy < 52 * 52;
+  const dx = (x - 498) / 1.18;
+  const dy = y - 478;
+  const r = 78 + Math.sin(x / 18) * 4 + Math.cos(y / 16) * 3;
+  return dx * dx + dy * dy < r * r;
+}
+
+function pondEdge(x: number, y: number): boolean {
+  if (!inPond(x, y)) return false;
+  return !inPond(x + 3, y) || !inPond(x - 3, y) || !inPond(x, y + 3) || !inPond(x, y - 3);
+}
+
+function drawGrassTuft(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number) {
+  const n = hash2(x, y, seed);
+  const dark = n > 0.55 ? "#2f6a2a" : "#3d7a32";
+  const mid = n > 0.4 ? "#4f9a3c" : "#5aaa45";
+  const lite = "#84d066";
+  px(ctx, x, y + 4, 10, 6, dark);
+  px(ctx, x + 1, y + 2, 3, 6, mid);
+  px(ctx, x + 4, y, 3, 8, lite);
+  px(ctx, x + 7, y + 1, 3, 7, mid);
+  if (n > 0.72) px(ctx, x + 3, y + 3, 2, 2, FLOWER[Math.floor(n * FLOWER.length)]!);
+}
+
+function drawWildflower(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  px(ctx, x + 2, y + 4, 2, 5, "#2f6a2a");
+  px(ctx, x, y + 1, 6, 4, color);
+  px(ctx, x + 1, y, 4, 2, color);
+  px(ctx, x + 2, y + 2, 2, 2, "#fff4d6");
+}
+
+function drawSteppingStone(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number) {
+  const n = hash2(x, y, seed);
+  const w = 16 + Math.floor(n * 8);
+  const h = 12 + Math.floor(hash2(y, x, seed + 3) * 5);
+  px(ctx, x, y, w, h, OUT);
+  px(ctx, x + 1, y + 1, w - 2, h - 2, n > 0.5 ? "#d8c49a" : "#c9b48a");
+  px(ctx, x + 2, y + 2, w - 5, 2, "#efe0c0");
+  px(ctx, x + 2, y + h - 3, w - 4, 1, "#a89068");
+}
+
+function drawBigTree(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: "oak" | "peach" | "pine",
+) {
+  const canopy = kind === "peach" ? ["#f4a0b5", "#e07890", "#ffd0dc"] : kind === "pine" ? ["#2f6e38", "#245828", "#4f9a4a"] : ["#3d8c3a", "#2f6e38", "#5aaa45", "#84d066"];
+  px(ctx, x + 28, y + 62, 14, 28, OUT);
+  px(ctx, x + 30, y + 64, 10, 26, "#8a5a32");
+  px(ctx, x + 32, y + 64, 3, 26, "#c9a06a");
+  px(ctx, x + 22, y + 84, 26, 6, "#5a3a22");
+  if (kind === "pine") {
+    for (let i = 0; i < 5; i++) {
+      const w = 28 + i * 12;
+      const yy = y + 8 + i * 12;
+      px(ctx, x + 36 - w / 2, yy, w, 14, OUT);
+      px(ctx, x + 37 - w / 2, yy + 1, w - 2, 12, canopy[i % canopy.length]!);
+      px(ctx, x + 40 - w / 2, yy + 2, w - 10, 3, canopy[2]!);
+    }
+  } else {
+    const blobs: [number, number, number, number][] = [
+      [8, 18, 52, 36],
+      [0, 28, 36, 30],
+      [32, 26, 38, 32],
+      [14, 6, 40, 28],
+      [20, 34, 32, 24],
+    ];
+    for (const [bx, by, bw, bh] of blobs) {
+      px(ctx, x + bx, y + by, bw, bh, OUT);
+      px(ctx, x + bx + 2, y + by + 2, bw - 4, bh - 4, canopy[0]!);
+      px(ctx, x + bx + 4, y + by + 3, bw - 12, 6, canopy[2] ?? canopy[1]!);
+      px(ctx, x + bx + 6, y + by + bh - 8, bw - 10, 4, canopy[1]!);
+    }
+  }
+}
+
+function drawChristmasTree(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  px(ctx, x + 34, y + 108, 16, 22, OUT);
+  px(ctx, x + 36, y + 110, 12, 20, "#8a5a32");
+  const layers = [
+    [18, 18, 48],
+    [10, 40, 64],
+    [4, 64, 76],
+    [0, 88, 84],
+  ] as [number, number, number][];
+  for (const [ox, oy, w] of layers) {
+    px(ctx, x + ox, y + oy, w, 28, OUT);
+    px(ctx, x + ox + 2, y + oy + 2, w - 4, 24, "#1f6a32");
+    px(ctx, x + ox + 6, y + oy + 4, w - 16, 6, "#3d9a4a");
+    px(ctx, x + ox + 8, y + oy + 18, w - 18, 4, "#165428");
+  }
+  const ornaments: [number, number, string][] = [
+    [28, 30, "#e23b3b"],
+    [48, 36, "#f6d36a"],
+    [22, 54, "#4dabf7"],
+    [54, 58, "#e23b3b"],
+    [36, 50, "#f6d36a"],
+    [18, 78, "#f6d36a"],
+    [58, 82, "#e23b3b"],
+    [40, 74, "#4dabf7"],
+    [30, 96, "#e23b3b"],
+    [52, 98, "#f6d36a"],
+  ];
+  for (const [ox, oy, c] of ornaments) {
+    px(ctx, x + ox, y + oy, 6, 6, OUT);
+    px(ctx, x + ox + 1, y + oy + 1, 4, 4, c);
+    px(ctx, x + ox + 2, y + oy + 1, 2, 1, "#fff8ee");
+  }
+  px(ctx, x + 38, y + 4, 8, 16, OUT);
+  px(ctx, x + 40, y + 2, 4, 6, "#f6d36a");
+  px(ctx, x + 34, y + 8, 16, 6, "#f6d36a");
+  px(ctx, x + 36, y + 6, 12, 4, "#fff4c8");
+  px(ctx, x + 40, y + 8, 4, 4, "#fff8ee");
+}
+
+function drawPavilion(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  px(ctx, x + 8, y + 78, 132, 18, OUT);
+  px(ctx, x + 10, y + 80, 128, 14, "#8a5a32");
+  px(ctx, x + 18, y + 42, 112, 40, OUT);
+  px(ctx, x + 20, y + 44, 108, 36, "#f3e0b8");
+  px(ctx, x + 22, y + 46, 104, 4, "#fff4d6");
+  px(ctx, x + 4, y + 28, 140, 18, OUT);
+  px(ctx, x + 6, y + 30, 136, 14, "#c44536");
+  px(ctx, x + 18, y + 16, 112, 16, OUT);
+  px(ctx, x + 20, y + 18, 108, 12, "#a83228");
+  px(ctx, x + 40, y + 6, 68, 14, OUT);
+  px(ctx, x + 42, y + 8, 64, 10, "#c44536");
+  px(ctx, x + 68, y, 12, 10, "#f6d36a");
+  px(ctx, x + 70, y + 2, 8, 6, "#fff4c8");
+  px(ctx, x + 28, y + 50, 18, 16, OUT);
+  px(ctx, x + 30, y + 52, 14, 12, "#f6d36a");
+  px(ctx, x + 32, y + 54, 10, 8, "#fff4c8");
+  px(ctx, x + 64, y + 50, 18, 16, OUT);
+  px(ctx, x + 66, y + 52, 14, 12, "#f6d36a");
+  px(ctx, x + 68, y + 54, 10, 8, "#fff4c8");
+  px(ctx, x + 100, y + 50, 18, 16, OUT);
+  px(ctx, x + 102, y + 52, 14, 12, "#f6d36a");
+  px(ctx, x + 104, y + 54, 10, 8, "#fff4c8");
+  px(ctx, x + 66, y + 62, 16, 20, OUT);
+  px(ctx, x + 68, y + 64, 12, 18, "#8a5a32");
+  px(ctx, x + 24, y + 40, 6, 42, "#3d8c3a");
+  px(ctx, x + 118, y + 38, 6, 44, "#3d8c3a");
+  px(ctx, x + 20, y + 48, 10, 6, "#5aaa45");
+  px(ctx, x + 116, y + 52, 12, 6, "#5aaa45");
+  px(ctx, x + 22, y + 60, 8, 8, "#4f9a3c");
+  px(ctx, x + 118, y + 66, 10, 8, "#4f9a3c");
+  drawCrispText(ctx, "园", x + 74, y + 36, { size: 11, color: "#fff4d6" });
+}
+
+function drawMushroom(ctx: CanvasRenderingContext2D, x: number, y: number, cap: string) {
+  px(ctx, x + 10, y + 22, 10, 16, OUT);
+  px(ctx, x + 12, y + 24, 6, 14, "#f3e0b8");
+  px(ctx, x + 2, y + 8, 28, 18, OUT);
+  px(ctx, x + 4, y + 10, 24, 14, cap);
+  px(ctx, x + 8, y + 12, 8, 4, "#fff4d6");
+  px(ctx, x + 18, y + 16, 5, 4, "#fff4d6");
+  px(ctx, x + 6, y + 18, 4, 3, "#fff8ee");
+}
+
+function drawSunflower(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  px(ctx, x + 10, y + 28, 4, 28, "#2f6a2a");
+  px(ctx, x + 4, y + 40, 10, 4, "#3d8c3a");
+  px(ctx, x + 12, y + 46, 10, 4, "#3d8c3a");
+  px(ctx, x + 2, y + 8, 22, 22, OUT);
+  px(ctx, x + 4, y + 10, 18, 18, "#f0c14a");
+  px(ctx, x + 8, y + 14, 10, 10, "#8a5a32");
+  px(ctx, x + 10, y + 16, 6, 6, "#c9843a");
+}
+
+function drawPotPlant(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  px(ctx, x + 4, y + 22, 18, 14, OUT);
+  px(ctx, x + 6, y + 24, 14, 10, "#c45c1a");
+  px(ctx, x + 8, y + 26, 10, 3, "#e07a2f");
+  px(ctx, x + 2, y + 8, 22, 16, OUT);
+  px(ctx, x + 4, y + 10, 18, 12, "#3d8c3a");
+  px(ctx, x + 8, y + 6, 10, 10, "#5aaa45");
+  px(ctx, x + 10, y + 12, 4, 4, "#f4a0b5");
+}
+
+function drawLanternPost(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  px(ctx, x + 10, y + 18, 4, 28, OUT);
+  px(ctx, x + 11, y + 20, 2, 26, "#8a5a32");
+  px(ctx, x + 4, y + 4, 16, 16, OUT);
+  px(ctx, x + 6, y + 6, 12, 12, "#e23b3b");
+  px(ctx, x + 8, y + 8, 8, 8, "#f6d36a");
+  px(ctx, x + 10, y + 10, 4, 4, "#fff4c8");
+}
+
+function drawGarland(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
+  const steps = 18;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = x0 + (x1 - x0) * t;
+    const sag = Math.sin(t * Math.PI) * 16;
+    const y = y0 + (y1 - y0) * t + sag;
+    const c = i % 3 === 0 ? "#e23b3b" : i % 3 === 1 ? "#2f8a3a" : "#f6d36a";
+    px(ctx, x, y, 6, 5, c);
+    if (i % 2 === 0) px(ctx, x + 2, y + 5, 3, 3, "#fff4c8");
+  }
+}
+
+function drawLily(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  px(ctx, x, y + 2, 16, 10, "#2f6e38");
+  px(ctx, x + 2, y, 12, 12, "#3d8c3a");
+  px(ctx, x + 6, y + 4, 5, 5, "#f4a0b5");
+  px(ctx, x + 7, y + 5, 3, 3, "#fff4d6");
 }
 
 export function buildTown(): TownCache {
   const { canvas, ctx } = makeCanvas(INTERIOR, INTERIOR);
   const waterMask = new Uint8Array(INTERIOR * INTERIOR);
   const lanterns: { x: number; y: number }[] = [];
-  const ducks: { x: number; y: number; phase: number }[] = [];
+  const mushrooms: { x: number; y: number }[] = [];
+  const fairy: { x: number; y: number; phase: number }[] = [];
+  const ribbons: { x: number; y: number; c: string; phase: number; s: number }[] = [];
 
   for (let ty = 0; ty < INTERIOR; ty += 8) {
     for (let tx = 0; tx < INTERIOR; tx += 8) {
       const n = hash2(tx, ty, 7);
-      const base = GRASS[Math.floor(n * GRASS.length)]!;
-      px(ctx, tx, ty, 8, 8, base);
-      if (n > 0.62) px(ctx, tx + 2, ty + 3, 2, 2, "#84d066");
-      if (n < 0.28) px(ctx, tx + 5, ty + 1, 2, 1, "#5aaa45");
+      px(ctx, tx, ty, 8, 8, GRASS[Math.floor(n * GRASS.length)]!);
+      if (n > 0.7) px(ctx, tx + 2, ty + 3, 3, 2, "#84d066");
+      if (n < 0.22) px(ctx, tx + 1, ty + 5, 4, 2, MOSS[Math.floor(n * 10) % MOSS.length]!);
     }
   }
+
+  for (let i = 0; i < 220; i++) {
+    const x = 8 + Math.floor(hash2(i, 2, 9) * (INTERIOR - 24));
+    const y = 8 + Math.floor(hash2(i, 5, 4) * (INTERIOR - 24));
+    if (inPond(x, y)) continue;
+    drawGrassTuft(ctx, x, y, i);
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = 10 + Math.floor(hash2(i, 11, 3) * (INTERIOR - 28));
+    const y = 10 + Math.floor(hash2(i, 13, 8) * (INTERIOR - 28));
+    if (inPond(x, y)) continue;
+    drawWildflower(ctx, x, y, FLOWER[i % FLOWER.length]!);
+  }
+
   for (let y = 0; y < INTERIOR; y++) {
     for (let x = 0; x < INTERIOR; x++) {
-      if (inRiver(x, y) || inPond(x, y)) {
-        const color = WATER[Math.floor(hash2(x >> 1, y >> 1, 3) * WATER.length)]!;
-        waterMask[y * INTERIOR + x] = 1;
-        ctx.fillStyle = color;
-        ctx.fillRect(x, y, 1, 1);
-      }
+      if (!inPond(x, y)) continue;
+      waterMask[y * INTERIOR + x] = 1;
+      const dx = x - 498;
+      const dy = y - 478;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      let color = "#3d8ec4";
+      if (d > 62) color = "#2a6a96";
+      else if (d > 44) color = "#3d8ec4";
+      else if (d > 26) color = "#4aa3d8";
+      else color = "#7ec8e8";
+      if (pondEdge(x, y)) color = "#1f5a82";
+      px(ctx, x, y, 1, 1, color);
     }
   }
+  for (let a = 0; a < 28; a++) {
+    const ang = (a / 28) * Math.PI * 2;
+    const x = 498 + Math.cos(ang) * 82;
+    const y = 478 + Math.sin(ang) * 70;
+    px(ctx, x, y, 6, 4, "#c9b48a");
+    px(ctx, x + 1, y + 1, 4, 2, "#efe0c0");
+  }
 
-  // dirt footpaths + cobble plaza
-  for (let y = 0; y < INTERIOR; y++) {
-    for (let x = 0; x < INTERIOR; x++) {
-      if (waterMask[y * INTERIOR + x]) continue;
-      const pathH = Math.abs(y - 352) < 10;
-      const pathV = Math.abs(x - 352) < 10;
-      const ring = Math.abs(Math.hypot(x - 352, y - 352) - 118) < 8;
-      const farm = y > 80 && y < 170 && x > 70 && x < 250;
-      const tea = y > 500 && y < 620 && x > 80 && x < 240;
-      if (pathH || pathV || ring) {
-        const n = hash2(x, y, 11);
-        px(ctx, x, y, 1, 1, n > 0.55 ? STONE[0]! : n > 0.25 ? STONE[1]! : STONE[2]!);
-      } else if (farm || tea) {
-        px(ctx, x, y, 1, 1, DIRT[Math.floor(hash2(x >> 1, y >> 1, 5) * DIRT.length)]!);
-      }
+  const pathPts: [number, number][] = [];
+  const addPath = (x0: number, y0: number, x1: number, y1: number, n: number) => {
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const wobble = Math.sin(t * 8) * 10;
+      pathPts.push([x0 + (x1 - x0) * t + wobble, y0 + (y1 - y0) * t]);
     }
+  };
+  addPath(120, 560, 250, 430, 8);
+  addPath(250, 430, 340, 360, 6);
+  addPath(340, 360, 430, 300, 6);
+  addPath(430, 300, 520, 250, 6);
+  addPath(250, 430, 360, 500, 6);
+  addPath(360, 500, 470, 470, 5);
+  addPath(180, 220, 280, 280, 6);
+  addPath(280, 280, 340, 340, 5);
+  addPath(520, 250, 600, 340, 6);
+  addPath(140, 140, 220, 200, 5);
+  for (let i = 0; i < pathPts.length; i++) {
+    const [x, y] = pathPts[i]!;
+    if (inPond(x, y)) continue;
+    drawSteppingStone(ctx, x, y, i + 4);
   }
 
-  // crop rows
-  const wheat = getIcon("wheat");
-  const tea = getIcon("tea");
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 8; col++) {
-      drawSprite(ctx, wheat, 78 + col * 20, 88 + row * 16, 1);
-    }
-  }
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 7; col++) {
-      drawSprite(ctx, tea, 90 + col * 20, 512 + row * 18, 1);
-    }
-  }
+  drawBigTree(ctx, 18, 18, "oak");
+  drawBigTree(ctx, 88, 8, "peach");
+  drawBigTree(ctx, 600, 12, "pine");
+  drawBigTree(ctx, 628, 70, "oak");
+  drawBigTree(ctx, 12, 560, "pine");
+  drawBigTree(ctx, 78, 600, "oak");
+  drawBigTree(ctx, 600, 590, "peach");
+  drawBigTree(ctx, 540, 620, "oak");
+  drawBigTree(ctx, 300, 8, "peach");
+  drawBigTree(ctx, 430, 4, "oak");
+  drawBigTree(ctx, 8, 280, "oak");
+  drawBigTree(ctx, 630, 280, "pine");
+  drawBigTree(ctx, 160, 600, "peach");
+  drawBigTree(ctx, 250, 20, "oak");
 
-  // flowers and clover
-  const flower = getIcon("flower");
-  for (let i = 0; i < 70; i++) {
-    const x = 20 + Math.floor(hash2(i, 2, 9) * (INTERIOR - 40));
-    const y = 20 + Math.floor(hash2(i, 5, 4) * (INTERIOR - 40));
-    if (waterMask[y * INTERIOR + x]) continue;
-    if (hash2(i, 8, 1) > 0.45) drawSprite(ctx, flower, x, y, 1);
-    else px(ctx, x, y, 2, 2, hash2(i, 1, 2) > 0.5 ? "#f4a0b5" : "#f6d36a");
-  }
+  drawChristmasTree(ctx, 300, 250);
+  drawPavilion(ctx, 148, 148);
 
-  // trees
-  const tree = getIcon("tree");
-  const pine = getIcon("pine");
-  const peach = getIcon("peach");
-  const bamboo = getIcon("bamboo");
-  const treeSpots: [number, number, HTMLCanvasElement][] = [
-    [36, 40, tree],
-    [70, 28, peach],
-    [640, 36, pine],
-    [610, 70, tree],
-    [40, 640, pine],
-    [80, 660, tree],
-    [650, 640, peach],
-    [620, 600, tree],
-    [300, 40, peach],
-    [400, 36, tree],
-    [280, 650, pine],
-    [430, 660, peach],
-    [48, 300, bamboo],
-    [48, 340, bamboo],
-    [640, 300, bamboo],
-    [648, 350, bamboo],
-    [180, 300, tree],
-    [500, 280, peach],
-    [200, 430, tree],
-    [500, 560, pine],
-  ];
-  for (const [x, y, spr] of treeSpots) drawSprite(ctx, spr, x, y, 2);
+  drawMushroom(ctx, 250, 500, "#e23b3b");
+  drawMushroom(ctx, 430, 530, "#c45c1a");
+  drawMushroom(ctx, 560, 360, "#e89ab0");
+  drawMushroom(ctx, 120, 400, "#e23b3b");
+  mushrooms.push({ x: 264, y: 516 }, { x: 444, y: 546 }, { x: 574, y: 376 }, { x: 134, y: 416 });
 
-  // stone lanterns + hanging lanterns
-  const stone = getIcon("stonelantern");
-  const lantern = getIcon("lantern");
-  const lanternSpots = [
-    [300, 300],
-    [400, 300],
-    [300, 400],
-    [400, 400],
-    [250, 352],
-    [450, 352],
-    [352, 250],
-    [352, 450],
+  drawSunflower(ctx, 90, 470);
+  drawSunflower(ctx, 118, 500);
+  drawSunflower(ctx, 620, 470);
+  drawSunflower(ctx, 590, 500);
+  drawPotPlant(ctx, 230, 250);
+  drawPotPlant(ctx, 300, 200);
+  drawPotPlant(ctx, 400, 210);
+  drawPotPlant(ctx, 200, 360);
+
+  const lanternSpots: [number, number][] = [
+    [140, 300],
+    [250, 300],
+    [430, 250],
+    [520, 300],
+    [200, 430],
+    [470, 400],
+    [360, 540],
+    [560, 540],
+    [80, 220],
+    [600, 200],
   ];
   for (const [x, y] of lanternSpots) {
-    drawSprite(ctx, stone, x, y, 2);
-    lanterns.push({ x: x + 8, y: y + 4 });
-  }
-  for (const [x, y] of [
-    [320, 250],
-    [370, 250],
-    [320, 430],
-    [370, 430],
-  ] as [number, number][]) {
-    drawSprite(ctx, lantern, x, y, 2);
-    lanterns.push({ x: x + 10, y: y + 10 });
+    drawLanternPost(ctx, x, y);
+    lanterns.push({ x: x + 12, y: y + 12 });
   }
 
-  // pagoda + market
-  drawSprite(ctx, getIcon("pagoda"), 328, 300, 3);
-  drawSprite(ctx, getIcon("stall"), 250, 330, 2);
-  drawSprite(ctx, getIcon("milktea"), 430, 330, 2);
-  drawSprite(ctx, getIcon("stall"), 250, 380, 2);
-  drawSprite(ctx, getIcon("milktea"), 430, 380, 2);
-  drawSprite(ctx, getIcon("stall"), 330, 430, 2);
+  drawGarland(ctx, 160, 150, 290, 148);
+  drawGarland(ctx, 300, 168, 430, 150);
+  drawGarland(ctx, 70, 70, 200, 60);
+  drawGarland(ctx, 500, 50, 640, 70);
+  drawGarland(ctx, 40, 620, 180, 640);
+  drawGarland(ctx, 520, 640, 670, 620);
 
-  // bridges
-  const bridge = getIcon("bridge");
-  for (let x = 40; x < INTERIOR - 40; x++) {
-    const y = riverY(x);
-    if (Math.abs(x - 352) < 14 || Math.abs(y - 352) < 14) {
-      drawSprite(ctx, bridge, x - 8, y - 10, 2);
-      break;
-    }
+  for (let i = 0; i < 22; i++) {
+    fairy.push({
+      x: 80 + hash2(i, 1, 30) * 540,
+      y: 40 + hash2(i, 2, 31) * 80,
+      phase: hash2(i, 3, 32) * 6,
+    });
   }
-  drawSprite(ctx, bridge, 200, riverY(200) - 10, 2);
-  drawSprite(ctx, bridge, 500, riverY(500) - 10, 2);
 
-  // lily pads
-  const lily = getIcon("lily");
+  drawLily(ctx, 460, 450);
+  drawLily(ctx, 510, 490);
+  drawLily(ctx, 540, 460);
+  drawLily(ctx, 480, 510);
+  drawLily(ctx, 530, 500);
+
+  px(ctx, 0, 0, INTERIOR, 10, WOOD_DK);
+  px(ctx, 0, INTERIOR - 10, INTERIOR, 10, WOOD_DK);
+  px(ctx, 0, 0, 10, INTERIOR, WOOD_DK);
+  px(ctx, INTERIOR - 10, 0, 10, INTERIOR, WOOD_DK);
+  px(ctx, 2, 2, INTERIOR - 4, 6, WOOD);
+  px(ctx, 2, INTERIOR - 8, INTERIOR - 4, 6, WOOD);
+  px(ctx, 2, 2, 6, INTERIOR - 4, WOOD);
+  px(ctx, INTERIOR - 8, 2, 6, INTERIOR - 4, WOOD);
+  px(ctx, 4, 4, INTERIOR - 8, 2, WOOD_LT);
+  px(ctx, 4, INTERIOR - 6, INTERIOR - 8, 2, WOOD_LT);
+
+  const ribbonColors = ["#e23b3b", "#2f8a3a", "#f6d36a", "#fff4d6", "#e89ab0"];
   for (let i = 0; i < 18; i++) {
-    const x = 40 + Math.floor(hash2(i, 3, 12) * (INTERIOR - 80));
-    const y = Math.round(riverY(x) + (hash2(i, 7, 2) - 0.5) * 16);
-    drawSprite(ctx, lily, x, y, 1);
+    ribbons.push({
+      x: hash2(i, 8, 40) * INTERIOR,
+      y: hash2(i, 9, 41) * INTERIOR,
+      c: ribbonColors[i % ribbonColors.length]!,
+      phase: hash2(i, 10, 42) * 8,
+      s: 4 + Math.floor(hash2(i, 11, 43) * 5),
+    });
   }
-  drawSprite(ctx, lily, 500, 460, 1);
-  drawSprite(ctx, lily, 530, 478, 1);
-  drawSprite(ctx, lily, 548, 450, 1);
 
-  ducks.push({ x: 160, y: riverY(160) - 4, phase: 0.2 });
-  ducks.push({ x: 430, y: riverY(430) + 2, phase: 1.4 });
-  ducks.push({ x: 540, y: 468, phase: 2.1 });
-
-  return {
-    canvas,
-    waterMask,
-    lanterns,
-    ducks,
-    clouds: [
-      { x: 40, y: 24, s: 2 },
-      { x: 280, y: 18, s: 2 },
-      { x: 520, y: 30, s: 2 },
-    ],
-  };
+  return { canvas, waterMask, lanterns, mushrooms, fairy, ribbons };
 }
 
-export function drawTownLive(
-  ctx: CanvasRenderingContext2D,
-  town: TownCache,
-  t: number,
-) {
+export function drawTownLive(ctx: CanvasRenderingContext2D, town: TownCache, t: number) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(town.canvas, 0, 0);
 
-  // water shimmer
-  ctx.fillStyle = "rgba(255,255,255,0.35)";
-  for (let y = 0; y < INTERIOR; y += 3) {
-    for (let x = 0; x < INTERIOR; x += 5) {
+  ctx.fillStyle = "rgba(255,255,255,0.38)";
+  for (let y = 400; y < 560; y += 4) {
+    for (let x = 410; x < 590; x += 6) {
       if (!town.waterMask[y * INTERIOR + x]) continue;
-      const sparkle = Math.sin(t * 3 + x * 0.2 + y * 0.15);
-      if (sparkle > 0.72) ctx.fillRect(x, y, 2, 1);
+      const sparkle = Math.sin(t * 3.2 + x * 0.18 + y * 0.14);
+      if (sparkle > 0.68) ctx.fillRect(x, y, 3, 1);
+    }
+  }
+  ctx.fillStyle = "rgba(126,200,232,0.45)";
+  for (let i = 0; i < 8; i++) {
+    const rx = 450 + ((t * 18 + i * 28) % 90);
+    const ry = 450 + Math.sin(t * 1.6 + i) * 18 + i * 4;
+    if (town.waterMask[Math.round(ry) * INTERIOR + Math.round(rx)]) {
+      ctx.fillRect(Math.round(rx), Math.round(ry), 8, 2);
     }
   }
 
-  const duck = getIcon("duck");
-  const koi = getIcon("koi");
-  for (const d of town.ducks) {
-    const bob = Math.round(Math.sin(t * 2 + d.phase) * 1);
-    drawSprite(ctx, duck, d.x + Math.sin(t + d.phase) * 6, d.y + bob, 1);
-  }
-  drawSprite(ctx, koi, 500 + Math.sin(t * 1.4) * 10, 472 + Math.cos(t) * 4, 1);
-  drawSprite(ctx, koi, 180 + Math.cos(t * 1.1) * 12, riverY(180) + 4, 1);
-
-  // lantern twinkle
   for (let i = 0; i < town.lanterns.length; i++) {
     const L = town.lanterns[i]!;
-    const glow = 0.25 + 0.2 * Math.sin(t * 4 + i);
+    const glow = 0.18 + 0.16 * Math.sin(t * 3.4 + i);
     ctx.fillStyle = `rgba(246, 211, 106, ${glow})`;
-    ctx.fillRect(L.x - 2, L.y - 2, 8, 8);
+    ctx.fillRect(L.x - 10, L.y - 10, 22, 22);
+    ctx.fillStyle = `rgba(255, 244, 200, ${glow + 0.12})`;
+    ctx.fillRect(L.x - 4, L.y - 4, 10, 10);
+  }
+  for (let i = 0; i < town.mushrooms.length; i++) {
+    const m = town.mushrooms[i]!;
+    const glow = 0.16 + 0.14 * Math.sin(t * 2.8 + i * 1.3);
+    ctx.fillStyle = `rgba(255, 210, 120, ${glow})`;
+    ctx.fillRect(m.x - 8, m.y - 10, 24, 22);
   }
 
-  // drifting clouds
-  const cloud = getIcon("cloud");
-  for (const c of town.clouds) {
-    const x = ((c.x + t * 12) % (INTERIOR + 40)) - 20;
-    ctx.globalAlpha = 0.85;
-    drawSprite(ctx, cloud, x, c.y, c.s);
-    ctx.globalAlpha = 1;
+  for (const f of town.fairy) {
+    const on = Math.sin(t * 4 + f.phase) > 0.1;
+    ctx.fillStyle = on ? "#fff4c8" : "#f6d36a";
+    ctx.fillRect(Math.round(f.x), Math.round(f.y + Math.sin(t + f.phase) * 2), 3, 3);
   }
 
-  // blossom petals
-  ctx.fillStyle = "#f4a0b5";
-  for (let i = 0; i < 16; i++) {
-    const x = (hash2(i, 1, 20) * INTERIOR + t * (8 + i)) % INTERIOR;
-    const y = (hash2(i, 4, 21) * INTERIOR + t * (14 + (i % 5))) % INTERIOR;
+  for (const r of town.ribbons) {
+    const x = (r.x + t * (10 + r.s) + Math.sin(t * 0.8 + r.phase) * 18) % INTERIOR;
+    const y = (r.y + t * (8 + (r.s % 4)) + Math.cos(t * 0.7 + r.phase) * 12) % INTERIOR;
+    ctx.fillStyle = r.c;
+    ctx.fillRect(Math.round(x), Math.round(y), r.s, 2);
+    ctx.fillRect(Math.round(x + 1), Math.round(y + 2), 2, r.s - 1);
+  }
+
+  ctx.fillStyle = "#fff8ee";
+  for (let i = 0; i < 14; i++) {
+    const x = (hash2(i, 1, 50) * INTERIOR + t * (6 + i)) % INTERIOR;
+    const y = (hash2(i, 4, 51) * INTERIOR + t * (10 + (i % 5))) % INTERIOR;
     ctx.fillRect(Math.round(x), Math.round(y), 2, 2);
   }
 }

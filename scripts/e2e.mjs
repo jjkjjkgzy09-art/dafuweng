@@ -130,6 +130,15 @@ try {
   await ctxM.close();
 
   // Use a sabotage card on first human pre-roll if possible
+  if (await a.getByTestId("lottery-prompt-skip").count()) {
+    await a.getByTestId("lottery-prompt-skip").click();
+    await a.waitForTimeout(200);
+  }
+  if (await b.getByTestId("lottery-prompt-skip").count()) {
+    await b.getByTestId("lottery-prompt-skip").click();
+    await b.waitForTimeout(200);
+  }
+
   const myTurn = await a.getByTestId("roll-dice").count();
   if (myTurn) {
     await a.getByTestId("open-cards").click();
@@ -224,6 +233,11 @@ try {
       await page.getByTestId("confirm-build").click();
       built = true;
       break;
+    }
+    if (await page.getByTestId("lottery-prompt-skip").count()) {
+      await page.getByTestId("lottery-prompt-skip").click();
+      await page.waitForTimeout(200);
+      continue;
     }
     if (await page.getByTestId("roll-dice").count()) {
       await page.getByTestId("roll-dice").click();
