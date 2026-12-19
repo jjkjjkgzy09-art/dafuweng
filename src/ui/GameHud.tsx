@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { TAUNTS } from "../../shared/constants";
 import { CARDS } from "../../shared/cards";
 import { REGIONS, TILES, tileById } from "../../shared/board";
@@ -58,6 +58,36 @@ function upgradeGate(myTurn: boolean, upgradedThisTurn: boolean): { disabled: bo
   return { disabled: false, label: null };
 }
 
+function Sheet({
+  title,
+  testId,
+  wide,
+  extraClass,
+  onClose,
+  closeLabel = "✕ 返回棋盘",
+  children,
+}: {
+  title: string;
+  testId: string;
+  wide?: boolean;
+  extraClass?: string;
+  onClose: () => void;
+  closeLabel?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`panel sheet ${wide ? "wide" : ""} ${extraClass ?? ""}`} data-testid={testId}>
+      <div className="sheet-head">
+        <h3>{title}</h3>
+        <button className="sheet-close" data-testid={testId === "build-picker" ? "close-build" : "close-panel"} onClick={onClose}>
+          {closeLabel}
+        </button>
+      </div>
+      <div className="sheet-body">{children}</div>
+    </div>
+  );
+}
+
 export function GameHud({
   state,
   youId,
@@ -108,7 +138,7 @@ export function GameHud({
   onPayJail: () => void;
   onChat: (text: string) => void;
   onTaunt: (text: string) => void;
-  onSelectTile: (id: number) => void;
+  onSelectTile: (id: number | null) => void;
   onCopyWechat: () => void;
 }) {
   const me = state.players.find((p) => p.id === youId);
@@ -135,12 +165,21 @@ export function GameHud({
   const promptKey = me && state.lastMove?.playerId === youId ? `${state.lastMove.to}-${state.round}-${state.turnIndex}` : null;
   const special = myTurn && landed ? SPECIAL_PROMPTS[landed.kind] : undefined;
   const showSpecialPrompt = Boolean(special && promptKey && promptDismissed !== promptKey && panel === "none" && !diceFx);
+  const openDrawer = (next: Panel) => {
+    if (promptKey) setPromptDismissed(promptKey);
+    setPanel(next);
+  };
+  const closeDrawer = () => setPanel("none");
   const stockValue = stockHoldValue(state, youId);
   const ownedNames = myCities.map((t) => t.name);
 
   useEffect(() => {
     setPromptDismissed(null);
   }, [state.turnIndex, state.round]);
+
+  useEffect(() => {
+    if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitBuild") setPanel("none");
+  }, [state.turnPhase]);
 
   useEffect(() => {
     setBannerHidden(false);
@@ -185,22 +224,28 @@ export function GameHud({
       </div>
 
       <div className="asset-strip" data-testid="asset-strip">
+        <span data-testid="round-label">第{state.round}轮</span>
+        <span className="asset-sep">|</span>
         <span data-testid="asset-cash">
           现金 <b>¥{(me?.cash ?? 0).toLocaleString("zh-CN")}</b>
         </span>
+        <span className="asset-sep">|</span>
         <span data-testid="asset-props">
           房产 <b>{myCities.length}</b>
-          {ownedNames.length ? <small>{ownedNames.slice(0, 3).join("·")}{ownedNames.length > 3 ? "…" : ""}</small> : <small>尚未买地</small>}
         </span>
+        <span className="asset-sep">|</span>
         <span data-testid="asset-worth">
-          股票/总资产 <b>¥{stockValue.toLocaleString("zh-CN")}</b>
-          <small>身家 ¥{(me?.netWorth ?? 0).toLocaleString("zh-CN")}</small>
+          身家 <b>¥{(me?.netWorth ?? 0).toLocaleString("zh-CN")}</b>
         </span>
         {(me?.loan ?? 0) > 0 ? (
-          <span className="debt" data-testid="asset-loan">
-            负债 <b>¥{me!.loan.toLocaleString("zh-CN")}</b>
-          </span>
+          <>
+            <span className="asset-sep">|</span>
+            <span className="debt" data-testid="asset-loan">
+              负债 <b>¥{me!.loan.toLocaleString("zh-CN")}</b>
+            </span>
+          </>
         ) : null}
+        <span className="sr-only">{ownedNames.join(" ")} 股票 {stockValue}</span>
       </div>
 
       {state.banner && !bannerHidden ? (
@@ -210,35 +255,24 @@ export function GameHud({
         </div>
       ) : null}
 
-      <header className="topbar">
-        <div className="brand">
-          <b>中国大富翁</b>
-          <span data-testid="round-label">第 {state.round} 轮</span>
-        </div>
-        <div className="top-stats">
-          <span data-testid="jackpot-label">奖池 {state.lottery.jackpot.toLocaleString("zh-CN")}</span>
-          {state.event ? <span className="event-chip">{state.event.name}</span> : null}
-        </div>
-        <div className="top-actions">
-          <button data-testid="overview-toggle" onClick={() => onCamera("fit")}>
-            全图
-          </button>
-          <button data-testid="mute-toggle" onClick={onMute}>
-            {muted ? "音效关" : "音效开"}
-          </button>
-          <button data-testid="copy-wechat-room" onClick={onCopyWechat}>
-            复制微信群邀请
-          </button>
-        </div>
-      </header>
-
-      <button
-        className="rail-toggle"
-        data-testid="player-rail-toggle"
-        onClick={() => setRailOpen((v) => !v)}
-      >
-        {railOpen ? "收起玩家" : `玩家 ${state.players.length}`}
-      </button>
+      <div className="utility-row" data-testid="utility-row">
+        <button
+          className="rail-toggle"
+          data-testid="player-rail-toggle"
+          onClick={() => setRailOpen((v) => !v)}
+        >
+          {railOpen ? "收起" : `👥 ${state.players.length}`}
+        </button>
+        <button data-testid="mute-toggle" onClick={onMute}>
+          {muted ? "🔇" : "🔊"}
+        </button>
+        <button data-testid="copy-wechat-room" onClick={onCopyWechat}>
+          邀请
+        </button>
+        <span className="sr-only" data-testid="jackpot-label">
+          奖池 {state.lottery.jackpot.toLocaleString("zh-CN")}
+        </span>
+      </div>
       <aside className={`player-rail ${railOpen ? "open" : "collapsed"}`} data-testid="player-rail">
         {state.players.map((p) => (
           <div
@@ -276,8 +310,11 @@ export function GameHud({
         <button data-testid="fit-board" onClick={() => onCamera("fit")}>
           全图
         </button>
+        <button data-testid="overview-toggle" className="sr-only" onClick={() => onCamera("fit")}>
+          全图
+        </button>
         <button data-testid="center-me" onClick={() => onCamera("me")}>
-          居中到我
+          我
         </button>
         <button data-testid="zoom-in" onClick={() => onCamera("in")}>
           +
@@ -306,16 +343,24 @@ export function GameHud({
             <button
               className="primary"
               data-testid="tile-prompt-cta"
-              onClick={() => {
-                setPanel(special.panel);
-                setPromptDismissed(promptKey);
-              }}
+              onClick={() => openDrawer(special.panel)}
             >
               {special.cta}
             </button>
             <button data-testid="tile-prompt-dismiss" onClick={() => setPromptDismissed(promptKey)}>
-              先看看棋盘
+              继续
             </button>
+            {myTurn && state.turnPhase === "postRoll" ? (
+              <button
+                data-testid="tile-prompt-end"
+                onClick={() => {
+                  setPromptDismissed(promptKey);
+                  onEndTurn();
+                }}
+              >
+                结束回合
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -350,22 +395,22 @@ export function GameHud({
           </div>
         ) : null}
         <div className="panel-btns">
-          <button data-testid="open-cards" onClick={() => setPanel(panel === "cards" ? "none" : "cards")}>
+          <button data-testid="open-cards" onClick={() => (panel === "cards" ? closeDrawer() : openDrawer("cards"))}>
             机会卡 {me?.cards.length ?? 0}
           </button>
-          <button data-testid="open-stock" onClick={() => setPanel(panel === "stock" ? "none" : "stock")}>
+          <button data-testid="open-stock" onClick={() => (panel === "stock" ? closeDrawer() : openDrawer("stock"))}>
             股市
           </button>
-          <button data-testid="open-bank" onClick={() => setPanel(panel === "bank" ? "none" : "bank")}>
+          <button data-testid="open-bank" onClick={() => (panel === "bank" ? closeDrawer() : openDrawer("bank"))}>
             银行
           </button>
-          <button data-testid="open-lottery" onClick={() => setPanel(panel === "lottery" ? "none" : "lottery")}>
+          <button data-testid="open-lottery" onClick={() => (panel === "lottery" ? closeDrawer() : openDrawer("lottery"))}>
             彩票
           </button>
-          <button data-testid="open-assets" onClick={() => setPanel(panel === "assets" ? "none" : "assets")}>
+          <button data-testid="open-assets" onClick={() => (panel === "assets" ? closeDrawer() : openDrawer("assets"))}>
             资产
           </button>
-          <button data-testid="open-chat" onClick={() => setPanel(panel === "chat" ? "none" : "chat")}>
+          <button data-testid="open-chat" onClick={() => (panel === "chat" ? closeDrawer() : openDrawer("chat"))}>
             聊天
           </button>
         </div>
@@ -379,11 +424,24 @@ export function GameHud({
         ))}
       </div>
 
+      {panel !== "none" ? (
+        <button
+          type="button"
+          className="sheet-backdrop"
+          data-testid="sheet-backdrop"
+          aria-label="返回棋盘"
+          onClick={closeDrawer}
+        />
+      ) : null}
+
       {myTurn && state.turnPhase === "awaitBuild" && buildTileId !== null ? (
-        <div className="panel sheet build-sheet" data-testid="build-picker">
-          <div className="sheet-head">
-            <h3>选择 {tileById(buildTileId).name} 的房产类型</h3>
-          </div>
+        <Sheet
+          title={`选择 ${tileById(buildTileId).name} 的房产类型`}
+          testId="build-picker"
+          extraClass="build-sheet"
+          onClose={onSkipBuild}
+          closeLabel="✕ 返回棋盘"
+        >
           <div className="type-grid">
             {PROPERTY_TYPES.map((pt) => {
               const city = tileById(buildTileId).name;
@@ -436,18 +494,12 @@ export function GameHud({
               先拿地不盖
             </button>
           </div>
-        </div>
+        </Sheet>
       ) : null}
 
       {panel === "cards" && me ? (
-        <div className="panel sheet cards-sheet" data-testid="cards-panel">
-          <div className="sheet-head">
-            <h3>机会卡</h3>
-            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
-              收起
-            </button>
-          </div>
-          <p className="sheet-hint">掷骰前使用。路障/地雷/强买/拆迁请先点棋盘格子。</p>
+        <Sheet title="机会卡 / 黑市道具店" testId="cards-panel" extraClass="cards-sheet" onClose={closeDrawer}>
+          <p className="sheet-hint">掷骰前使用。路障/地雷/强买/拆迁请先点棋盘格子。右上角可随时返回棋盘。</p>
           <div className="card-list">
             {me.cards.length === 0 ? (
               <div className="empty-cards" data-testid="empty-cards">
@@ -515,17 +567,11 @@ export function GameHud({
               黑市买卡 600
             </button>
           </div>
-        </div>
+        </Sheet>
       ) : null}
 
       {panel === "stock" ? (
-        <div className="panel wide sheet" data-testid="stock-panel">
-          <div className="sheet-head">
-            <h3>迷你股市 · 可 3 倍杠杆</h3>
-            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
-              收起
-            </button>
-          </div>
+        <Sheet title="迷你股市 · 可 3 倍杠杆" testId="stock-panel" wide onClose={closeDrawer}>
           <label>
             手数
             <input
@@ -564,17 +610,11 @@ export function GameHud({
               </div>
             );
           })}
-        </div>
+        </Sheet>
       ) : null}
 
       {panel === "bank" && me ? (
-        <div className="panel sheet" data-testid="bank-panel">
-          <div className="sheet-head">
-            <h3>银行抵押 & 高利贷</h3>
-            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
-              收起
-            </button>
-          </div>
+        <Sheet title="银行抵押 & 高利贷" testId="bank-panel" onClose={closeDrawer}>
           <p>
             现金 {me.cash} · 负债 {me.loan}
           </p>
@@ -597,17 +637,11 @@ export function GameHud({
               </div>
             );
           })}
-        </div>
+        </Sheet>
       ) : null}
 
       {panel === "lottery" ? (
-        <div className="panel sheet" data-testid="lottery-panel">
-          <div className="sheet-head">
-            <h3>超级滚动彩票</h3>
-            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
-              收起
-            </button>
-          </div>
+        <Sheet title="超级滚动彩票" testId="lottery-panel" onClose={closeDrawer}>
           <p>
             奖池 {state.lottery.jackpot} · 第 {state.lottery.nextDrawRound} 轮开奖 · 票价 200
           </p>
@@ -622,17 +656,11 @@ export function GameHud({
           <button className="primary" data-testid="buy-lottery" onClick={() => onLottery(lotto)}>
             买号
           </button>
-        </div>
+        </Sheet>
       ) : null}
 
       {panel === "assets" ? (
-        <div className="panel sheet" data-testid="assets-panel">
-          <div className="sheet-head">
-            <h3>我的地产</h3>
-            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
-              收起
-            </button>
-          </div>
+        <Sheet title="我的地产" testId="assets-panel" onClose={closeDrawer}>
           {Object.values(REGIONS).map((r) => (
             <div key={r.name} className="region-line">
               <i style={{ background: r.color }} />
@@ -670,17 +698,11 @@ export function GameHud({
               </div>
             );
           })}
-        </div>
+        </Sheet>
       ) : null}
 
       {panel === "chat" ? (
-        <div className="panel chat-panel sheet" data-testid="chat-panel">
-          <div className="sheet-head">
-            <h3>房间聊天</h3>
-            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
-              收起
-            </button>
-          </div>
+        <Sheet title="房间聊天" testId="chat-panel" extraClass="chat-panel" onClose={closeDrawer}>
           <div className="chat-log">
             {state.chat.map((m) => (
               <div key={m.id} className={`chat-line ${m.kind}`}>
@@ -700,7 +722,7 @@ export function GameHud({
               发送
             </button>
           </form>
-        </div>
+        </Sheet>
       ) : null}
 
       <div className="log-box" data-testid="game-log">
@@ -722,7 +744,9 @@ export function GameHud({
             : tileById(selectedTile).kind === "rest"
               ? "停车区（强制交费放行）"
               : tileById(selectedTile).name}
-          <button onClick={() => onSelectTile(selectedTile)}>已选</button>
+          <button data-testid="tile-inspect-dismiss" onClick={() => onSelectTile(null)}>
+            关闭
+          </button>
         </div>
       ) : null}
     </div>

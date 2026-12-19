@@ -183,13 +183,18 @@ try {
   }
 
   let built = false;
-  for (let step = 0; step < 80 && !built; step++) {
+  for (let step = 0; step < 120 && !built; step++) {
     const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count())
       ? a
       : b;
     if (await page.getByTestId("buy-city").count()) {
       await shot(page, "buy_city_prompt.png");
+      const buyText = await page.getByTestId("buy-prompt").innerText();
       await page.getByTestId("buy-city").click();
+      if (buyText.includes("站")) {
+        await page.waitForTimeout(400);
+        continue;
+      }
       await page.getByTestId("build-picker").waitFor({ timeout: 8000 });
       const pickerText = await page.getByTestId("build-picker").innerText();
       if (!pickerText.includes("城市限定")) throw new Error("build picker missing 城市限定");

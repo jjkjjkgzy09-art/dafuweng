@@ -129,7 +129,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 }
 
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
-.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls {
+.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body {
   pointer-events: auto;
 }
 .sr-only {
@@ -138,26 +138,49 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 }
 .asset-strip {
   position: absolute;
-  top: calc(6px + var(--safe-top));
-  left: calc(8px + var(--safe-left));
-  right: calc(8px + var(--safe-right));
+  top: calc(4px + var(--safe-top));
+  left: calc(6px + var(--safe-left));
+  right: calc(6px + var(--safe-right));
   z-index: 46;
   display: flex;
-  gap: 8px;
+  gap: 5px;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  justify-content: center;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
   background: #3b2414;
   color: #fdf3dc;
-  border: 3px solid var(--gold);
+  border: 2px solid var(--gold);
   border-radius: 4px;
-  padding: 6px 10px;
-  font-size: 12px;
+  padding: 4px 8px;
+  font-size: 11px;
+  line-height: 1.2;
+  min-height: 26px;
   box-shadow: var(--shadow);
 }
-.asset-strip span { display: flex; gap: 4px; align-items: baseline; flex-wrap: wrap; }
-.asset-strip small { opacity: 0.82; font-size: 11px; }
+.asset-strip span { display: inline-flex; gap: 3px; align-items: baseline; flex-wrap: nowrap; white-space: nowrap; }
+.asset-strip small { opacity: 0.82; font-size: 10px; }
 .asset-strip .debt { color: #e6b86a; }
+.asset-sep { opacity: 0.55; }
+.utility-row {
+  position: absolute;
+  top: calc(34px + var(--safe-top));
+  left: calc(6px + var(--safe-left));
+  z-index: 45;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  height: 26px;
+}
+.utility-row button {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-width: 2px;
+  box-shadow: inset 0 1px 0 var(--gold), 2px 2px 0 #3b2414;
+}
 .topbar {
   position: absolute;
   top: calc(46px + var(--safe-top));
@@ -174,10 +197,10 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 .brand { display: grid; }
 .top-stats, .top-actions, .panel-btns, .row, .taunt-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .event-chip { background: #fff4c8; border: 2px solid var(--wood-mid); border-radius: 4px; padding: 2px 8px; }
-.rail-toggle { display: none; }
+.rail-toggle { display: inline-flex; }
 .player-rail {
   position: absolute;
-  top: calc(106px + var(--safe-top));
+  top: calc(64px + var(--safe-top));
   left: calc(10px + var(--safe-left));
   display: grid;
   gap: 6px;
@@ -197,17 +220,21 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 .player-chip.dead { opacity: 0.5; }
 .turn-hint {
   position: absolute;
-  top: calc(108px + var(--safe-top));
+  top: calc(64px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   background: #fff4c8;
-  border: 3px solid var(--wood);
-  padding: 5px 12px;
+  border: 2px solid var(--wood);
+  padding: 3px 8px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.2;
   z-index: 41;
   max-width: min(520px, calc(100% - 24px));
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   box-shadow: var(--shadow);
 }
 .turn-strip {
@@ -224,26 +251,40 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 }
 .camera-controls {
   position: absolute;
-  right: calc(10px + var(--safe-right));
-  top: 46%;
-  transform: translateY(-50%);
-  display: grid;
-  gap: 6px;
+  left: calc(8px + var(--safe-left));
+  bottom: calc(168px + var(--safe-bottom));
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
   z-index: 44;
 }
 .camera-controls button {
-  min-width: 44px;
-  min-height: 40px;
-  padding: 6px 8px;
-  font-size: 12px;
+  min-width: 32px;
+  min-height: 32px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 11px;
   font-weight: 800;
+  border-width: 2px;
+}
+.camera-controls button[data-testid="fit-board"],
+.camera-controls button[data-testid="center-me"] {
+  width: auto;
+  min-width: 32px;
+  padding: 0 6px;
+}
+.camera-controls .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
 }
 .action-dock {
   position: absolute;
   left: 50%;
   bottom: calc(72px + var(--safe-bottom));
   transform: translateX(-50%);
-  display: grid; gap: 10px; justify-items: center; z-index: 50;
+  display: grid; gap: 10px; justify-items: center; z-index: 58;
   background: var(--parchment);
   border: 4px solid var(--wood);
   padding: 12px 14px;
@@ -263,25 +304,69 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
   z-index: 45;
 }
 .taunt-bar button { font-size: 12px; }
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 54;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: rgba(30, 18, 10, 0.42);
+  box-shadow: none;
+  min-height: 0;
+  border-radius: 0;
+}
 .panel {
   position: absolute;
   right: calc(10px + var(--safe-right));
-  top: calc(118px + var(--safe-top));
+  top: calc(78px + var(--safe-top));
   width: min(340px, calc(100% - 20px));
-  max-height: calc(100% - 200px);
-  overflow: auto;
-  z-index: 50;
+  max-height: min(82dvh, calc(100vh - 80px));
+  overflow: hidden;
+  z-index: 60;
   background: var(--parchment);
   border: 4px solid var(--wood);
   border-radius: 6px;
-  padding: 12px;
+  padding: 0;
   box-shadow: inset 0 2px 0 var(--gold), var(--shadow);
-  display: grid; gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 .panel.wide { width: min(440px, calc(100% - 20px)); }
-.panel h3 { margin: 0; }
-.sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.sheet-close { display: none; }
+.panel h3 { margin: 0; font-size: 14px; }
+.sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: 0 0 auto;
+  background: var(--parchment);
+  padding: 8px 10px;
+  border-bottom: 2px solid var(--wood-mid);
+}
+.sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 108px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 12px 14px;
+  display: grid;
+  gap: 8px;
+}
 .card-list {
   display: grid;
   gap: 8px;
@@ -421,13 +506,23 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 .region-line i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .tile-inspect {
   position: absolute;
-  right: calc(10px + var(--safe-right));
-  bottom: calc(56px + var(--safe-bottom));
+  left: 50%;
+  top: calc(90px + var(--safe-top));
+  transform: translateX(-50%);
   background: var(--parchment);
-  border: 3px solid var(--wood);
-  padding: 6px 8px;
+  border: 2px solid var(--wood);
+  padding: 4px 8px;
   border-radius: 4px;
   z-index: 46;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+}
+.tile-inspect button {
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
 }
 .build-sheet {
   left: 50%;
@@ -506,32 +601,21 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 
 @media (max-width: 720px) {
   .asset-strip {
-    top: calc(4px + var(--safe-top));
-    padding: 5px 8px;
-    font-size: 11px;
-    gap: 6px;
+    top: calc(3px + var(--safe-top));
+    padding: 3px 6px;
+    font-size: 10px;
+    gap: 4px;
+    min-height: 24px;
   }
-  .topbar {
-    top: calc(52px + var(--safe-top));
-    flex-wrap: wrap;
-    padding: 6px;
+  .utility-row {
+    top: calc(30px + var(--safe-top));
+    height: 26px;
   }
+  .topbar { display: none; }
   .brand b { font-size: 14px; }
   .top-stats { display: none; }
-  .top-actions { width: 100%; }
-  .top-actions button { flex: 1; min-height: 36px; font-size: 12px; padding: 6px; }
-  .rail-toggle {
-    display: inline-flex;
-    position: absolute;
-    top: calc(128px + var(--safe-top));
-    left: calc(10px + var(--safe-left));
-    z-index: 42;
-    border-radius: 4px;
-    padding: 6px 12px;
-    font-size: 12px;
-  }
   .player-rail {
-    top: calc(164px + var(--safe-top));
+    top: calc(86px + var(--safe-top));
     left: calc(8px + var(--safe-left));
     right: calc(8px + var(--safe-right));
     width: auto;
@@ -543,38 +627,42 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
   }
   .player-rail.collapsed { display: none; }
   .player-chip {
-    min-width: 108px;
+    min-width: 96px;
     flex: 0 0 auto;
-    font-size: 11px;
+    font-size: 10px;
+    padding: 4px 6px;
   }
   .turn-hint {
-    top: calc(128px + var(--safe-top));
-    max-width: calc(100% - 120px);
-    font-size: 11px;
+    top: calc(58px + var(--safe-top));
+    max-width: calc(100% - 16px);
+    font-size: 10px;
+    padding: 2px 6px;
   }
   .turn-strip {
     display: none;
   }
   .camera-controls {
     top: auto;
-    left: 50%;
+    left: calc(8px + var(--safe-left));
     right: auto;
-    bottom: calc(248px + var(--safe-bottom));
-    transform: translateX(-50%);
+    bottom: calc(132px + var(--safe-bottom));
+    transform: none;
     display: flex;
     flex-direction: row;
-    gap: 6px;
+    gap: 4px;
   }
   .camera-controls button {
-    min-width: 52px;
+    min-width: 32px;
+    min-height: 32px;
     font-size: 11px;
   }
   .banner {
-    top: calc(176px + var(--safe-top));
-    padding: 8px 10px;
+    top: calc(82px + var(--safe-top));
+    padding: 6px 8px;
+    font-size: 11px;
   }
   .hud.rail-open .banner {
-    top: calc(214px + var(--safe-top));
+    top: calc(128px + var(--safe-top));
   }
   .hud.rail-open .player-rail {
     z-index: 43;
@@ -584,33 +672,42 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
     display: none;
   }
   .action-dock {
-    bottom: calc(10px + var(--safe-bottom));
-    width: calc(100% - 16px);
-    padding: 10px;
-    gap: 8px;
+    bottom: calc(8px + var(--safe-bottom));
+    width: calc(100% - 12px);
+    padding: 6px 8px;
+    gap: 5px;
+    border-width: 3px;
+  }
+  .action-dock button.big {
+    font-size: 14px;
+    padding: 6px 14px;
+    min-height: 34px;
   }
   .panel-btns {
     width: 100%;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
   }
   .panel-btns button {
     min-width: 0;
-    min-height: 44px;
-    padding: 8px 6px;
+    min-height: 30px;
+    padding: 4px 4px;
+    font-size: 12px;
+    border-width: 2px;
   }
   .panel, .panel.wide, .build-sheet {
     top: auto;
     left: calc(8px + var(--safe-left));
     right: calc(8px + var(--safe-right));
-    bottom: calc(236px + var(--safe-bottom));
+    bottom: calc(118px + var(--safe-bottom));
     width: auto;
     transform: none;
-    max-height: min(58dvh, 500px);
+    max-height: min(82dvh, calc(100vh - 80px));
     border-radius: 6px;
-    z-index: 52;
-    padding: 12px 12px 14px;
-    overflow: auto;
+    z-index: 60;
+    padding: 0;
+    overflow: hidden;
   }
   .build-sheet .row {
     position: static;
@@ -620,17 +717,30 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
     width: 100%;
   }
   .type-grid { max-height: none; overflow: visible; }
-  .card-list { max-height: 28dvh; overflow: auto; padding: 10px 4px 14px; }
+  .card-list { max-height: none; overflow: visible; padding: 4px 0 8px; }
   .cards-sheet { overflow: hidden; }
+  .cards-sheet .sheet-body { display: flex; flex-direction: column; }
   .cards-sheet .card-list { flex: 1; }
   .panel .row { position: sticky; bottom: 0; background: var(--parchment); padding-top: 6px; }
   .tile-inspect {
-    bottom: calc(236px + var(--safe-bottom));
+    top: calc(82px + var(--safe-top));
+    bottom: auto;
+    right: auto;
   }
-  .toast { bottom: calc(244px + var(--safe-bottom)); }
+  .toast { bottom: calc(128px + var(--safe-bottom)); font-size: 11px; padding: 5px 8px; }
   .avatar-pick { grid-template-columns: repeat(2, 1fr); }
   .lobby-card { padding: 18px; }
   .lobby-card h1 { font-size: 24px; }
   .join-row { grid-template-columns: 1fr; }
   .join-row button { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  button { min-height: 30px; padding: 4px 8px; }
+  .asset-strip { font-size: 10px; }
+  .utility-row button { font-size: 11px; min-height: 26px; height: 26px; }
+  .action-dock button.big { font-size: 13px; min-height: 32px; }
+  .panel-btns button { font-size: 12px; min-height: 28px; }
+  .camera-controls button { width: 32px; height: 32px; min-width: 32px; min-height: 32px; font-size: 11px; }
+  .turn-hint { font-size: 10px; }
 }
