@@ -3,7 +3,7 @@ import type { Socket } from "socket.io-client";
 import type { AvatarId, CardId, ClientGameView, PropertyKind, StockSymbol } from "../shared/types";
 import { sfx, setMuted, unlockAudio } from "./audio";
 import { createRoom, createSocket, joinRoom, loadSession, reconnectSession, saveSession } from "./net";
-import { BoardScene } from "./scene/BoardScene";
+import { PixelBoard, type CameraCommand } from "./scene/PixelBoard";
 import { copyText, wechatInviteText } from "./share";
 import { GameHud } from "./ui/GameHud";
 import { Lobby, RoomLobby } from "./ui/Lobby";
@@ -18,7 +18,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [state, setState] = useState<ClientGameView | null>(null);
   const [muted, setMutedState] = useState(false);
-  const [overview, setOverview] = useState(true);
+  const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
   const [bubbles, setBubbles] = useState<Record<string, string>>({});
   const [diceFx, setDiceFx] = useState<{ a: number; b: number; total: number } | null>(null);
@@ -37,7 +37,7 @@ export default function App() {
       const el = target instanceof Element ? target : null;
       return Boolean(
         el?.closest(
-          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, input, textarea, select",
+          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, .camera-controls, input, textarea, select",
         ),
       );
     };
@@ -209,20 +209,19 @@ export default function App() {
   return (
     <div className="game-root" data-testid="game-root">
       <div className="board-layer">
-        <BoardScene
+        <PixelBoard
           state={state}
-          overview={overview}
           selectedTile={selectedTile}
           onSelectTile={setSelectedTile}
           bubbles={bubblesMemo}
           holdHop={holdHop}
+          cameraCmd={cameraCmd}
         />
       </div>
       <GameHud
         state={state}
         youId={youId}
         muted={muted}
-        overview={overview}
         selectedTile={selectedTile}
         toast={toast}
         diceFx={diceFx}
@@ -231,7 +230,7 @@ export default function App() {
           setMutedState(next);
           setMuted(next);
         }}
-        onOverview={() => setOverview((v) => !v)}
+        onCamera={(type) => setCameraCmd({ type, nonce: Date.now() })}
         onRoll={() => emit("roll")}
         onBuy={() => {
           sfx.coin();

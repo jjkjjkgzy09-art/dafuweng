@@ -62,12 +62,11 @@ export function GameHud({
   state,
   youId,
   muted,
-  overview,
   selectedTile,
   toast,
   diceFx,
   onMute,
-  onOverview,
+  onCamera,
   onRoll,
   onBuy,
   onSkipBuy,
@@ -89,12 +88,11 @@ export function GameHud({
   state: ClientGameView;
   youId: string;
   muted: boolean;
-  overview: boolean;
   selectedTile: number | null;
   toast: string;
   diceFx: { a: number; b: number; total: number } | null;
   onMute: () => void;
-  onOverview: () => void;
+  onCamera: (type: "fit" | "me" | "in" | "out") => void;
   onRoll: () => void;
   onBuy: () => void;
   onSkipBuy: () => void;
@@ -214,7 +212,7 @@ export function GameHud({
 
       <header className="topbar">
         <div className="brand">
-          <b>中国大富翁 3D</b>
+          <b>中国大富翁</b>
           <span data-testid="round-label">第 {state.round} 轮</span>
         </div>
         <div className="top-stats">
@@ -222,8 +220,8 @@ export function GameHud({
           {state.event ? <span className="event-chip">{state.event.name}</span> : null}
         </div>
         <div className="top-actions">
-          <button data-testid="overview-toggle" onClick={onOverview}>
-            {overview ? "跟随视角" : "全景视角"}
+          <button data-testid="overview-toggle" onClick={() => onCamera("fit")}>
+            全图
           </button>
           <button data-testid="mute-toggle" onClick={onMute}>
             {muted ? "音效关" : "音效开"}
@@ -272,6 +270,21 @@ export function GameHud({
 
       <div className="turn-hint" data-testid="turn-hint">
         {turnHint}
+      </div>
+
+      <div className="camera-controls" data-testid="camera-controls">
+        <button data-testid="fit-board" onClick={() => onCamera("fit")}>
+          全图
+        </button>
+        <button data-testid="center-me" onClick={() => onCamera("me")}>
+          居中到我
+        </button>
+        <button data-testid="zoom-in" onClick={() => onCamera("in")}>
+          +
+        </button>
+        <button data-testid="zoom-out" onClick={() => onCamera("out")}>
+          −
+        </button>
       </div>
 
       {diceFx ? (
@@ -390,14 +403,26 @@ export function GameHud({
                   <span className="type-title">
                     <i>{icon}</i>
                     {title}
-                    {signature ? " · 城市限定" : ""}
                   </span>
                   <em>建造 ¥{cost.toLocaleString("zh-CN")}</em>
-                  {signature ? <small>{sig?.desc ?? pt.desc}</small> : <small className="type-tag">{pt.tag}</small>}
+                  <small className="type-tag">{signature ? "城市限定" : pt.tag}</small>
                 </button>
               );
             })}
           </div>
+          {(() => {
+            const city = tileById(buildTileId).name;
+            const picked = PROPERTY_TYPES.find((pt) => pt.id === pickedType);
+            const sig = signatureOf(city);
+            const previewTitle = pickedType === "signature" ? sig?.name ?? picked?.name ?? "城市限定" : picked?.name ?? "";
+            const previewDesc = pickedType === "signature" ? sig?.desc ?? picked?.desc ?? "" : picked?.desc ?? "";
+            return (
+              <div className="build-preview" data-testid="build-preview">
+                <b>{previewTitle}</b>
+                <p>{previewDesc}</p>
+              </div>
+            );
+          })()}
           <div className="row">
             <button
               className="primary"

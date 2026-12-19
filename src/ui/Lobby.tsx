@@ -33,7 +33,7 @@ export function Lobby({
           <span className="logo-emoji">🐼</span>
           <div>
             <h1>暴富还是破产</h1>
-            <p>中国大富翁 3D · 六人实时联机</p>
+            <p>星露风像素小镇 · 六人实时联机</p>
           </div>
         </div>
         <label>

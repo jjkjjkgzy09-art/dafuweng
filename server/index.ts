@@ -15,7 +15,7 @@ const isProd = process.env.NODE_ENV === "production";
 const app = express();
 app.use(cors());
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, name: "china-monopoly-3d" });
+  res.json({ ok: true, name: "china-monopoly-pixel" });
 });
 
 if (isProd) {
@@ -143,5 +143,5 @@ io.on("connection", (socket) => {
 });
 
 httpServer.listen(PORT, "0.0.0.0", () => {
-  console.log(`中国大富翁 3D 服务器已启动 http://0.0.0.0:${PORT} (${isProd ? "production" : "development"})`);
+  console.log(`中国大富翁服务器已启动 http://0.0.0.0:${PORT} (${isProd ? "production" : "development"})`);
 });

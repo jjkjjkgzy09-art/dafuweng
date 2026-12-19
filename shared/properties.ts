@@ -28,28 +28,12 @@ export const PROPERTY_TYPES: PropertyTypeDef[] = [
     costMult: 1.15,
   },
   {
-    id: "commercial",
-    name: "网红商圈",
-    icon: "🛍️",
-    desc: "同区域多城或楼市暴涨时额外加成，但被查税卡打得更疼。",
-    tag: "区域加成",
-    costMult: 1.05,
-  },
-  {
     id: "resort",
     name: "度假酒店",
     icon: "🏨",
     desc: "高额房费，并强制踩中的对手留宿，跳过 1 回合。",
     tag: "高租留宿",
     costMult: 1.1,
-  },
-  {
-    id: "workshop",
-    name: "黑市作坊",
-    icon: "🛠️",
-    desc: "过路费偏低，但每隔一轮给主人塞一张免费机会卡。",
-    tag: "免费发卡",
-    costMult: 0.9,
   },
   {
     id: "nightmarket",
@@ -103,9 +87,7 @@ export const SIGNATURES: Record<string, SignatureDef> = {
 };
 
 export const RESIDENTIAL_MULT = [0.2, 0.62, 1.28, 2.45, 4.6] as const;
-export const COMMERCIAL_MULT = [0.18, 0.5, 1.05, 1.85, 3.15] as const;
 export const RESORT_MULT = [0.22, 0.58, 1.15, 2.05, 3.5] as const;
-export const WORKSHOP_MULT = [0.12, 0.28, 0.52, 0.88, 1.35] as const;
 export const NIGHT_MULT = [0.16, 0.42, 0.82, 1.45, 2.5] as const;
 export const SIGNATURE_MULT = [0.2, 0.55, 1.12, 2.0, 3.4] as const;
 export const LAND_MULT = 0.18;
