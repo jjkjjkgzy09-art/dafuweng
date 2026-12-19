@@ -1,11 +1,62 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { TAUNTS } from "../../shared/constants";
 import { CARDS } from "../../shared/cards";
 import { REGIONS, TILES, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
-import type { CardId, ClientGameView, PropertyKind, StockSymbol } from "../../shared/types";
+import type { CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
 
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat";
+
+const SPECIAL_PROMPTS: Partial<
+  Record<TileKind, { title: string; text: string; cta: string; panel: Panel; hint: string }>
+> = {
+  stock: {
+    title: "踩中 A股交易所",
+    text: "现在可以买卖股票，也能试试 3 倍杠杆。",
+    cta: "进入股市交易",
+    panel: "stock",
+    hint: "踩中 A股！可打开股市买卖股票",
+  },
+  lottery: {
+    title: "踩中超级彩票站",
+    text: "花 200 元选个号码，下轮开奖有机会抱走奖池。",
+    cta: "去买彩票",
+    panel: "lottery",
+    hint: "踩中彩票站！点「去买彩票」选号",
+  },
+  market: {
+    title: "踩中黑市道具店",
+    text: "已经顺手摸到一张机会卡。还可以再花 600 元抽一张。",
+    cta: "黑市抽卡",
+    panel: "cards",
+    hint: "踩中黑市！可打开机会卡继续抽卡",
+  },
+  tax: {
+    title: "刚交完税",
+    text: "现金紧的话，可以去银行抵押贷款或借一笔周转。",
+    cta: "办理贷款",
+    panel: "bank",
+    hint: "现金紧？可打开银行办理贷款",
+  },
+};
+
+function stockHoldValue(state: ClientGameView, youId: string): number {
+  const me = state.players.find((p) => p.id === youId);
+  if (!me) return 0;
+  let v = 0;
+  for (const s of state.stocks) {
+    const h = me.stocks[s.symbol];
+    v += (h?.shares ?? 0) * s.price;
+    if ((h?.levShares ?? 0) > 0) v += Math.max(0, h.levShares * s.price - h.levDebt);
+  }
+  return Math.round(v);
+}
+
+function upgradeGate(myTurn: boolean, upgradedThisTurn: boolean): { disabled: boolean; label: string | null } {
+  if (!myTurn) return { disabled: true, label: "等待自己回合" };
+  if (upgradedThisTurn) return { disabled: true, label: "本回合已升级" };
+  return { disabled: false, label: null };
+}
 
 export function GameHud({
   state,
@@ -14,6 +65,7 @@ export function GameHud({
   overview,
   selectedTile,
   toast,
+  diceFx,
   onMute,
   onOverview,
   onRoll,
@@ -40,6 +92,7 @@ export function GameHud({
   overview: boolean;
   selectedTile: number | null;
   toast: string;
+  diceFx: { a: number; b: number; total: number } | null;
   onMute: () => void;
   onOverview: () => void;
   onRoll: () => void;
@@ -72,11 +125,46 @@ export function GameHud({
   const [shares, setShares] = useState(5);
   const [pickedType, setPickedType] = useState<PropertyKind>("signature");
   const [railOpen, setRailOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 720);
+  const [promptDismissed, setPromptDismissed] = useState<string | null>(null);
+  const [bannerHidden, setBannerHidden] = useState(false);
   const myCities = useMemo(
     () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
     [state.tiles, youId],
   );
   const buildTileId = state.pending?.type === "build" ? state.pending.tileId : null;
+  const gate = upgradeGate(myTurn, Boolean(state.upgradedThisTurn));
+  const landed = me ? tileById(me.position) : null;
+  const promptKey = me && state.lastMove?.playerId === youId ? `${state.lastMove.to}-${state.round}-${state.turnIndex}` : null;
+  const special = myTurn && landed ? SPECIAL_PROMPTS[landed.kind] : undefined;
+  const showSpecialPrompt = Boolean(special && promptKey && promptDismissed !== promptKey && panel === "none" && !diceFx);
+  const stockValue = stockHoldValue(state, youId);
+  const ownedNames = myCities.map((t) => t.name);
+
+  useEffect(() => {
+    setPromptDismissed(null);
+  }, [state.turnIndex, state.round]);
+
+  useEffect(() => {
+    setBannerHidden(false);
+    if (!state.banner) return;
+    const t = window.setTimeout(() => setBannerHidden(true), 2800);
+    return () => window.clearTimeout(t);
+  }, [state.banner?.id]);
+
+  const turnHint = (() => {
+    if (state.phase === "ended") return `冠军：${state.players.find((p) => p.id === state.winnerId)?.name ?? "—"}`;
+    if (!myTurn) return `等待 ${cur?.name ?? "对手"} 行动`;
+    if ((me?.jailTurns ?? 0) > 0 && state.turnPhase === "preRoll") return "你在监狱：点「摇骰子出狱」，掷出双倍即可离开";
+    if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
+    if (state.turnPhase === "awaitBuy") return "踩中空地！决定买下或放弃";
+    if (state.turnPhase === "awaitBuild") return "选一种房产类型开工，或先拿地不盖";
+    if (special) return special.hint;
+    if (landed?.kind === "rest") return "收费停车区：已强制缴纳停车费 ¥1,000 放行";
+    if (landed?.kind === "jail") return "路过监狱：这里只是参观，入狱后需摇骰子出狱";
+    if ((me?.cash ?? 0) < 2500) return "现金不多，可打开银行办理贷款";
+    if (state.turnPhase === "postRoll") return "可以升级 1 处房产，或点「结束回合」";
+    return "轮到你了";
+  })();
 
   const playCard = () => {
     if (!card) return;
@@ -97,7 +185,27 @@ export function GameHud({
           .map((t) => t.name)
           .join(" ")}
       </div>
-      {state.banner ? (
+
+      <div className="asset-strip" data-testid="asset-strip">
+        <span data-testid="asset-cash">
+          现金 <b>¥{(me?.cash ?? 0).toLocaleString("zh-CN")}</b>
+        </span>
+        <span data-testid="asset-props">
+          房产 <b>{myCities.length}</b>
+          {ownedNames.length ? <small>{ownedNames.slice(0, 3).join("·")}{ownedNames.length > 3 ? "…" : ""}</small> : <small>尚未买地</small>}
+        </span>
+        <span data-testid="asset-worth">
+          股票/总资产 <b>¥{stockValue.toLocaleString("zh-CN")}</b>
+          <small>身家 ¥{(me?.netWorth ?? 0).toLocaleString("zh-CN")}</small>
+        </span>
+        {(me?.loan ?? 0) > 0 ? (
+          <span className="debt" data-testid="asset-loan">
+            负债 <b>¥{me!.loan.toLocaleString("zh-CN")}</b>
+          </span>
+        ) : null}
+      </div>
+
+      {state.banner && !bannerHidden ? (
         <div className={`banner tone-${state.banner.tone}`} data-testid="event-banner">
           <b>{state.banner.title}</b>
           <span>{state.banner.text}</span>
@@ -162,10 +270,47 @@ export function GameHud({
         )}
       </div>
 
+      <div className="turn-hint" data-testid="turn-hint">
+        {turnHint}
+      </div>
+
+      {diceFx ? (
+        <div className="dice-fx" data-testid="dice-fx">
+          <div className="dice-fx-dice">
+            <span className="dice-cube">{diceFx.a}</span>
+            {diceFx.b ? <span className="dice-cube delay">{diceFx.b}</span> : null}
+          </div>
+          <b className="dice-fx-total">{diceFx.total}</b>
+          <small>点！</small>
+        </div>
+      ) : null}
+
+      {showSpecialPrompt && special ? (
+        <div className="tile-prompt" data-testid="tile-prompt">
+          <b>{special.title}</b>
+          <p>{special.text}</p>
+          <div className="row">
+            <button
+              className="primary"
+              data-testid="tile-prompt-cta"
+              onClick={() => {
+                setPanel(special.panel);
+                setPromptDismissed(promptKey);
+              }}
+            >
+              {special.cta}
+            </button>
+            <button data-testid="tile-prompt-dismiss" onClick={() => setPromptDismissed(promptKey)}>
+              先看看棋盘
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="action-dock">
         {myTurn && state.turnPhase === "preRoll" ? (
           <button className="primary big" data-testid="roll-dice" onClick={onRoll}>
-            掷骰子
+            {(me?.jailTurns ?? 0) > 0 ? "摇骰子出狱" : "掷骰子"}
           </button>
         ) : null}
         {myTurn && state.turnPhase === "awaitBuy" && state.pending?.type === "buy" ? (
@@ -187,13 +332,13 @@ export function GameHud({
           </button>
         ) : null}
         {myTurn && (me?.jailTurns ?? 0) > 0 ? (
-          <button data-testid="pay-jail" onClick={onPayJail}>
-            花 800 离开小黑屋
-          </button>
+          <div className="jail-hint" data-testid="jail-hint">
+            监狱（摇骰子出狱）· 剩余 {me!.jailTurns} 次
+          </div>
         ) : null}
         <div className="panel-btns">
           <button data-testid="open-cards" onClick={() => setPanel(panel === "cards" ? "none" : "cards")}>
-            道具 {me?.cards.length ?? 0}
+            机会卡 {me?.cards.length ?? 0}
           </button>
           <button data-testid="open-stock" onClick={() => setPanel(panel === "stock" ? "none" : "stock")}>
             股市
@@ -232,22 +377,23 @@ export function GameHud({
               const sig = signatureOf(city);
               const title = pt.id === "signature" ? sig?.name ?? pt.name : pt.name;
               const icon = pt.id === "signature" ? sig?.icon ?? pt.icon : pt.icon;
-              const desc = pt.id === "signature" ? sig?.desc ?? pt.desc : pt.desc;
               const cost = buildCost(1, pt.id, city);
+              const signature = pt.id === "signature";
               return (
                 <button
                   key={pt.id}
                   type="button"
-                  className={pickedType === pt.id ? "picked" : ""}
+                  className={`${pickedType === pt.id ? "picked" : ""} ${signature ? "signature-card" : ""}`}
                   data-testid={`build-type-${pt.id}`}
                   onClick={() => setPickedType(pt.id)}
                 >
-                  <span>
-                    {icon} {title}
-                    {pt.id === "signature" ? " · 城市限定" : ""}
+                  <span className="type-title">
+                    <i>{icon}</i>
+                    {title}
+                    {signature ? " · 城市限定" : ""}
                   </span>
-                  <small>{desc}</small>
-                  <em>{cost} 元</em>
+                  <em>建造 ¥{cost.toLocaleString("zh-CN")}</em>
+                  {signature ? <small>{sig?.desc ?? pt.desc}</small> : <small className="type-tag">{pt.tag}</small>}
                 </button>
               );
             })}
@@ -256,9 +402,10 @@ export function GameHud({
             <button
               className="primary"
               data-testid="confirm-build"
+              disabled={gate.disabled}
               onClick={() => onUpgrade(buildTileId, pickedType)}
             >
-              开工建造
+              {gate.label ?? "开工建造"}
             </button>
             <button data-testid="skip-build" onClick={onSkipBuild}>
               先拿地不盖
@@ -268,27 +415,33 @@ export function GameHud({
       ) : null}
 
       {panel === "cards" && me ? (
-        <div className="panel sheet" data-testid="cards-panel">
+        <div className="panel sheet cards-sheet" data-testid="cards-panel">
           <div className="sheet-head">
-            <h3>阴人坏卡</h3>
+            <h3>机会卡</h3>
             <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
               收起
             </button>
           </div>
-          <p>掷骰前使用。路障/地雷/强买/拆迁请先点棋盘格子。</p>
+          <p className="sheet-hint">掷骰前使用。路障/地雷/强买/拆迁请先点棋盘格子。</p>
           <div className="card-list">
-            {me.cards.map((c, i) => (
-              <button
-                key={`${c}-${i}`}
-                className={card === c ? "picked" : ""}
-                data-testid={`card-${c}`}
-                onClick={() => setCard(c)}
-                disabled={!myTurn || state.turnPhase !== "preRoll"}
-              >
-                <b>{CARDS[c].name}</b>
-                <span>{CARDS[c].desc}</span>
-              </button>
-            ))}
+            {me.cards.length === 0 ? (
+              <div className="empty-cards" data-testid="empty-cards">
+                暂无机会卡
+              </div>
+            ) : (
+              me.cards.map((c, i) => (
+                <button
+                  key={`${c}-${i}`}
+                  className={card === c ? "picked" : ""}
+                  data-testid={`card-${c}`}
+                  onClick={() => setCard(c)}
+                  disabled={!myTurn || state.turnPhase !== "preRoll"}
+                >
+                  <b>{CARDS[c].name}</b>
+                  <span>{CARDS[c].desc}</span>
+                </button>
+              ))
+            )}
           </div>
           {card && CARDS[card].needsTarget ? (
             <select data-testid="card-target" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
@@ -393,7 +546,7 @@ export function GameHud({
         <div className="panel sheet" data-testid="bank-panel">
           <div className="sheet-head">
             <h3>银行抵押 & 高利贷</h3>
-            <button className="sheet-close" onClick={() => setPanel("none")}>
+            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
               收起
             </button>
           </div>
@@ -426,7 +579,7 @@ export function GameHud({
         <div className="panel sheet" data-testid="lottery-panel">
           <div className="sheet-head">
             <h3>超级滚动彩票</h3>
-            <button className="sheet-close" onClick={() => setPanel("none")}>
+            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
               收起
             </button>
           </div>
@@ -451,7 +604,7 @@ export function GameHud({
         <div className="panel sheet" data-testid="assets-panel">
           <div className="sheet-head">
             <h3>我的地产</h3>
-            <button className="sheet-close" onClick={() => setPanel("none")}>
+            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
               收起
             </button>
           </div>
@@ -469,22 +622,24 @@ export function GameHud({
                 <span>
                   {t.name} · {propertyLabel(rt.propertyType, t.name, rt.level)} Lv{rt.level}
                 </span>
-                {t.kind === "city" && myTurn && rt.level <= 0 ? (
+                {t.kind === "city" && rt.level <= 0 ? (
                   <div className="type-grid compact">
                     {PROPERTY_TYPES.map((pt) => (
                       <button
                         key={pt.id}
                         data-testid={`asset-build-${t.id}-${pt.id}`}
+                        disabled={gate.disabled}
                         onClick={() => onUpgrade(t.id, pt.id)}
                       >
-                        {pt.id === "signature" ? `${sig?.icon ?? "⭐"} ${sig?.name}` : `${pt.icon} ${pt.name}`}
+                        {gate.label ??
+                          (pt.id === "signature" ? `${sig?.icon ?? "⭐"} ${sig?.name}` : `${pt.icon} ${pt.name}`)}
                       </button>
                     ))}
                   </div>
                 ) : null}
-                {t.kind === "city" && myTurn && rt.level > 0 && rt.level < 4 ? (
-                  <button data-testid={`upgrade-${t.id}`} onClick={() => onUpgrade(t.id)}>
-                    升级 {rt.propertyType ? buildCost(rt.level + 1, rt.propertyType, t.name) : ""}
+                {t.kind === "city" && rt.level > 0 && rt.level < 4 ? (
+                  <button data-testid={`upgrade-${t.id}`} disabled={gate.disabled} onClick={() => onUpgrade(t.id)}>
+                    {gate.label ?? `升级 ${rt.propertyType ? buildCost(rt.level + 1, rt.propertyType, t.name) : ""}`}
                   </button>
                 ) : null}
               </div>
@@ -497,7 +652,7 @@ export function GameHud({
         <div className="panel chat-panel sheet" data-testid="chat-panel">
           <div className="sheet-head">
             <h3>房间聊天</h3>
-            <button className="sheet-close" onClick={() => setPanel("none")}>
+            <button className="sheet-close" data-testid="close-panel" onClick={() => setPanel("none")}>
               收起
             </button>
           </div>
@@ -537,7 +692,11 @@ export function GameHud({
 
       {selectedTile !== null ? (
         <div className="tile-inspect" data-testid="tile-inspect">
-          {tileById(selectedTile).name}
+          {tileById(selectedTile).kind === "jail"
+            ? "监狱（摇骰子出狱）"
+            : tileById(selectedTile).kind === "rest"
+              ? "停车区（强制交费放行）"
+              : tileById(selectedTile).name}
           <button onClick={() => onSelectTile(selectedTile)}>已选</button>
         </div>
       ) : null}

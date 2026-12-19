@@ -133,13 +133,13 @@ export function runAiTurn(state: GameState): boolean {
     const tileId = state.pending.tileId;
     const kind = pickBuildType(state, me, tileId);
     const cost = buildCost(1, kind, tileById(tileId).name);
-    if (me.cash >= cost + 1800) actionUpgrade(state, me.id, tileId, kind);
+    if (!state.upgradedThisTurn && me.cash >= cost + 1800) actionUpgrade(state, me.id, tileId, kind);
     else actionSkipBuild(state, me.id);
     return true;
   }
 
   if (state.turnPhase === "postRoll") {
-    tryUpgrade(state, me);
+    if (!state.upgradedThisTurn) tryUpgrade(state, me);
     actionEndTurn(state, me.id);
     return true;
   }
