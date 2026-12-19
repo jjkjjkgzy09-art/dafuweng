@@ -817,7 +817,7 @@ const avatarCache = new Map<AvatarId, HTMLCanvasElement>();
 export function getAvatarSprite(id: AvatarId): HTMLCanvasElement {
   const hit = avatarCache.get(id);
   if (hit) return hit;
-  const sprite = rasterSprite(AVATAR_ROWS[id], CHAR_PAL, 2);
+  const sprite = rasterSprite(AVATAR_ROWS[id], CHAR_PAL, 4);
   avatarCache.set(id, sprite);
   return sprite;
 }

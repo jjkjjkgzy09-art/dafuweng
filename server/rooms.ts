@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { AVATARS, MAX_PLAYERS, ROOM_CODE_LEN, TAUNTS } from "../shared/constants";
 import type { AvatarId, GameState } from "../shared/types";
-import { AI_DELAY_MS, TURN_TIMEOUT_MS } from "../shared/constants";
+import { AI_DELAY_MS, HOP_MS_PER_TILE, TURN_TIMEOUT_MS } from "../shared/constants";
 import {
   actionBuy,
   actionBuyCard,
@@ -248,13 +248,16 @@ export class RoomManager {
     if (!cur) return;
     const needsAi = cur.isBot || !cur.connected;
     if (needsAi) {
+      const hops = room.state.lastMove?.path.length ?? 0;
+      const delay =
+        room.state.turnPhase === "preRoll" ? AI_DELAY_MS : AI_DELAY_MS + hops * HOP_MS_PER_TILE + 320;
       room.aiTimer = setTimeout(() => {
         const acted = runAiTurn(room.state);
         if (acted) {
           this.broadcast(room);
           this.schedule(room);
         }
-      }, AI_DELAY_MS);
+      }, delay);
     } else {
       room.turnTimer = setTimeout(() => {
         autoHumanTimeout(room.state);

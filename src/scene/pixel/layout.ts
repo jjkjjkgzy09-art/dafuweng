@@ -67,7 +67,7 @@ export function hitTile(wx: number, wy: number): number | null {
 }
 
 export function pawnSlotOffset(slot: number): { x: number; y: number } {
-  const ox = ((slot % 3) - 1) * 12;
-  const oy = (Math.floor(slot / 3) - 0.5) * 10;
+  const ox = ((slot % 3) - 1) * 18;
+  const oy = (Math.floor(slot / 3) - 0.5) * 14;
   return { x: ox, y: oy };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { TILES } from "../../shared/board";
+import { HOP_MS_PER_TILE } from "../../shared/constants";
 import { signatureOf } from "../../shared/properties";
 import type { ClientGameView, PlayerState } from "../../shared/types";
 import { sfx } from "../audio";
@@ -26,14 +27,28 @@ interface Cam {
   zoom: number;
 }
 
+interface DustPuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+}
+
 interface HopState {
   path: number[] | null;
   pending: number[] | null;
+  from: number;
   t: number;
   animPos: number;
   hop: number;
   lastKey: string;
+  landTile: number;
+  dust: DustPuff[];
 }
+
+const HOP_SEC = HOP_MS_PER_TILE / 1000;
 
 function clamp(v: number, a: number, b: number) {
   return Math.max(a, Math.min(b, v));
@@ -42,8 +57,8 @@ function clamp(v: number, a: number, b: number) {
 function viewInsets(vw: number, vh: number) {
   const mobile = vw < 720 || vh > vw * 1.15;
   return mobile
-    ? { top: 188, bottom: 292, left: 4, right: 4 }
-    : { top: 168, bottom: 196, left: 188, right: 78 };
+    ? { top: 92, bottom: 156, left: 4, right: 4 }
+    : { top: 78, bottom: 168, left: 188, right: 78 };
 }
 
 function fitZoom(vw: number, vh: number) {
@@ -75,22 +90,12 @@ function fitCamera(cam: Cam, vw: number, vh: number) {
 function clampCam(cam: Cam, vw: number, vh: number) {
   const minZ = fitZoom(vw, vh);
   cam.zoom = clamp(cam.zoom, minZ, 3.2);
-  if (cam.zoom <= minZ + 0.001) {
-    fitCamera(cam, vw, vh);
-    return;
-  }
   const visW = vw / cam.zoom;
   const visH = vh / cam.zoom;
-  const margin = 24;
-  const c = visibleCenter(vw, vh);
-  const minCamX = -((c.x - vw / 2) / cam.zoom) - margin;
-  const maxCamX = BOARD - ((c.x - vw / 2) / cam.zoom) + margin;
-  const minCamY = -((c.y - vh / 2) / cam.zoom) - margin;
-  const maxCamY = BOARD - ((c.y - vh / 2) / cam.zoom) + margin;
-  if (minCamX > maxCamX) cam.x = BOARD / 2 - (c.x - vw / 2) / cam.zoom;
-  else cam.x = clamp(cam.x, minCamX, maxCamX);
-  if (minCamY > maxCamY) cam.y = BOARD / 2 - (c.y - vh / 2) / cam.zoom;
-  else cam.y = clamp(cam.y, minCamY, maxCamY);
+  const slackX = Math.max(96, visW * 0.42);
+  const slackY = Math.max(140, visH * 0.5);
+  cam.x = clamp(cam.x, -slackX, BOARD + slackX);
+  cam.y = clamp(cam.y, -slackY, BOARD + slackY);
 }
 
 function worldToScreen(cam: Cam, wx: number, wy: number, vw: number, vh: number) {
@@ -112,6 +117,33 @@ function tileTitle(kind: string, name: string, short: string) {
   if (kind === "rest") return "停车区";
   if (kind === "city") return name;
   return short;
+}
+
+function lerp(a: number, b: number, t: number) {
+  return a + (b - a) * t;
+}
+
+function pawnAnchor(index: number, slot: number) {
+  const off = pawnSlotOffset(slot);
+  const c = tileCenter(index);
+  const rect = tileRect(index);
+  const outward =
+    rect.side === 0 ? { x: 0, y: 10 } : rect.side === 2 ? { x: 0, y: -10 } : rect.side === 1 ? { x: -10, y: 0 } : { x: 10, y: 0 };
+  return { x: c.x + off.x + outward.x, y: c.y + off.y + outward.y };
+}
+
+function spawnDust(hop: HopState, x: number, y: number) {
+  for (let i = 0; i < 7; i++) {
+    const ang = (Math.PI * 2 * i) / 7 + Math.random() * 0.4;
+    hop.dust.push({
+      x,
+      y: y + 10,
+      vx: Math.cos(ang) * (18 + Math.random() * 22),
+      vy: Math.sin(ang) * (8 + Math.random() * 10) - 12,
+      life: 0.28 + Math.random() * 0.12,
+      max: 0.4,
+    });
+  }
 }
 
 function drawBoardFrame(ctx: CanvasRenderingContext2D) {
@@ -186,43 +218,97 @@ function drawTile(
 function drawPawn(
   ctx: CanvasRenderingContext2D,
   player: PlayerState,
-  posIndex: number,
-  others: PlayerState[],
-  hop: number,
+  x: number,
+  y: number,
+  hopFrac: number,
+  hopping: boolean,
   active: boolean,
+  moving: boolean,
   bubble: string | undefined,
+  moveTag: string | undefined,
   t: number,
 ) {
   if (player.bankrupt) return;
-  const slot = Math.max(0, others.findIndex((p) => p.id === player.id));
-  const off = pawnSlotOffset(slot);
-  const c = tileCenter(posIndex);
-  const bounce = Math.sin((1 - hop) * Math.PI) * hop * 10;
-  const idle = Math.sin(t * 3 + player.seat) * 1.2;
-  const rect = tileRect(posIndex);
-  const outward =
-    rect.side === 0 ? { x: 0, y: 10 } : rect.side === 2 ? { x: 0, y: -10 } : rect.side === 1 ? { x: -10, y: 0 } : { x: 10, y: 0 };
-  const x = c.x + off.x + outward.x;
-  const y = c.y + off.y + outward.y - bounce + idle;
-  if (active) {
-    ctx.strokeStyle = "#f6d36a";
+  const color = PLAYER_COLORS[player.seat] ?? "#ff6b6b";
+  const idle = hopping ? 0 : Math.sin(t * 3.1 + player.seat) * 2.2;
+  const arc = hopping ? Math.sin(hopFrac * Math.PI) * 22 : 0;
+  const squash = hopping
+    ? hopFrac < 0.18
+      ? 0.82 + hopFrac
+      : hopFrac > 0.82
+        ? 1.18 - (hopFrac - 0.82)
+        : 1.08
+    : 1 + Math.sin(t * 3.1 + player.seat) * 0.03;
+  const stretch = hopping ? 2 - squash : 1;
+  const py = y - arc + idle;
+  const sprite = getAvatarSprite(player.avatar);
+
+  ctx.save();
+  ctx.fillStyle = "rgba(40, 24, 12, 0.28)";
+  ctx.beginPath();
+  ctx.ellipse(x + 2, y + 16, 16, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#3b2414";
+  ctx.beginPath();
+  ctx.ellipse(x, y + 13, 18, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 13, 15, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#fff8ee";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  if (active || moving) {
+    const pulse = 0.55 + Math.sin(t * 6) * 0.35;
+    ctx.strokeStyle = moving ? `rgba(255,255,255,${0.55 + pulse * 0.4})` : `rgba(246,211,106,${0.55 + pulse * 0.4})`;
+    ctx.lineWidth = moving ? 3 : 2.5;
+    ctx.beginPath();
+    ctx.ellipse(x, y + 13, 22 + pulse * 4, 10 + pulse * 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = active ? "#f6d36a" : "#ffffff";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(x, y + 10, 16, 0, Math.PI * 2);
+    ctx.arc(x, py - 18, 28 + pulse * 3, 0, Math.PI * 2);
     ctx.stroke();
   }
-  const sprite = getAvatarSprite(player.avatar);
-  drawSprite(ctx, sprite, x - sprite.width / 2, y - sprite.height + 8, 1);
-  const label = player.name.slice(0, 4);
-  const tw = Math.max(28, label.length * 10 + 8);
-  px(ctx, x - tw / 2, y + 10, tw, 12, "#3b2414");
-  px(ctx, x - tw / 2 + 1, y + 11, tw - 2, 10, PLAYER_COLORS[player.seat] ?? "#ff6b6b");
-  drawCrispText(ctx, label, x, y + 16, { size: 9, color: "#fff8ee" });
-  if (bubble) {
+
+  ctx.translate(x, py);
+  ctx.scale(squash, stretch);
+  ctx.strokeStyle = "#1a100a";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(-sprite.width / 2 - 1, -sprite.height + 6, sprite.width + 2, sprite.height + 2);
+  drawSprite(ctx, sprite, -sprite.width / 2, -sprite.height + 8, 1);
+  ctx.restore();
+
+  const initial = player.name.slice(0, 1) || "?";
+  const pillW = 16;
+  px(ctx, x - pillW / 2, py - sprite.height - 6, pillW, 12, "#3b2414");
+  px(ctx, x - pillW / 2 + 1, py - sprite.height - 5, pillW - 2, 10, color);
+  drawCrispText(ctx, initial, x, py - sprite.height, { size: 9, color: "#fff8ee" });
+
+  if (moveTag) {
+    const tw = Math.min(132, moveTag.length * 10 + 12);
+    px(ctx, x - tw / 2, py - sprite.height - 24, tw, 14, "#3b2414");
+    px(ctx, x - tw / 2 + 1, py - sprite.height - 23, tw - 2, 12, "#fff4c8");
+    drawCrispText(ctx, moveTag, x, py - sprite.height - 17, { size: 9, maxWidth: tw - 6 });
+  } else if (bubble) {
     const bw = Math.min(90, bubble.length * 10 + 10);
-    px(ctx, x - bw / 2, y - 28, bw, 14, "#3b2414");
-    px(ctx, x - bw / 2 + 1, y - 27, bw - 2, 12, "#fff3bf");
-    drawCrispText(ctx, bubble.slice(0, 8), x, y - 21, { size: 9 });
+    px(ctx, x - bw / 2, py - sprite.height - 22, bw, 14, "#3b2414");
+    px(ctx, x - bw / 2 + 1, py - sprite.height - 21, bw - 2, 12, "#fff3bf");
+    drawCrispText(ctx, bubble.slice(0, 8), x, py - sprite.height - 15, { size: 9 });
+  }
+}
+
+function drawDust(ctx: CanvasRenderingContext2D, dust: DustPuff[]) {
+  for (const p of dust) {
+    const a = Math.max(0, p.life / p.max);
+    ctx.fillStyle = `rgba(232, 214, 170, ${0.75 * a})`;
+    ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3);
+    ctx.fillStyle = `rgba(90, 58, 34, ${0.35 * a})`;
+    ctx.fillRect(Math.round(p.x + 2), Math.round(p.y + 1), 2, 2);
   }
 }
 
@@ -334,7 +420,9 @@ export function PixelBoard({
       if (followRef.current) {
         const me = view.players.find((p) => p.id === view.youId) ?? view.players[view.turnIndex];
         if (me) {
-          const c = tileCenter(me.position);
+          const hop = hopsRef.current[me.id];
+          const pos = hop?.path || hop?.pending ? hop.animPos : me.position;
+          const c = tileCenter(pos);
           const target = { x: cam.x, y: cam.y, zoom: cam.zoom };
           focusWorld(target, c.x, c.y, vw, vh);
           cam.x += (target.x - cam.x) * (1 - Math.exp(-dt * 4));
@@ -342,6 +430,9 @@ export function PixelBoard({
         }
       }
       clampCam(cam, vw, vh);
+      canvas.dataset.camX = cam.x.toFixed(2);
+      canvas.dataset.camY = cam.y.toFixed(2);
+      canvas.dataset.camZoom = cam.zoom.toFixed(3);
 
       ctx.save();
       ctx.translate(vw / 2, vh / 2);
@@ -361,60 +452,8 @@ export function PixelBoard({
 
       for (let i = 0; i < 48; i++) drawTile(ctx, i, view, selectedRef.current === i, cam.zoom);
 
-      const cur = view.players[view.turnIndex];
-      for (const p of view.players) {
-        let hopState = hopsRef.current[p.id];
-        if (!hopState) {
-          hopState = { path: null, pending: null, t: 0, animPos: p.position, hop: 0, lastKey: "" };
-          hopsRef.current[p.id] = hopState;
-        }
-        const moveKey = view.lastMove
-          ? `${view.lastMove.playerId}-${view.lastMove.from}-${view.lastMove.to}-${view.round}-${view.turnIndex}`
-          : "";
-        if (view.lastMove && view.lastMove.playerId === p.id && view.lastMove.path.length && hopState.lastKey !== moveKey) {
-          hopState.pending = [...view.lastMove.path];
-          hopState.path = null;
-          hopState.t = 0;
-          hopState.lastKey = moveKey;
-        } else if (!hopState.path && !hopState.pending) {
-          hopState.animPos = p.position;
-        }
-        if (!holdHopRef.current && hopState.pending) {
-          hopState.path = hopState.pending;
-          hopState.pending = null;
-          hopState.t = 0;
-        }
-        if (hopState.path && hopState.path.length) {
-          hopState.t += dt * 3.2;
-          const idx = Math.min(hopState.path.length - 1, Math.floor(hopState.t));
-          const next = hopState.path[idx]!;
-          if (next !== hopState.animPos) {
-            hopState.animPos = next;
-            hopState.hop = 1;
-            sfx.hop();
-          }
-          if (hopState.t >= hopState.path.length) {
-            hopState.path = null;
-            hopState.animPos = p.position;
-          }
-        }
-        hopState.hop = Math.max(0, hopState.hop - dt * 3);
-        const others = view.players.filter((o) => !o.bankrupt && o.position === (hopState!.path || hopState!.pending ? hopState!.animPos : p.position));
-        drawPawn(
-          ctx,
-          p,
-          hopState.path || hopState.pending ? hopState.animPos : p.position,
-          others,
-          hopState.hop,
-          cur?.id === p.id,
-          bubblesRef.current[p.id],
-          t,
-        );
-      }
-
-      ctx.restore();
-
       if (cam.zoom < 0.72) {
+        ctx.restore();
         for (let i = 0; i < 48; i++) {
           const def = TILES[i]!;
           const r = tileRect(i);
@@ -432,7 +471,117 @@ export function PixelBoard({
             });
           }
         }
+        ctx.save();
+        ctx.translate(vw / 2, vh / 2);
+        ctx.scale(cam.zoom, cam.zoom);
+        ctx.translate(-cam.x, -cam.y);
       }
+
+      const cur = view.players[view.turnIndex];
+      const mover = view.lastMove ? view.players.find((p) => p.id === view.lastMove!.playerId) : undefined;
+      const diceTotal = view.dice ? view.dice[0] + (view.dice[1] || 0) : view.lastMove?.path.length ?? 0;
+      const moveTag = mover && diceTotal ? `${mover.name} 掷出 ${diceTotal} 点` : undefined;
+
+      for (const p of view.players) {
+        let hopState = hopsRef.current[p.id];
+        if (!hopState) {
+          hopState = {
+            path: null,
+            pending: null,
+            from: p.position,
+            t: 0,
+            animPos: p.position,
+            hop: 0,
+            lastKey: "",
+            landTile: p.position,
+            dust: [],
+          };
+          hopsRef.current[p.id] = hopState;
+        }
+        const moveKey = view.lastMove
+          ? `${view.lastMove.playerId}-${view.lastMove.from}-${view.lastMove.to}-${view.round}-${view.lastMove.path.join(",")}`
+          : "";
+        if (view.lastMove && view.lastMove.playerId === p.id && view.lastMove.path.length && hopState.lastKey !== moveKey) {
+          hopState.pending = [...view.lastMove.path];
+          hopState.from = view.lastMove.from;
+          hopState.path = null;
+          hopState.t = 0;
+          hopState.lastKey = moveKey;
+          hopState.animPos = view.lastMove.from;
+        } else if (!hopState.path && !hopState.pending) {
+          hopState.animPos = p.position;
+        }
+        if (!holdHopRef.current && hopState.pending) {
+          hopState.path = hopState.pending;
+          hopState.pending = null;
+          hopState.t = 0;
+          hopState.from = hopState.from;
+          hopState.landTile = hopState.from;
+        }
+        let hopFrac = 0;
+        let hopping = false;
+        let drawPos = hopState.path || hopState.pending ? hopState.animPos : p.position;
+        let fromTile = drawPos;
+        let toTile = drawPos;
+        if (hopState.path && hopState.path.length) {
+          hopping = true;
+          hopState.t += dt / HOP_SEC;
+          const idx = Math.min(hopState.path.length - 1, Math.floor(hopState.t));
+          hopFrac = Math.min(1, hopState.t - idx);
+          fromTile = idx === 0 ? hopState.from : hopState.path[idx - 1]!;
+          toTile = hopState.path[idx]!;
+          hopState.animPos = toTile;
+          hopState.hop = hopFrac;
+          if (toTile !== hopState.landTile && hopFrac < 0.2) {
+            hopState.landTile = toTile;
+            sfx.hop();
+            const slot = Math.max(0, view.players.filter((o) => !o.bankrupt && o.position === toTile).findIndex((o) => o.id === p.id));
+            const land = pawnAnchor(toTile, slot);
+            spawnDust(hopState, land.x, land.y);
+          }
+          drawPos = toTile;
+          if (hopState.t >= hopState.path.length) {
+            hopState.path = null;
+            hopState.animPos = p.position;
+            hopping = false;
+            hopFrac = 0;
+            fromTile = p.position;
+            toTile = p.position;
+            drawPos = p.position;
+          }
+        }
+        for (const puff of hopState.dust) {
+          puff.life -= dt;
+          puff.x += puff.vx * dt;
+          puff.y += puff.vy * dt;
+          puff.vy += 40 * dt;
+        }
+        hopState.dust = hopState.dust.filter((d) => d.life > 0);
+
+        const others = view.players.filter((o) => !o.bankrupt && o.position === drawPos);
+        const slot = Math.max(0, others.findIndex((o) => o.id === p.id));
+        const a = pawnAnchor(fromTile, slot);
+        const b = pawnAnchor(toTile, slot);
+        const x = hopping ? lerp(a.x, b.x, hopFrac) : b.x;
+        const y = hopping ? lerp(a.y, b.y, hopFrac) : b.y;
+        const moving = Boolean((hopState.path || hopState.pending) && view.lastMove?.playerId === p.id);
+        drawDust(ctx, hopState.dust);
+        drawPawn(
+          ctx,
+          p,
+          x,
+          y,
+          hopFrac,
+          hopping,
+          cur?.id === p.id,
+          moving,
+          bubblesRef.current[p.id],
+          moving ? moveTag : undefined,
+          t,
+        );
+      }
+
+      ctx.restore();
 
       raf = requestAnimationFrame(tick);
     };
@@ -453,7 +602,11 @@ export function PixelBoard({
     };
 
     const onDown = (e: PointerEvent) => {
-      canvas.setPointerCapture(e.pointerId);
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        /* iOS Safari may reject capture */
+      }
       const p = local(e);
       pointers.current.set(e.pointerId, p);
       drag.current.active = true;
@@ -467,6 +620,7 @@ export function PixelBoard({
     };
     const onMove = (e: PointerEvent) => {
       if (!pointers.current.has(e.pointerId)) return;
+      if (e.cancelable) e.preventDefault();
       const p = local(e);
       pointers.current.set(e.pointerId, p);
       const cam = camRef.current;
@@ -532,18 +686,23 @@ export function PixelBoard({
       clampCam(cam, vw, vh);
       followRef.current = false;
     };
+    const blockNative = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
 
     canvas.addEventListener("pointerdown", onDown);
-    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointermove", onMove, { passive: false });
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointercancel", onUp);
     canvas.addEventListener("wheel", onWheel, { passive: false });
+    canvas.addEventListener("touchmove", blockNative, { passive: false });
     return () => {
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointercancel", onUp);
       canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("touchmove", blockNative);
     };
   }, []);
 

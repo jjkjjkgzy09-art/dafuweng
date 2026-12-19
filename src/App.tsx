@@ -4,6 +4,7 @@ import type { AvatarId, CardId, ClientGameView, PropertyKind, StockSymbol } from
 import { sfx, setMuted, unlockAudio } from "./audio";
 import { createRoom, createSocket, joinRoom, loadSession, reconnectSession, saveSession } from "./net";
 import { PixelBoard, type CameraCommand } from "./scene/PixelBoard";
+import { DICE_FX_MS } from "../shared/constants";
 import { copyText, wechatInviteText } from "./share";
 import { GameHud } from "./ui/GameHud";
 import { Lobby, RoomLobby } from "./ui/Lobby";
@@ -37,7 +38,7 @@ export default function App() {
       const el = target instanceof Element ? target : null;
       return Boolean(
         el?.closest(
-          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, .camera-controls, input, textarea, select",
+          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, .camera-controls, .utility-row, input, textarea, select, canvas, .board-layer",
         ),
       );
     };
@@ -160,7 +161,7 @@ export default function App() {
     window.setTimeout(() => {
       setDiceFx(null);
       setHoldHop(false);
-    }, 1450);
+    }, DICE_FX_MS);
   }, [state?.dice, state?.lastMove, state?.round, state?.turnIndex]);
 
   const lobbyToast = toast ? (
@@ -212,7 +213,7 @@ export default function App() {
         <PixelBoard
           state={state}
           selectedTile={selectedTile}
-          onSelectTile={setSelectedTile}
+          onSelectTile={(id) => setSelectedTile((cur) => (cur === id ? null : id))}
           bubbles={bubblesMemo}
           holdHop={holdHop}
           cameraCmd={cameraCmd}
@@ -249,7 +250,7 @@ export default function App() {
         onPayJail={() => emit("payJail")}
         onChat={(text) => emit("chat", { text })}
         onTaunt={(text) => emit("taunt", { text })}
-        onSelectTile={setSelectedTile}
+        onSelectTile={(id) => setSelectedTile(id)}
         onCopyWechat={() => void copyWechatInvite(state.roomCode)}
       />
     </div>

@@ -52,7 +52,59 @@ try {
   await page.getByTestId("asset-strip").waitFor();
   const assets = await page.getByTestId("asset-strip").innerText();
   if (!assets.includes("现金") || !assets.includes("房产")) throw new Error(`asset strip incomplete: ${assets}`);
+  if (!assets.includes("第") || !assets.includes("轮")) throw new Error(`round missing from asset strip: ${assets}`);
+  if (await page.locator(".topbar").count()) {
+    const topbarVisible = await page.locator(".topbar").evaluate((el) => getComputedStyle(el).display !== "none");
+    if (topbarVisible) throw new Error("bulky topbar still visible");
+  }
+  const zoomBox = await page.getByTestId("camera-controls").boundingBox();
+  const inspectCount = await page.getByTestId("tile-inspect").count();
+  if (inspectCount) throw new Error("tile inspect should stay hidden until a tile is tapped");
+  if (!zoomBox || zoomBox.x > 24) throw new Error(`zoom controls not on bottom-left: ${JSON.stringify(zoomBox)}`);
   await shot(page, "mobile_board_asset_strip_390x844.png");
+  await shot(page, "polish_mobile_fullboard_390x844.png");
+
+  const canvas = page.getByTestId("pixel-board");
+  const readCam = async () =>
+    canvas.evaluate((el) => ({
+      x: Number(el.dataset.camX),
+      y: Number(el.dataset.camY),
+      zoom: Number(el.dataset.camZoom),
+    }));
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("pixel board missing box");
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const beforePan = await readCam();
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy - 90, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  const afterUp = await readCam();
+  if (!(afterUp.y > beforePan.y + 8)) {
+    throw new Error(`vertical pan up did not change offsetY: ${JSON.stringify({ beforePan, afterUp })}`);
+  }
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy + 90, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  const afterDown = await readCam();
+  if (!(afterDown.y < afterUp.y - 8)) {
+    throw new Error(`vertical pan down did not change offsetY: ${JSON.stringify({ afterUp, afterDown })}`);
+  }
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 80, cy, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  const afterLeft = await readCam();
+  if (!(Math.abs(afterLeft.x - afterDown.x) > 8)) {
+    throw new Error(`horizontal pan did not change offsetX: ${JSON.stringify({ afterDown, afterLeft })}`);
+  }
+  await page.getByTestId("fit-board").click();
+  await page.waitForTimeout(200);
 
   const toggle = page.getByTestId("overview-toggle");
   if ((await toggle.innerText()) === "跟随视角") {
@@ -67,20 +119,48 @@ try {
   if (!cardsTitle.includes("机会卡")) throw new Error("cards drawer not renamed");
   if (cardsTitle.includes("阴人坏卡")) throw new Error("old card name still present");
   await shot(page, "mobile_chance_cards_390x844.png");
+  const cardsClose = await page.getByTestId("close-panel").boundingBox();
+  if (!cardsClose || cardsClose.y < 0 || cardsClose.y > 820) {
+    throw new Error(`cards close button off-screen: ${JSON.stringify(cardsClose)}`);
+  }
   await page.getByTestId("close-panel").click();
+  await page.getByTestId("cards-panel").waitFor({ state: "hidden" });
+  if (await page.getByTestId("sheet-backdrop").count()) throw new Error("cards backdrop stuck after close");
+
+  await page.getByTestId("open-assets").click();
+  await page.getByTestId("assets-panel").waitFor();
+  const assetsClose = await page.getByTestId("close-panel").boundingBox();
+  if (!assetsClose || assetsClose.height < 28) throw new Error(`assets close not tappable: ${JSON.stringify(assetsClose)}`);
+  await page.getByTestId("close-panel").click();
+  await page.getByTestId("assets-panel").waitFor({ state: "hidden" });
+  if (await page.getByTestId("sheet-backdrop").count()) throw new Error("assets backdrop stuck after close");
+  if (await page.getByTestId("assets-panel").count()) throw new Error("assets drawer stuck open");
+
+  await page.getByTestId("open-cards").click();
+  await page.getByTestId("cards-panel").waitFor();
+  await page.getByTestId("sheet-backdrop").click({ position: { x: 20, y: 120 } });
+  await page.getByTestId("cards-panel").waitFor({ state: "hidden" });
+  if (await page.getByTestId("open-assets").count() === 0) throw new Error("board controls missing after 黑市/机会卡 close");
+  if (await page.getByTestId("pixel-board").count() === 0) throw new Error("board missing after drawer close");
 
   let built = false;
-  for (let step = 0; step < 70 && !built; step++) {
+  for (let step = 0; step < 110 && !built; step++) {
     if (await page.getByTestId("dice-fx").count()) {
       await shot(page, "mobile_dice_fx_390x844.png");
     }
     if (await page.getByTestId("buy-city").count()) {
+      const buyText = await page.getByTestId("buy-prompt").innerText();
       await page.getByTestId("buy-city").click();
+      if (buyText.includes("站")) {
+        await page.waitForTimeout(400);
+        continue;
+      }
       await page.getByTestId("build-picker").waitFor({ timeout: 8000 });
       const picker = await page.getByTestId("build-picker").innerText();
       if (!picker.includes("建造")) throw new Error(`picker missing cost: ${picker}`);
       if (picker.includes("过路费最稳且最高")) throw new Error("picker still using long descriptions");
       await shot(page, "mobile_property_picker_390x844.png");
+      await shot(page, "polish_mobile_picker_390x844.png");
       await page.getByTestId("build-type-signature").click();
       await page.getByTestId("confirm-build").click();
       built = true;
@@ -111,7 +191,22 @@ try {
       await page.waitForTimeout(500);
       continue;
     }
-    if (await page.getByTestId("tile-prompt-dismiss").count()) {
+    if (await page.getByTestId("tile-prompt").count()) {
+      const prompt = await page.getByTestId("tile-prompt").innerText();
+      if (prompt.includes("黑市")) {
+        await page.getByTestId("open-assets").click();
+        await page.getByTestId("assets-panel").waitFor();
+        await page.getByTestId("close-panel").click();
+        await page.getByTestId("assets-panel").waitFor({ state: "hidden" });
+        if (await page.getByTestId("sheet-backdrop").count()) throw new Error("stuck overlay after 黑市 -> 资产 -> close");
+        if (await page.getByTestId("tile-prompt").count()) {
+          await page.getByTestId("tile-prompt-dismiss").click();
+        }
+        if (await page.getByTestId("end-turn").count() === 0 && await page.getByTestId("roll-dice").count() === 0) {
+          throw new Error("could not return to board actions after 黑市/资产");
+        }
+        continue;
+      }
       await page.getByTestId("tile-prompt-dismiss").click();
       continue;
     }
@@ -121,6 +216,24 @@ try {
   if (!fs.existsSync(path.join(ART, "mobile_dice_fx_390x844.png"))) {
     throw new Error("dice fx screenshot missing");
   }
+
+  await page.getByTestId("center-me").click();
+  await page.waitForTimeout(400);
+  await page.getByTestId("zoom-in").click();
+  await page.waitForTimeout(250);
+  const zoomedBefore = await readCam();
+  const zbox = await canvas.boundingBox();
+  if (!zbox) throw new Error("pixel board missing after zoom");
+  await page.mouse.move(zbox.x + zbox.width / 2, zbox.y + zbox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(zbox.x + zbox.width / 2, zbox.y + zbox.height / 2 - 70, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+  const zoomedAfter = await readCam();
+  if (!(Math.abs(zoomedAfter.y - zoomedBefore.y) > 6)) {
+    throw new Error(`zoomed vertical pan did not change offsetY: ${JSON.stringify({ zoomedBefore, zoomedAfter })}`);
+  }
+  await shot(page, "polish_mobile_zoomed_hop_390x844.png");
 
   if (errors.length) throw new Error(errors.join("\n"));
   console.log("PLAYTEST SHOTS OK");
