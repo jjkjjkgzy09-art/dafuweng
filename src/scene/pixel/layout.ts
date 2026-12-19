@@ -1,10 +1,11 @@
 import { isCorner } from "../../../shared/board";
+import { PLAYER_COLORS as SHARED_PLAYER_COLORS } from "../../../shared/constants";
 
 export const TILE = 64;
 export const GRID = 13;
 export const BOARD = TILE * GRID;
 export const INTERIOR = TILE * (GRID - 2);
-export const PLAYER_COLORS = ["#ff6b6b", "#4dabf7", "#51cf66", "#fcc419", "#cc5de8", "#ff922b"];
+export const PLAYER_COLORS = [...SHARED_PLAYER_COLORS];
 
 export interface TileRect {
   x: number;

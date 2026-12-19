@@ -42,7 +42,7 @@ export type StockSymbol = "PANDA" | "HOTPOT" | "MILKTEA" | "SPACE" | "GOLD";
 
 export type GamePhase = "lobby" | "playing" | "ended";
 
-export type TurnPhase = "preRoll" | "awaitBuy" | "awaitBuild" | "awaitPay" | "postRoll" | "ended";
+export type TurnPhase = "preRoll" | "awaitBuy" | "awaitBuild" | "awaitUpgrade" | "awaitPay" | "postRoll" | "ended";
 
 export type PropertyKind =
   | "residential"
@@ -127,6 +127,7 @@ export interface PlayerState {
   doublesCount: number;
   netWorth: number;
   seat: number;
+  color: string;
   lotteryPromptedRound: number;
 }
 
@@ -149,8 +150,36 @@ export interface LotteryState {
   tickets: LotteryTicket[];
   nextDrawRound: number;
   lastWinnerId: string | null;
+  lastWinnerIds: string[];
   lastNumber: number | null;
+  lastWinningNumbers: number[];
   lastPrize: number;
+}
+
+export interface CashDelta {
+  playerId: string;
+  amount: number;
+  tileId?: number;
+}
+
+export type ActionKind = "land" | "rent" | "fee" | "card" | "lottery" | "event" | "upgrade" | "buy" | "build";
+
+export interface ActionEvent {
+  id: string;
+  kind: ActionKind;
+  actorId: string;
+  actorName: string;
+  targetId: string | null;
+  targetName: string | null;
+  tileId: number | null;
+  tileName: string | null;
+  cardId: CardId | null;
+  cardName: string | null;
+  amount: number;
+  title: string;
+  text: string;
+  deltas: CashDelta[];
+  at: number;
 }
 
 export interface ChatMessage {
@@ -186,6 +215,14 @@ export interface PendingBuild {
   tileId: number;
 }
 
+export interface PendingUpgrade {
+  type: "upgrade";
+  tileId: number;
+  cost: number;
+  fromLevel: number;
+  toLevel: number;
+}
+
 export interface PendingPay {
   type: "pay";
   amount: number;
@@ -193,7 +230,7 @@ export interface PendingPay {
   creditorId: string | null;
 }
 
-export type PendingAction = PendingBuy | PendingBuild | PendingPay | null;
+export type PendingAction = PendingBuy | PendingBuild | PendingUpgrade | PendingPay | null;
 
 export interface GlobalEventState {
   id: string;
@@ -228,6 +265,8 @@ export interface GameState {
   log: LogEntry[];
   banner: BannerState | null;
   pending: PendingAction;
+  lastAction: ActionEvent | null;
+  actionFeed: ActionEvent[];
   winnerId: string | null;
   chat: ChatMessage[];
   remoteDice: number | null;

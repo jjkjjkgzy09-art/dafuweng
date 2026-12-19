@@ -10,6 +10,7 @@ import {
   actionLotterySkip,
   actionRoll,
   actionSkipBuild,
+  actionSkipUpgrade,
   actionStock,
   actionUpgrade,
   actionUseCard,
@@ -89,17 +90,14 @@ function tryUseCard(state: GameState, me: PlayerState) {
 }
 
 function tryUpgrade(state: GameState, me: PlayerState) {
-  const mine = TILES.filter((t) => t.kind === "city" && state.tiles[t.id]!.ownerId === me.id && !state.tiles[t.id]!.mortgaged);
-  mine.sort((a, b) => state.tiles[a.id]!.level - state.tiles[b.id]!.level);
-  for (const t of mine) {
-    const rt = state.tiles[t.id]!;
-    if (rt.level >= 4) continue;
-    const kind = rt.propertyType ?? pickBuildType(state, me, t.id);
-    const cost = buildCost(rt.level + 1, kind, t.name);
-    if (me.cash > cost + 2800) {
-      actionUpgrade(state, me.id, t.id, rt.level <= 0 ? kind : undefined);
-      return;
-    }
+  const tileId = me.position;
+  const def = TILES[tileId];
+  const rt = state.tiles[tileId];
+  if (!def || def.kind !== "city" || !rt || rt.ownerId !== me.id || rt.mortgaged || rt.level >= 4) return;
+  const kind = rt.propertyType ?? pickBuildType(state, me, tileId);
+  const cost = buildCost(rt.level + 1, kind, def.name);
+  if (me.cash > cost + 2800) {
+    actionUpgrade(state, me.id, tileId, rt.level <= 0 ? kind : undefined);
   }
 }
 
@@ -143,6 +141,14 @@ export function runAiTurn(state: GameState): boolean {
     return true;
   }
 
+  if (state.turnPhase === "awaitUpgrade" && state.pending?.type === "upgrade") {
+    const tileId = state.pending.tileId;
+    const cost = state.pending.cost;
+    if (!state.upgradedThisTurn && me.cash >= cost + 1800) actionUpgrade(state, me.id, tileId);
+    else actionSkipUpgrade(state, me.id);
+    return true;
+  }
+
   if (state.turnPhase === "postRoll") {
     if (!state.upgradedThisTurn) tryUpgrade(state, me);
     actionEndTurn(state, me.id);
@@ -161,6 +167,10 @@ export function autoHumanTimeout(state: GameState): boolean {
   }
   if (state.turnPhase === "awaitBuild") {
     actionSkipBuild(state, me.id);
+    return true;
+  }
+  if (state.turnPhase === "awaitUpgrade") {
+    actionSkipUpgrade(state, me.id);
     return true;
   }
   if (state.turnPhase === "preRoll") {

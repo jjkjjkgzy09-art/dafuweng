@@ -57,7 +57,7 @@ export function tileRuleText(def: TileDef): string {
     case "city": {
       const sig = signatureOf(def.name);
       const types = PROPERTY_TYPES.map((p) => `${p.icon}${p.name}`).join("、");
-      return `空地可买下。买地后可选 ${types}。踩中别人的城要付过路费；自己的城可在回合内升级 1 次。城市限定：${sig ? `${sig.icon}${sig.name} — ${sig.desc}` : "该城有独家招牌建筑。"}`;
+      return `空地可买下。买地后可选 ${types}。踩中别人的城要付过路费；只有回到自家同一块地才能升级。城市限定：${sig ? `${sig.icon}${sig.name} — ${sig.desc}` : "该城有独家招牌建筑。"}`;
     }
     case "rail":
       return `${def.name}是高铁枢纽。空枢纽可花 ¥2,200 买下。踩中别人的枢纽要付过路费：对方拥有的枢纽越多，过路费越高。黄金周出行潮时枢纽过路费翻倍。买下后也可作为快速换乘点理解：枢纽连成网，走遍全国更方便收租。`;
@@ -68,7 +68,7 @@ export function tileRuleText(def: TileDef): string {
     case "stock":
       return "踩中 A股交易所后，可以买卖股票，也可以尝试 3 倍杠杆。杠杆赚钱快，爆仓也快。";
     case "lottery":
-      return `超级彩票站。每轮可花 ¥${LOTTERY_TICKET_PRICE} 买一张彩票，每 ${LOTTERY_DRAW_EVERY} 轮开奖一次。踩中本站时可再选号购买。中奖抱走奖池，没中则奖池滚雪球。`;
+      return `超级彩票站。1~10 选 1 个号，每轮可花 ¥${LOTTERY_TICKET_PRICE} 买一张。每 ${LOTTERY_DRAW_EVERY} 轮开 4 个中奖号，中奖率 40%。多张中奖均分奖池，无人中奖则奖池滚存。`;
     case "market":
       return "踩中黑市道具店会顺手摸到一张机会卡，还可以再花 ¥600 抽一张。机会卡要在自己掷骰前使用。";
     case "tax":

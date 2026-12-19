@@ -11,6 +11,19 @@ export const PARKING_FEE = 1000;
 export const LOTTERY_TICKET_PRICE = 200;
 export const LOTTERY_DRAW_EVERY = 2;
 export const LOTTERY_BASE_JACKPOT = 3000;
+export const LOTTERY_MIN = 1;
+export const LOTTERY_MAX = 10;
+export const LOTTERY_WIN_COUNT = 4;
+export const MAX_ROUNDS = 100;
+export const PLAYER_COLORS = ["#ff6b9d", "#845ef7", "#4dabf7", "#fa5252", "#51cf66", "#ff922b"] as const;
+
+export function playerColorOf(seat: number): string {
+  return PLAYER_COLORS[seat] ?? PLAYER_COLORS[0];
+}
+
+export function avatarEmojiOf(avatarId: string): string {
+  return AVATARS.find((a) => a.id === avatarId)?.emoji ?? "🙂";
+}
 export const STOCK_LEVERAGE = 3;
 export const LOAN_MAX = 8000;
 export const LOAN_INTEREST = 0.2;
