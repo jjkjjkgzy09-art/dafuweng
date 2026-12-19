@@ -30,7 +30,7 @@ import { RAIL_IDS, TILES, regionTiles, tileById } from "../shared/board";
 import { CARDS, randomCard } from "../shared/cards";
 import { emptyHoldings, initialStocks } from "../shared/stocks";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../shared/properties";
-import { computeCityToll } from "./tolls";
+import { computeCityToll } from "../shared/tolls";
 import type {
   AvatarId,
   BannerState,
@@ -115,6 +115,8 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     remoteDice: null,
     consumeRemote: false,
     upgradedThisTurn: false,
+    focusTileId: null,
+    focusTileAt: 0,
   };
 }
 
@@ -147,6 +149,7 @@ export function makePlayer(
     doublesCount: 0,
     netWorth: STARTING_CASH,
     seat,
+    lotteryPromptedRound: 0,
   };
 }
 
@@ -157,6 +160,20 @@ function log(state: GameState, text: string) {
 
 function banner(state: GameState, b: Omit<BannerState, "id">) {
   state.banner = { ...b, id: uid("ban") };
+}
+
+function focusTile(state: GameState, tileId: number) {
+  state.focusTileId = tileId;
+  state.focusTileAt = Date.now();
+}
+
+function markLotteryPrompted(p: PlayerState, round: number) {
+  p.lotteryPromptedRound = round;
+}
+
+function maybeAutoSkipLottery(state: GameState, p: PlayerState) {
+  if (p.lotteryPromptedRound === state.round) return;
+  if (p.cash < LOTTERY_TICKET_PRICE) markLotteryPrompted(p, state.round);
 }
 
 function chatSys(state: GameState, text: string) {
@@ -512,6 +529,7 @@ function beginTurn(state: GameState) {
   const p = currentPlayer(state);
   if (!p || state.phase !== "playing") return;
   state.upgradedThisTurn = false;
+  maybeAutoSkipLottery(state, p);
   if (p.hospitalTurns > 0) {
     p.hospitalTurns -= 1;
     log(state, `${p.name} 在医院躺平，剩余 ${p.hospitalTurns} 回合。`);
@@ -524,6 +542,7 @@ function beginTurn(state: GameState) {
     advanceTurn(state);
     return;
   }
+  maybeAutoSkipLottery(state, p);
   if (p.jailTurns > 0) {
     log(state, `${p.name} 在监狱，本回合摇骰子出狱（剩余 ${p.jailTurns} 次机会）。`);
     state.turnPhase = "preRoll";
@@ -590,28 +609,30 @@ function resolveChance(state: GameState, p: PlayerState) {
 function resolveSwan(state: GameState, p: PlayerState) {
   const roll = Math.random();
   if (roll < 0.25) {
-    charge(state, p, Math.max(800, p.cash * 0.15), "遭遇黑天鹅：账户被盗刷", null);
+    charge(state, p, Math.max(800, p.cash * 0.15), "遭遇全服大事件：账户被盗刷", null);
   } else if (roll < 0.45) {
-    sendHospital(state, p, "黑天鹅飞来横祸");
+    sendHospital(state, p, "全服大事件飞来横祸");
   } else if (roll < 0.65) {
     const owned = TILES.filter((t) => state.tiles[t.id]!.ownerId === p.id && state.tiles[t.id]!.level > 0);
     if (owned.length) {
       const t = pick(owned);
       state.tiles[t.id]!.level -= 1;
       if (state.tiles[t.id]!.level <= 0) state.tiles[t.id]!.propertyType = null;
-      log(state, `黑天鹅：${p.name} 的 ${t.name} 被台风掀掉一层！`);
+      log(state, `全服大事件：${p.name} 的 ${t.name} 被台风掀掉一层！`);
+      focusTile(state, t.id);
     } else {
-      charge(state, p, 1000, "黑天鹅罚款", null);
+      charge(state, p, 1000, "全服大事件罚款", null);
     }
   } else if (roll < 0.8) {
     p.jailTurns = JAIL_TURNS;
     p.position = JAIL_TILE;
-    log(state, `${p.name} 被黑天鹅送进监狱，需摇骰子出狱。`);
+    log(state, `${p.name} 被全服大事件送进监狱，需摇骰子出狱。`);
+    focusTile(state, JAIL_TILE);
   } else {
     tickStocks(state, true);
-    log(state, `黑天鹅引发局部股灾！`);
+    log(state, `全服大事件引发局部股灾！`);
   }
-  banner(state, { title: "黑天鹅来袭", text: `${p.name} 踩中黑天鹅事件格！`, tone: "event" });
+  banner(state, { title: "全服大事件", text: `${p.name} 踩中⚡全服大事件格！`, tone: "event" });
 }
 
 function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
@@ -619,6 +640,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   const pos = p.position;
   const def = tileById(pos);
   const rt = state.tiles[pos]!;
+  focusTile(state, pos);
 
   if (rt.trap === "bomb") {
     rt.trap = null;
@@ -762,6 +784,7 @@ export function startGame(state: GameState): string | null {
     p.stayOnTile = false;
     p.hotelTurns = 0;
     p.doublesCount = 0;
+    p.lotteryPromptedRound = 0;
   }
   state.tiles = TILES.map((t) => blankTile(t.id));
   state.stocks = initialStocks();
@@ -775,6 +798,8 @@ export function startGame(state: GameState): string | null {
   };
   log(state, "对局开始！暴富还是破产，一夜之间见分晓。");
   banner(state, { title: "开局大吉", text: "六位玩家就位，骰子已经饥渴难耐！", tone: "info" });
+  state.focusTileId = 0;
+  state.focusTileAt = Date.now();
   refreshNetWorth(state);
   beginTurn(state);
   return null;
@@ -792,6 +817,7 @@ export function actionRoll(state: GameState, playerId: string): string | null {
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.turnPhase !== "preRoll") return "现在不能掷骰";
+  markLotteryPrompted(p, state.round);
   let d1 = randInt(1, 6);
   let d2 = randInt(1, 6);
   if (state.remoteDice) {
@@ -862,6 +888,7 @@ export function actionBuy(state: GameState, playerId: string, accept: boolean): 
     state.tiles[tileId]!.level = 0;
     state.tiles[tileId]!.propertyType = null;
     log(state, `${p.name} 买下了 ${def.name}，花费 ${money(price)}。`);
+    focusTile(state, tileId);
     if (def.kind === "city") {
       state.pending = { type: "build", tileId };
       state.turnPhase = "awaitBuild";
@@ -918,6 +945,7 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
   rt.level += 1;
   state.upgradedThisTurn = true;
   log(state, `${p.name} 在 ${def.name} 建成 ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${money(cost)}。`);
+  focusTile(state, tileId);
   if (state.turnPhase === "awaitBuild") {
     state.pending = null;
     state.turnPhase = "postRoll";
@@ -1149,8 +1177,17 @@ export function actionLottery(state: GameState, playerId: string, number?: numbe
   p.cash -= LOTTERY_TICKET_PRICE;
   state.lottery.jackpot += Math.round(LOTTERY_TICKET_PRICE * 0.8);
   state.lottery.tickets.push({ playerId, number: num });
+  markLotteryPrompted(p, state.round);
   log(state, `${p.name} 花 ${money(LOTTERY_TICKET_PRICE)} 买了彩票 ${String(num).padStart(2, "0")}，奖池 ${money(state.lottery.jackpot)}。`);
   refreshNetWorth(state);
+  return null;
+}
+
+export function actionLotterySkip(state: GameState, playerId: string): string | null {
+  const p = playerById(state, playerId);
+  if (!p || p.bankrupt) return "无法操作";
+  if (state.phase !== "playing") return "对局未开始";
+  markLotteryPrompted(p, state.round);
   return null;
 }
 
@@ -1214,6 +1251,7 @@ export function actionEndTurn(state: GameState, playerId: string): string | null
   if (state.turnPhase === "awaitBuy") return "请先决定是否买地";
   if (state.turnPhase === "awaitBuild") return "请先选择房产类型或暂不建造";
   if (state.turnPhase === "preRoll") return "请先掷骰";
+  markLotteryPrompted(p, state.round);
   const doubles = state.dice && state.dice[1] !== 0 && state.dice[0] === state.dice[1] && p.hospitalTurns === 0 && p.jailTurns === 0;
   if (doubles && !p.bankrupt) {
     log(state, `${p.name} 掷出双倍，再来一次！`);

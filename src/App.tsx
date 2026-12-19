@@ -38,7 +38,7 @@ export default function App() {
       const el = target instanceof Element ? target : null;
       return Boolean(
         el?.closest(
-          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, .camera-controls, .utility-row, input, textarea, select, canvas, .board-layer",
+          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, .camera-controls, .utility-row, .tile-inspect, .tile-prompt, input, textarea, select, canvas, .board-layer",
         ),
       );
     };
@@ -244,7 +244,8 @@ export default function App() {
         onUseCard={(card: CardId, opts) => emit("useCard", { card, ...opts })}
         onBuyCard={() => emit("buyCard")}
         onStock={(symbol: StockSymbol, shares, side, leverage) => emit("stock", { symbol, shares, side, leverage })}
-        onLottery={(n) => emit("lottery", { number: n })}
+        onLottery={(n) => emit("lottery", n === undefined ? {} : { number: n })}
+        onLotterySkip={() => emit("lotterySkip")}
         onMortgage={(tileId, on) => emit("mortgage", { tileId, on })}
         onLoan={(amount, repay) => emit("loan", { amount, repay })}
         onPayJail={() => emit("payJail")}

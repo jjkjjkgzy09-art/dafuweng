@@ -127,6 +127,7 @@ export interface PlayerState {
   doublesCount: number;
   netWorth: number;
   seat: number;
+  lotteryPromptedRound: number;
 }
 
 export interface StockState {
@@ -232,6 +233,8 @@ export interface GameState {
   remoteDice: number | null;
   consumeRemote: boolean;
   upgradedThisTurn: boolean;
+  focusTileId: number | null;
+  focusTileAt: number;
 }
 
 export interface SessionPayload {

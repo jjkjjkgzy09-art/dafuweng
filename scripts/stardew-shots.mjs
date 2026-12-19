@@ -46,6 +46,9 @@ try {
   const errors = [];
   m.on("pageerror", (err) => errors.push(err.message));
   await startGame(m);
+  if (await m.getByTestId("lottery-prompt-skip").count()) {
+    await m.getByTestId("lottery-prompt-skip").click();
+  }
 
   const cities = await m.getByTestId("board-city-list").innerText();
   for (const city of ["保定", "杭州", "大连", "牡丹江"]) {
@@ -103,6 +106,10 @@ try {
       await m.getByTestId("skip-build").click();
       continue;
     }
+    if (await m.getByTestId("lottery-prompt-skip").count()) {
+      await m.getByTestId("lottery-prompt-skip").click();
+      continue;
+    }
     if (await m.getByTestId("roll-dice").count()) {
       await m.getByTestId("roll-dice").click();
       try {
@@ -133,6 +140,9 @@ try {
   const d = await desktop.newPage();
   d.on("pageerror", (err) => errors.push(err.message));
   await startGame(d);
+  if (await d.getByTestId("lottery-prompt-skip").count()) {
+    await d.getByTestId("lottery-prompt-skip").click();
+  }
   await d.waitForTimeout(3000);
   await d.getByTestId("fit-board").click();
   await d.waitForTimeout(500);

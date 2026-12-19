@@ -7,6 +7,7 @@ import {
   actionBuyCard,
   actionEndTurn,
   actionLottery,
+  actionLotterySkip,
   actionRoll,
   actionSkipBuild,
   actionStock,
@@ -109,7 +110,11 @@ export function runAiTurn(state: GameState): boolean {
 
   if (state.turnPhase === "preRoll") {
     tryUseCard(state, me);
-    if (me.cash > 4000 && Math.random() < 0.25) actionLottery(state, me.id);
+    if (me.lotteryPromptedRound !== state.round) {
+      const buyChance = me.cash > 6000 ? 0.62 : me.cash > 3500 ? 0.42 : 0.22;
+      if (me.cash >= 200 && Math.random() < buyChance) actionLottery(state, me.id);
+      else actionLotterySkip(state, me.id);
+    }
     if (me.cash > MARKET_CARD_PRICE + 4000 && me.cards.length < 2 && Math.random() < 0.3) {
       actionBuyCard(state, me.id);
     }
@@ -159,6 +164,7 @@ export function autoHumanTimeout(state: GameState): boolean {
     return true;
   }
   if (state.turnPhase === "preRoll") {
+    if (me.lotteryPromptedRound !== state.round) actionLotterySkip(state, me.id);
     actionRoll(state, me.id);
     return true;
   }

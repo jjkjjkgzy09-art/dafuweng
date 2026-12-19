@@ -1,0 +1,113 @@
+import { TILES, tileById } from "./board";
+import {
+  HOSPITAL_TURNS,
+  JAIL_TURNS,
+  LOTTERY_DRAW_EVERY,
+  LOTTERY_TICKET_PRICE,
+  PARKING_FEE,
+  PASS_START_SALARY,
+  TAX_TILE_MIN,
+  TAX_TILE_RATE,
+} from "./constants";
+import { PROPERTY_TYPES, signatureOf } from "./properties";
+import type { TileDef, TileKind } from "./types";
+
+const KIND_ICON: Record<TileKind, string> = {
+  start: "🏁",
+  city: "🏙️",
+  rail: "🚄",
+  chance: "🎁",
+  swan: "⚡",
+  stock: "📈",
+  lottery: "🎟️",
+  market: "🛒",
+  tax: "🏛️",
+  hospital: "🏥",
+  jail: "⛓️",
+  rest: "🅿️",
+};
+
+const KIND_CATEGORY: Record<TileKind, string> = {
+  start: "起点",
+  city: "城市地产",
+  rail: "高铁枢纽",
+  chance: "命运奇遇",
+  swan: "全服大事件",
+  stock: "A股交易所",
+  lottery: "超级彩票站",
+  market: "黑市道具店",
+  tax: "税务局",
+  hospital: "医院",
+  jail: "监狱",
+  rest: "收费停车区",
+};
+
+export function tileCategoryIcon(kind: TileKind): string {
+  return KIND_ICON[kind] ?? "📍";
+}
+
+export function tileCategoryName(kind: TileKind): string {
+  return KIND_CATEGORY[kind] ?? "格子";
+}
+
+export function tileRuleText(def: TileDef): string {
+  switch (def.kind) {
+    case "start":
+      return `路过或停在起点都会领薪水。经过领取 ¥${PASS_START_SALARY.toLocaleString("zh-CN")}，正好停在起点再额外领 ¥800。`;
+    case "city": {
+      const sig = signatureOf(def.name);
+      const types = PROPERTY_TYPES.map((p) => `${p.icon}${p.name}`).join("、");
+      return `空地可买下。买地后可选 ${types}。踩中别人的城要付过路费；自己的城可在回合内升级 1 次。城市限定：${sig ? `${sig.icon}${sig.name} — ${sig.desc}` : "该城有独家招牌建筑。"}`;
+    }
+    case "rail":
+      return `${def.name}是高铁枢纽。空枢纽可花 ¥2,200 买下。踩中别人的枢纽要付过路费：对方拥有的枢纽越多，过路费越高。黄金周出行潮时枢纽过路费翻倍。买下后也可作为快速换乘点理解：枢纽连成网，走遍全国更方便收租。`;
+    case "chance":
+      return "踩中命运奇遇会随机触发：摸到机会卡、捡到红包、破财、被送回起点领薪，或连抽两张卡。";
+    case "swan":
+      return "踩中⚡全服大事件会立刻触发全场冲击：可能被盗刷扣钱、住院、建筑被台风掀掉一层、送进监狱，或引发局部股灾。全服大事件格对所有玩家生效同一套规则。";
+    case "stock":
+      return "踩中 A股交易所后，可以买卖股票，也可以尝试 3 倍杠杆。杠杆赚钱快，爆仓也快。";
+    case "lottery":
+      return `超级彩票站。每轮可花 ¥${LOTTERY_TICKET_PRICE} 买一张彩票，每 ${LOTTERY_DRAW_EVERY} 轮开奖一次。踩中本站时可再选号购买。中奖抱走奖池，没中则奖池滚雪球。`;
+    case "market":
+      return "踩中黑市道具店会顺手摸到一张机会卡，还可以再花 ¥600 抽一张。机会卡要在自己掷骰前使用。";
+    case "tax":
+      return `踩中税务局要按现金的 ${Math.round(TAX_TILE_RATE * 100)}% 交税，最少 ¥${TAX_TILE_MIN.toLocaleString("zh-CN")}。现金紧可以去银行抵押或贷款。`;
+    case "hospital":
+      return `路过医院只是看看热闹。真正住院会在医院躺 ${HOSPITAL_TURNS} 回合，期间不能行动。地雷、全服大事件都可能把人送进医院。`;
+    case "jail":
+      return `路过监狱只是参观。入狱后要摇骰子出狱：掷出双倍立刻离开；否则最多摇 ${JAIL_TURNS} 次，期满按点数前进。监狱不能交保释金。`;
+    case "rest":
+      return `收费停车区。落地必须缴纳停车费 ¥${PARKING_FEE.toLocaleString("zh-CN")} 才能放行，没有免费停车。`;
+    default:
+      return "点开格子可查看规则。";
+  }
+}
+
+export function starLabel(level: number): string {
+  if (level >= 4) return "👑";
+  if (level <= 0) return "";
+  return "★".repeat(level);
+}
+
+export function buildingTypeIcon(kind: string | null | undefined): string {
+  if (kind === "residential") return "🏰";
+  if (kind === "resort") return "🏨";
+  if (kind === "nightmarket") return "🎡";
+  if (kind === "signature") return "⭐";
+  return "";
+}
+
+export function cityTilesNamed(name: string): TileDef[] {
+  return TILES.filter((t) => t.kind === "city" && t.name === name);
+}
+
+export function explainTile(id: number): { def: TileDef; icon: string; category: string; rule: string } {
+  const def = tileById(id);
+  return {
+    def,
+    icon: tileCategoryIcon(def.kind),
+    category: tileCategoryName(def.kind),
+    rule: tileRuleText(def),
+  };
+}

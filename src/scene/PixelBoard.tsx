@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import { TILES } from "../../shared/board";
+import { TILES, tileBoardLabel } from "../../shared/board";
 import { HOP_MS_PER_TILE } from "../../shared/constants";
 import { signatureOf } from "../../shared/properties";
+import { buildingTypeIcon, starLabel } from "../../shared/tileInfo";
 import type { ClientGameView, PlayerState } from "../../shared/types";
 import { sfx } from "../audio";
 import { getBuildingSprite, makeFlagSprite } from "./pixel/buildings";
@@ -16,7 +17,7 @@ import {
   tileRect,
 } from "./pixel/layout";
 import { drawCrispText, drawSprite, ensurePixelFont, px } from "./pixel/pixels";
-import { getAvatarSprite, getIcon, specialIconName, tintFlag } from "./pixel/sprites";
+import { getAvatarSprite, getIcon, specialIconName } from "./pixel/sprites";
 import { buildTown, drawTownLive, type TownCache } from "./pixel/town";
 
 export type CameraCommand = { type: "fit" | "me" | "in" | "out"; nonce: number };
@@ -112,13 +113,6 @@ function screenToWorld(cam: Cam, sx: number, sy: number, vw: number, vh: number)
   };
 }
 
-function tileTitle(kind: string, name: string, short: string) {
-  if (kind === "jail") return "监狱";
-  if (kind === "rest") return "停车区";
-  if (kind === "city") return name;
-  return short;
-}
-
 function lerp(a: number, b: number, t: number) {
   return a + (b - a) * t;
 }
@@ -175,17 +169,23 @@ function drawTile(
   else px(ctx, r.x + r.w - 11, r.y + 3, 8, r.h - 6, banner);
 
   if (ownerColor) {
-    if (r.side === 0) px(ctx, r.x + 3, r.y + 3, r.w - 6, 4, ownerColor);
-    else if (r.side === 2) px(ctx, r.x + 3, r.y + r.h - 7, r.w - 6, 4, ownerColor);
-    else if (r.side === 1) px(ctx, r.x + r.w - 7, r.y + 3, 4, r.h - 6, ownerColor);
-    else px(ctx, r.x + 3, r.y + 3, 4, r.h - 6, ownerColor);
+    if (r.side === 0) px(ctx, r.x + 2, r.y + 2, r.w - 4, 10, ownerColor);
+    else if (r.side === 2) px(ctx, r.x + 2, r.y + r.h - 12, r.w - 4, 10, ownerColor);
+    else if (r.side === 1) px(ctx, r.x + r.w - 12, r.y + 2, 10, r.h - 4, ownerColor);
+    else px(ctx, r.x + 2, r.y + 2, 10, r.h - 4, ownerColor);
+    const initial = (owner?.name ?? "?").slice(0, 1);
+    const bx0 = r.side === 1 ? r.x + r.w - 22 : r.x + 4;
+    const by0 = r.side === 2 ? r.y + r.h - 22 : r.y + 4;
+    px(ctx, bx0, by0, 14, 14, "#3b2414");
+    px(ctx, bx0 + 1, by0 + 1, 12, 12, ownerColor);
+    drawCrispText(ctx, initial, bx0 + 7, by0 + 7, { size: 9, color: "#fff8ee" });
   }
 
-  const title = tileTitle(def.kind, def.name, def.short);
+  const title = tileBoardLabel(def);
   const nameX = r.side === 1 ? r.x + 28 : r.side === 3 ? r.x + 30 : r.x + r.w / 2;
-  const nameY = r.side === 0 ? r.y + 42 : r.side === 2 ? r.y + 22 : r.y + 22;
+  const nameY = r.side === 0 ? r.y + 40 : r.side === 2 ? r.y + 22 : r.y + 22;
   if (zoom >= 0.72) {
-    drawCrispText(ctx, title, nameX, nameY, { size: title.length > 3 ? 10 : 12, maxWidth: r.side === 1 || r.side === 3 ? 36 : r.w - 10 });
+    drawCrispText(ctx, title, nameX, nameY, { size: title.length > 4 ? 9 : 11, maxWidth: r.side === 1 || r.side === 3 ? 36 : r.w - 10 });
     if (def.price) {
       drawCrispText(ctx, `¥${def.price}`, nameX, nameY + 12, { size: 10, color: "#8d5524", weight: "700" });
     }
@@ -193,19 +193,26 @@ function drawTile(
   if (def.kind !== "city" && (zoom >= 0.72 || !def.price)) {
     const icon = getIcon(specialIconName(def.kind));
     const ix = r.side === 1 ? r.x + 28 : r.side === 3 ? r.x + 18 : r.x + (r.w - 16) / 2;
-    const iy = r.side === 0 ? r.y + 8 : r.side === 2 ? r.y + 36 : r.y + 36;
+    const iy = r.side === 0 ? r.y + 14 : r.side === 2 ? r.y + 34 : r.y + 36;
     drawSprite(ctx, icon, ix, iy, 1);
   }
 
-  const bx = r.side === 1 ? r.x + 28 : r.side === 3 ? r.x + 4 : r.x + 16;
-  const by = r.side === 0 ? r.y + 4 : r.side === 2 ? r.y + 28 : r.y + 28;
+  const bx = r.side === 1 ? r.x + 22 : r.side === 3 ? r.x + 8 : r.x + 16;
+  const by = r.side === 0 ? r.y + 12 : r.side === 2 ? r.y + 22 : r.y + 26;
   if (def.kind === "city" && rt.ownerId && rt.level > 0 && rt.propertyType) {
     const visual = rt.propertyType === "signature" ? signatureOf(def.name)?.visual : undefined;
     const bld = getBuildingSprite(rt.propertyType, rt.level, ownerColor ?? "#ff6b6b", visual);
     drawSprite(ctx, bld, bx, by, 1);
+    const badge = `${buildingTypeIcon(rt.propertyType)}${starLabel(rt.level)}`;
+    drawCrispText(ctx, badge, r.x + r.w / 2, r.side === 0 ? r.y + 54 : r.y + 12, {
+      size: 9,
+      color: "#3b2414",
+      maxWidth: r.w - 8,
+    });
   } else if (def.kind === "city" && rt.ownerId) {
     const flag = makeFlagSprite(rt.level, ownerColor ?? "#ff6b6b");
     drawSprite(ctx, flag, bx + 8, by + 4, 1);
+    drawCrispText(ctx, "地契", r.x + r.w / 2, r.side === 0 ? r.y + 54 : r.y + 12, { size: 9, color: "#8d5524" });
   }
 
   if (rt.mortgaged) {
@@ -452,19 +459,53 @@ export function PixelBoard({
 
       for (let i = 0; i < 48; i++) drawTile(ctx, i, view, selectedRef.current === i, cam.zoom);
 
+      const focusId = view.focusTileId;
+      const focusAge = view.focusTileAt ? Date.now() - view.focusTileAt : 99999;
+      if (focusId !== null && focusId !== undefined && focusAge < 2500) {
+        const fr = tileRect(focusId);
+        const pulse = 0.45 + Math.sin(t * 10) * 0.35;
+        ctx.strokeStyle = `rgba(246, 211, 106, ${0.55 + pulse * 0.4})`;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(fr.x + 1, fr.y + 1, fr.w - 2, fr.h - 2);
+        ctx.fillStyle = `rgba(255, 244, 200, ${0.18 + pulse * 0.18})`;
+        ctx.fillRect(fr.x + 2, fr.y + 2, fr.w - 4, fr.h - 4);
+        const call = `📍 ${TILES[focusId]!.name}`;
+        const cw = Math.max(54, call.length * 11 + 10);
+        px(ctx, fr.x + fr.w / 2 - cw / 2, fr.y - 18, cw, 16, "#3b2414");
+        px(ctx, fr.x + fr.w / 2 - cw / 2 + 1, fr.y - 17, cw - 2, 14, "#fff4c8");
+        drawCrispText(ctx, call, fr.x + fr.w / 2, fr.y - 10, { size: 10 });
+      }
+
       if (cam.zoom < 0.72) {
         ctx.restore();
         for (let i = 0; i < 48; i++) {
           const def = TILES[i]!;
+          const rt = view.tiles[i]!;
           const r = tileRect(i);
           const screen = worldToScreen(cam, r.x + r.w / 2, r.y + r.h / 2, vw, vh);
-          const title = tileTitle(def.kind, def.name, def.short);
-          const size = Math.max(9, Math.min(12, Math.round(TILE * cam.zoom * 0.34)));
-          ctx.fillStyle = "rgba(253,243,220,0.92)";
-          ctx.fillRect(Math.round(screen.x - TILE * cam.zoom * 0.42), Math.round(screen.y - 8), Math.round(TILE * cam.zoom * 0.84), 16);
-          drawCrispText(ctx, title, screen.x, screen.y - (def.price ? 3 : 0), { size, maxWidth: TILE * cam.zoom - 4 });
-          if (def.price) {
-            drawCrispText(ctx, `¥${def.price}`, screen.x, screen.y + 8, {
+          const title = tileBoardLabel(def);
+          const size = Math.max(8, Math.min(11, Math.round(TILE * cam.zoom * 0.32)));
+          const owner = rt.ownerId ? view.players.find((p) => p.id === rt.ownerId) : null;
+          const ownerColor = owner ? PLAYER_COLORS[owner.seat] ?? "#ff6b6b" : undefined;
+          const boxW = Math.max(22, Math.round(TILE * cam.zoom * 0.92));
+          const boxH = owner || def.price ? 20 : 14;
+          ctx.fillStyle = "rgba(253,243,220,0.94)";
+          ctx.fillRect(Math.round(screen.x - boxW / 2), Math.round(screen.y - boxH / 2), boxW, boxH);
+          if (ownerColor) {
+            ctx.fillStyle = ownerColor;
+            ctx.fillRect(Math.round(screen.x - boxW / 2), Math.round(screen.y - boxH / 2), boxW, 3);
+          }
+          drawCrispText(ctx, title, screen.x, screen.y - (owner || def.price ? 3 : 0), { size, maxWidth: boxW - 2 });
+          if (owner) {
+            const mark = `${owner.name.slice(0, 1)}${rt.level > 0 ? buildingTypeIcon(rt.propertyType) + starLabel(rt.level) : "旗"}`;
+            drawCrispText(ctx, mark, screen.x, screen.y + 6, {
+              size: Math.max(8, size - 1),
+              color: ownerColor ?? "#8d5524",
+              weight: "800",
+              maxWidth: boxW - 2,
+            });
+          } else if (def.price) {
+            drawCrispText(ctx, `¥${def.price}`, screen.x, screen.y + 6, {
               size: Math.max(8, size - 1),
               color: "#8d5524",
               weight: "700",

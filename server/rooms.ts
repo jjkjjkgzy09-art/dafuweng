@@ -8,6 +8,7 @@ import {
   actionEndTurn,
   actionLoan,
   actionLottery,
+  actionLotterySkip,
   actionMortgage,
   actionPayJail,
   actionRoll,
@@ -216,6 +217,8 @@ export class RoomManager {
         );
       case "lottery":
         return actionLottery(s, playerId, payload.number === undefined ? undefined : Number(payload.number));
+      case "lotterySkip":
+        return actionLotterySkip(s, playerId);
       case "mortgage":
         return actionMortgage(s, playerId, Number(payload.tileId), Boolean(payload.on));
       case "loan":

@@ -1,4 +1,4 @@
-import { regionTiles, tileById } from "../shared/board";
+import { regionTiles, tileById } from "./board";
 import {
   LAND_MULT,
   NIGHT_MULT,
@@ -6,8 +6,8 @@ import {
   RESORT_MULT,
   SIGNATURE_MULT,
   signatureOf,
-} from "../shared/properties";
-import type { GameState, PlayerState, PropertyKind } from "../shared/types";
+} from "./properties";
+import type { GameState, PlayerState, PropertyKind } from "./types";
 
 function ownsRegion(state: GameState, ownerId: string, region: NonNullable<ReturnType<typeof tileById>["region"]>): boolean {
   return regionTiles(region).every((t) => {

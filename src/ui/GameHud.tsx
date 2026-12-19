@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { TAUNTS } from "../../shared/constants";
+import { LOTTERY_TICKET_PRICE, MAX_BUILDING_LEVEL, TAUNTS } from "../../shared/constants";
 import { CARDS } from "../../shared/cards";
 import { REGIONS, TILES, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
+import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
+import { computeCityToll } from "../../shared/tolls";
 import type { CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
+import { PLAYER_COLORS } from "../scene/pixel/layout";
 
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat";
 
@@ -19,7 +22,7 @@ const SPECIAL_PROMPTS: Partial<
   },
   lottery: {
     title: "踩中超级彩票站",
-    text: "花 200 元选个号码，下轮开奖有机会抱走奖池。",
+    text: "花 200 元选个号码，每 2 轮开奖，有机会抱走奖池。",
     cta: "去买彩票",
     panel: "lottery",
     hint: "踩中彩票站！点「去买彩票」选号",
@@ -107,6 +110,7 @@ export function GameHud({
   onBuyCard,
   onStock,
   onLottery,
+  onLotterySkip,
   onMortgage,
   onLoan,
   onPayJail,
@@ -133,6 +137,7 @@ export function GameHud({
   onBuyCard: () => void;
   onStock: (symbol: StockSymbol, shares: number, side: "buy" | "sell", leverage: boolean) => void;
   onLottery: (n?: number) => void;
+  onLotterySkip: () => void;
   onMortgage: (tileId: number, on: boolean) => void;
   onLoan: (amount: number, repay: boolean) => void;
   onPayJail: () => void;
@@ -155,6 +160,7 @@ export function GameHud({
   const [railOpen, setRailOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 720);
   const [promptDismissed, setPromptDismissed] = useState<string | null>(null);
   const [bannerHidden, setBannerHidden] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
   const myCities = useMemo(
     () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
     [state.tiles, youId],
@@ -172,6 +178,26 @@ export function GameHud({
   const closeDrawer = () => setPanel("none");
   const stockValue = stockHoldValue(state, youId);
   const ownedNames = myCities.map((t) => t.name);
+  const upgradable = myCities.filter((t) => {
+    const rt = state.tiles[t.id]!;
+    return t.kind === "city" && !rt.mortgaged && rt.level < MAX_BUILDING_LEVEL;
+  });
+  const canUpgradeNow =
+    myTurn &&
+    (state.turnPhase === "postRoll" || state.turnPhase === "preRoll") &&
+    !state.upgradedThisTurn &&
+    upgradable.length > 0 &&
+    state.turnPhase !== "preRoll";
+  const showLotteryPrompt = Boolean(
+    myTurn &&
+      me &&
+      me.lotteryPromptedRound !== state.round &&
+      me.cash >= LOTTERY_TICKET_PRICE &&
+      !diceFx &&
+      panel === "none" &&
+      state.turnPhase !== "awaitBuy" &&
+      state.turnPhase !== "awaitBuild",
+  );
 
   useEffect(() => {
     setPromptDismissed(null);
@@ -195,11 +221,13 @@ export function GameHud({
     if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
     if (state.turnPhase === "awaitBuy") return "踩中空地！决定买下或放弃";
     if (state.turnPhase === "awaitBuild") return "选一种房产类型开工，或先拿地不盖";
+    if (state.turnPhase === "postRoll" && canUpgradeNow) return "可以升级 1 处房产，或点「结束回合」";
     if (special) return special.hint;
     if (landed?.kind === "rest") return "收费停车区：已强制缴纳停车费 ¥1,000 放行";
     if (landed?.kind === "jail") return "路过监狱：这里只是参观，入狱后需摇骰子出狱";
     if ((me?.cash ?? 0) < 2500) return "现金不多，可打开银行办理贷款";
-    if (state.turnPhase === "postRoll") return "可以升级 1 处房产，或点「结束回合」";
+    if (state.turnPhase === "postRoll" && state.upgradedThisTurn) return "本回合已升级，点「结束回合」继续";
+    if (state.turnPhase === "postRoll") return "本回合行动完毕，点「结束回合」";
     return "轮到你了";
   })();
 
@@ -335,7 +363,28 @@ export function GameHud({
         </div>
       ) : null}
 
-      {showSpecialPrompt && special ? (
+      {showLotteryPrompt ? (
+        <div className="tile-prompt lottery-prompt" data-testid="lottery-round-prompt">
+          <b>🎟️ 本轮要花 ¥200 买彩票吗？</b>
+          <p>
+            当前奖池 ¥{state.lottery.jackpot.toLocaleString("zh-CN")} · 第 {state.lottery.nextDrawRound} 轮开奖
+          </p>
+          <div className="row">
+            <button
+              className="primary"
+              data-testid="lottery-prompt-buy"
+              onClick={() => onLottery()}
+            >
+              买一张 (¥200)
+            </button>
+            <button data-testid="lottery-prompt-skip" onClick={onLotterySkip}>
+              本轮不买
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {showSpecialPrompt && special && !showLotteryPrompt ? (
         <div className="tile-prompt" data-testid="tile-prompt">
           <b>{special.title}</b>
           <p>{special.text}</p>
@@ -385,9 +434,29 @@ export function GameHud({
           </div>
         ) : null}
         {myTurn && state.turnPhase === "postRoll" ? (
-          <button className="primary big" data-testid="end-turn" onClick={onEndTurn}>
-            结束回合
-          </button>
+          <div className="turn-actions">
+            {canUpgradeNow ? (
+              <button
+                className="upgrade-cta"
+                data-testid="upgrade-property"
+                onClick={() => {
+                  if (upgradable.length === 1) {
+                    const only = upgradable[0]!;
+                    const rt = state.tiles[only.id]!;
+                    if (rt.level <= 0) setUpgradeOpen(true);
+                    else onUpgrade(only.id);
+                  } else {
+                    setUpgradeOpen(true);
+                  }
+                }}
+              >
+                升级房产
+              </button>
+            ) : null}
+            <button className="primary big" data-testid="end-turn" onClick={onEndTurn}>
+              结束回合
+            </button>
+          </div>
         ) : null}
         {myTurn && (me?.jailTurns ?? 0) > 0 ? (
           <div className="jail-hint" data-testid="jail-hint">
@@ -737,16 +806,122 @@ export function GameHud({
         </div>
       ) : null}
 
-      {selectedTile !== null ? (
-        <div className="tile-inspect" data-testid="tile-inspect">
-          {tileById(selectedTile).kind === "jail"
-            ? "监狱（摇骰子出狱）"
-            : tileById(selectedTile).kind === "rest"
-              ? "停车区（强制交费放行）"
-              : tileById(selectedTile).name}
-          <button data-testid="tile-inspect-dismiss" onClick={() => onSelectTile(null)}>
-            关闭
+      {upgradeOpen ? (
+        <div className="tile-prompt upgrade-picker" data-testid="upgrade-picker">
+          <b>选择要升级的房产</b>
+          <div className="upgrade-list">
+            {upgradable.map((t) => {
+              const rt = state.tiles[t.id]!;
+              const cost =
+                rt.level <= 0
+                  ? "选类型"
+                  : `¥${buildCost(rt.level + 1, rt.propertyType ?? "signature", t.name).toLocaleString("zh-CN")}`;
+              return (
+                <button
+                  key={t.id}
+                  data-testid={`upgrade-pick-${t.id}`}
+                  onClick={() => {
+                    setUpgradeOpen(false);
+                    onSelectTile(t.id);
+                    if (rt.level > 0) onUpgrade(t.id);
+                  }}
+                >
+                  {t.name} · {propertyLabel(rt.propertyType, t.name, rt.level)} Lv{rt.level} · {cost}
+                </button>
+              );
+            })}
+          </div>
+          <button data-testid="upgrade-picker-close" onClick={() => setUpgradeOpen(false)}>
+            取消
           </button>
+        </div>
+      ) : null}
+
+      {selectedTile !== null ? (
+        <div className="tile-inspect tile-card" data-testid="tile-inspect">
+          {(() => {
+            const info = explainTile(selectedTile);
+            const rt = state.tiles[selectedTile]!;
+            const owner = rt.ownerId ? state.players.find((p) => p.id === rt.ownerId) : null;
+            const ownerColor = owner ? PLAYER_COLORS[owner.seat] ?? "#ff6b6b" : undefined;
+            const toll =
+              info.def.kind === "city" && rt.ownerId
+                ? computeCityToll(state, selectedTile, me ?? null, false).toll
+                : info.def.kind === "rail" && rt.ownerId
+                  ? 400
+                  : 0;
+            const canUpgradeHere =
+              myTurn &&
+              !state.upgradedThisTurn &&
+              info.def.kind === "city" &&
+              rt.ownerId === youId &&
+              !rt.mortgaged &&
+              rt.level < MAX_BUILDING_LEVEL &&
+              (state.turnPhase === "postRoll" || state.turnPhase === "preRoll");
+            const nextCost =
+              rt.level <= 0
+                ? null
+                : rt.propertyType
+                  ? buildCost(rt.level + 1, rt.propertyType, info.def.name)
+                  : null;
+            return (
+              <>
+                <div className="tile-card-head">
+                  <b>
+                    {info.icon} {info.def.name}
+                  </b>
+                  <button data-testid="tile-inspect-dismiss" onClick={() => onSelectTile(null)}>
+                    关闭
+                  </button>
+                </div>
+                <small>
+                  {info.category}
+                  {info.def.price ? ` · 地价 ¥${info.def.price.toLocaleString("zh-CN")}` : ""}
+                </small>
+                <p>{info.rule}</p>
+                {owner ? (
+                  <div className="tile-card-owner" style={{ borderColor: ownerColor }}>
+                    <i style={{ background: ownerColor }} />
+                    <span>
+                      主人 {owner.name}
+                      {rt.level > 0
+                        ? ` · ${buildingTypeIcon(rt.propertyType)}${propertyLabel(rt.propertyType, info.def.name, rt.level)} ${starLabel(rt.level)} Lv${rt.level}`
+                        : " · 空地地契"}
+                      {toll ? ` · 当前过路费 ¥${toll.toLocaleString("zh-CN")}` : ""}
+                    </span>
+                  </div>
+                ) : info.def.kind === "city" || info.def.kind === "rail" ? (
+                  <small>尚未有人买下</small>
+                ) : null}
+                {canUpgradeHere && rt.level > 0 && nextCost ? (
+                  <button
+                    className="primary"
+                    data-testid="tile-upgrade"
+                    disabled={gate.disabled || (me?.cash ?? 0) < nextCost}
+                    onClick={() => onUpgrade(selectedTile)}
+                  >
+                    升级 (¥{nextCost.toLocaleString("zh-CN")})
+                  </button>
+                ) : null}
+                {canUpgradeHere && rt.level <= 0 ? (
+                  <div className="type-grid compact">
+                    {PROPERTY_TYPES.map((pt) => (
+                      <button
+                        key={pt.id}
+                        data-testid={`tile-build-${pt.id}`}
+                        disabled={gate.disabled}
+                        onClick={() => onUpgrade(selectedTile, pt.id)}
+                      >
+                        {pt.id === "signature"
+                          ? `${signatureOf(info.def.name)?.icon ?? "⭐"} ${signatureOf(info.def.name)?.name}`
+                          : `${pt.icon} ${pt.name}`}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            );
+          })()}
         </div>
       ) : null}
     </div>

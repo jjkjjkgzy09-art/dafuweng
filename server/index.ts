@@ -119,6 +119,7 @@ io.on("connection", (socket) => {
     "buyCard",
     "stock",
     "lottery",
+    "lotterySkip",
     "mortgage",
     "loan",
     "payJail",
