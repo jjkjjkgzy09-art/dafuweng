@@ -1,0 +1,1220 @@
+import {
+  AI_DELAY_MS,
+  BOARD_SIZE,
+  BUILDING_COSTS,
+  CARD_TAX_RATE,
+  GLOBAL_EVENT_EVERY,
+  HOSPITAL_TURNS,
+  JAIL_BAIL,
+  JAIL_TURNS,
+  LOAN_INTEREST,
+  LOAN_MAX,
+  LOTTERY_BASE_JACKPOT,
+  LOTTERY_DRAW_EVERY,
+  LOTTERY_TICKET_PRICE,
+  MARKET_CARD_PRICE,
+  MAX_BUILDING_LEVEL,
+  MORTGAGE_RATIO,
+  PASS_START_SALARY,
+  RICH_TAX_RATE,
+  STARTING_CARDS,
+  STARTING_CASH,
+  STOCK_LEVERAGE,
+  TAX_TILE_MIN,
+  TAX_TILE_RATE,
+  TURN_TIMEOUT_MS,
+  UNMORTGAGE_INTEREST,
+} from "../shared/constants";
+import { RAIL_IDS, TILES, regionTiles, tileById } from "../shared/board";
+import { CARDS, randomCard } from "../shared/cards";
+import { emptyHoldings, initialStocks } from "../shared/stocks";
+import { buildCost, propertyLabel, signatureOf } from "../shared/properties";
+import { commercialTaxRate, computeCityToll } from "./tolls";
+import type {
+  AvatarId,
+  BannerState,
+  CardId,
+  ChatMessage,
+  GameState,
+  LogEntry,
+  PlayerState,
+  PropertyKind,
+  StockSymbol,
+  TileRuntime,
+} from "../shared/types";
+
+function blankTile(id: number): TileRuntime {
+  return {
+    id,
+    ownerId: null,
+    level: 0,
+    mortgaged: false,
+    trap: null,
+    trapOwnerId: null,
+    propertyType: null,
+  };
+}
+
+let seq = 1;
+const uid = (p: string) => `${p}_${Date.now().toString(36)}_${(seq++).toString(36)}`;
+
+function clone<T>(v: T): T {
+  return structuredClone(v);
+}
+
+function randInt(min: number, max: number): number {
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+function pick<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)]!;
+}
+
+function money(n: number): string {
+  return `${Math.round(n).toLocaleString("zh-CN")} 元`;
+}
+
+const GLOBAL_EVENTS = [
+  { id: "boom", name: "楼市暴涨", text: "地标过路费翻倍！踩一次可能直接破产。", rounds: 2 },
+  { id: "richtax", name: "严查豪门", text: "首富立刻补税 30% 现金！", rounds: 0 },
+  { id: "crash", name: "股灾熔断", text: "全市场暴跌，杠杆玩家小心爆仓！", rounds: 1 },
+  { id: "coupon", name: "全民消费券", text: "每位玩家领取 1,200 元消费券。", rounds: 0 },
+  { id: "policy", name: "政策大礼包", text: "每位玩家随机获得一张道具卡。", rounds: 0 },
+  { id: "travel", name: "黄金周出行潮", text: "高铁枢纽过路费本轮翻倍。", rounds: 1 },
+];
+
+export function createLobbyState(roomCode: string, hostId: string): GameState {
+  return {
+    roomCode,
+    phase: "lobby",
+    hostId,
+    round: 1,
+    turnIndex: 0,
+    turnPhase: "preRoll",
+    dice: null,
+    lastMove: null,
+    tiles: TILES.map((t) => blankTile(t.id)),
+    players: [],
+    stocks: initialStocks(),
+    lottery: {
+      jackpot: LOTTERY_BASE_JACKPOT,
+      tickets: [],
+      nextDrawRound: LOTTERY_DRAW_EVERY,
+      lastWinnerId: null,
+      lastNumber: null,
+      lastPrize: 0,
+    },
+    event: null,
+    landmarkTollMult: 1,
+    log: [],
+    banner: null,
+    pending: null,
+    winnerId: null,
+    chat: [],
+    remoteDice: null,
+    consumeRemote: false,
+  };
+}
+
+export function makePlayer(
+  id: string,
+  name: string,
+  avatar: AvatarId,
+  seat: number,
+  isHost: boolean,
+  isBot: boolean,
+): PlayerState {
+  return {
+    id,
+    name,
+    avatar,
+    cash: STARTING_CASH,
+    position: 0,
+    cards: [],
+    hospitalTurns: 0,
+    jailTurns: 0,
+    bankrupt: false,
+    isBot,
+    connected: !isBot,
+    isHost,
+    stocks: emptyHoldings(),
+    loan: 0,
+    scapegoat: false,
+    stayOnTile: false,
+    hotelTurns: 0,
+    doublesCount: 0,
+    netWorth: STARTING_CASH,
+    seat,
+  };
+}
+
+function log(state: GameState, text: string) {
+  const entry: LogEntry = { id: uid("log"), text, at: Date.now() };
+  state.log = [...state.log.slice(-80), entry];
+}
+
+function banner(state: GameState, b: Omit<BannerState, "id">) {
+  state.banner = { ...b, id: uid("ban") };
+}
+
+function chatSys(state: GameState, text: string) {
+  const msg: ChatMessage = {
+    id: uid("chat"),
+    playerId: "system",
+    name: "系统",
+    text,
+    kind: "system",
+    at: Date.now(),
+  };
+  state.chat = [...state.chat.slice(-80), msg];
+}
+
+export function currentPlayer(state: GameState): PlayerState | undefined {
+  return state.players[state.turnIndex];
+}
+
+export function playerById(state: GameState, id: string): PlayerState | undefined {
+  return state.players.find((p) => p.id === id);
+}
+
+function alive(state: GameState): PlayerState[] {
+  return state.players.filter((p) => !p.bankrupt);
+}
+
+function railCount(state: GameState, ownerId: string): number {
+  return RAIL_IDS.filter((id) => state.tiles[id]!.ownerId === ownerId && !state.tiles[id]!.mortgaged).length;
+}
+
+export function cityToll(state: GameState, tileId: number): number {
+  return computeCityToll(state, tileId, null, false).toll;
+}
+
+export function railToll(state: GameState, ownerId: string): number {
+  const n = railCount(state, ownerId);
+  let toll = 400 * Math.max(1, n) * n;
+  if (state.event?.id === "travel") toll *= 2;
+  return toll;
+}
+
+function stockValue(state: GameState, p: PlayerState): number {
+  let v = 0;
+  for (const s of state.stocks) {
+    const h = p.stocks[s.symbol];
+    v += h.shares * s.price;
+    if (h.levShares > 0) {
+      const equity = h.levShares * s.price - h.levDebt;
+      v += Math.max(0, equity);
+    }
+  }
+  return v;
+}
+
+function propertyValue(state: GameState, p: PlayerState): number {
+  let v = 0;
+  for (const def of TILES) {
+    const rt = state.tiles[def.id]!;
+    if (rt.ownerId !== p.id) continue;
+    const base = def.price ?? (def.kind === "rail" ? 2000 : 0);
+    if (rt.mortgaged) v += Math.round(base * MORTGAGE_RATIO);
+    else v += base + rt.level * 900;
+  }
+  return v;
+}
+
+export function refreshNetWorth(state: GameState) {
+  for (const p of state.players) {
+    p.netWorth = p.bankrupt ? 0 : Math.round(p.cash + propertyValue(state, p) + stockValue(state, p) - p.loan);
+  }
+}
+
+function credit(p: PlayerState, amount: number) {
+  p.cash += Math.round(amount);
+}
+
+function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
+  if (p.cash >= need) return true;
+  // sell buildings
+  const owned = TILES.filter((t) => state.tiles[t.id]!.ownerId === p.id);
+  owned.sort((a, b) => state.tiles[b.id]!.level - state.tiles[a.id]!.level);
+  for (const t of owned) {
+    const rt = state.tiles[t.id]!;
+    while (rt.level > 0 && p.cash < need) {
+      rt.level -= 1;
+      credit(p, Math.round(BUILDING_COSTS[rt.level + 1]! * 0.5));
+      if (rt.level <= 0) rt.propertyType = null;
+      log(state, `${p.name} 变卖了 ${t.name} 的建筑，回笼资金。`);
+    }
+  }
+  for (const t of owned) {
+    const rt = state.tiles[t.id]!;
+    if (p.cash >= need) break;
+    if (!rt.mortgaged && (t.price || t.kind === "rail")) {
+      rt.mortgaged = true;
+      const base = t.price ?? 2000;
+      credit(p, Math.round(base * MORTGAGE_RATIO));
+      log(state, `${p.name} 抵押了 ${t.name}。`);
+    }
+  }
+  // dump stocks
+  for (const s of state.stocks) {
+    const h = p.stocks[s.symbol];
+    if (p.cash >= need) break;
+    if (h.shares > 0) {
+      credit(p, h.shares * s.price);
+      log(state, `${p.name} 抛售 ${s.name} ${h.shares} 股。`);
+      h.shares = 0;
+    }
+    if (h.levShares > 0) {
+      const equity = h.levShares * s.price - h.levDebt;
+      credit(p, Math.max(0, equity));
+      h.levShares = 0;
+      h.levDebt = 0;
+      h.levEntry = 0;
+      log(state, `${p.name} 平掉 ${s.name} 杠杆仓。`);
+    }
+  }
+  // sell land at 60%
+  for (const t of owned) {
+    const rt = state.tiles[t.id]!;
+    if (p.cash >= need) break;
+    if (rt.ownerId === p.id) {
+      const base = t.price ?? 2000;
+      credit(p, Math.round(base * (rt.mortgaged ? 0.2 : 0.6)));
+      rt.ownerId = null;
+      rt.level = 0;
+      rt.mortgaged = false;
+      rt.propertyType = null;
+      log(state, `${p.name} 甩卖了 ${t.name}。`);
+    }
+  }
+  return p.cash >= need;
+}
+
+function bankrupt(state: GameState, p: PlayerState, reason: string) {
+  p.bankrupt = true;
+  p.cash = 0;
+  p.cards = [];
+  p.loan = 0;
+  for (const t of state.tiles) {
+    if (t.ownerId === p.id) {
+      t.ownerId = null;
+      t.level = 0;
+      t.mortgaged = false;
+      t.propertyType = null;
+    }
+    if (t.trapOwnerId === p.id) {
+      t.trap = null;
+      t.trapOwnerId = null;
+    }
+  }
+  p.stocks = emptyHoldings();
+  log(state, `${p.name} 破产出局！${reason}`);
+  banner(state, { title: "破产清算", text: `${p.name} 资产清零，含泪离场！`, tone: "bankrupt" });
+  chatSys(state, `💥 ${p.name} 破产了！`);
+  const left = alive(state);
+  if (left.length === 1) {
+    state.phase = "ended";
+    state.turnPhase = "ended";
+    state.winnerId = left[0]!.id;
+    banner(state, { title: "最终大富翁", text: `${left[0]!.name} 笑到了最后！`, tone: "jackpot" });
+    log(state, `${left[0]!.name} 成为最终大富翁！`);
+  }
+}
+
+function charge(state: GameState, p: PlayerState, amount: number, reason: string, creditor: PlayerState | null): boolean {
+  const pay = Math.round(amount);
+  if (pay <= 0) return true;
+  if (p.cash < pay) tryLiquidate(state, p, pay);
+  if (p.cash < pay) {
+    bankrupt(state, p, reason);
+    return false;
+  }
+  p.cash -= pay;
+  if (creditor && !creditor.bankrupt) creditor.cash += pay;
+  log(state, `${p.name} ${reason}，支付 ${money(pay)}${creditor ? ` 给 ${creditor.name}` : ""}。`);
+  return true;
+}
+
+function sendHospital(state: GameState, p: PlayerState, why: string) {
+  if (p.scapegoat) {
+    const others = alive(state).filter((o) => o.id !== p.id);
+    if (others.length) {
+      const victim = pick(others);
+      p.scapegoat = false;
+      log(state, `${p.name} 发动嫁祸，${why} 转到了 ${victim.name} 身上！`);
+      banner(state, { title: "嫁祸成功", text: `${p.name} 把倒霉事甩给了 ${victim.name}！`, tone: "sabotage" });
+      victim.hospitalTurns = HOSPITAL_TURNS;
+      victim.position = 36;
+      return;
+    }
+  }
+  p.hospitalTurns = HOSPITAL_TURNS;
+  p.position = 36;
+  log(state, `${p.name} ${why}，住院 ${HOSPITAL_TURNS} 回合。`);
+}
+
+function giveCard(p: PlayerState, n = 1) {
+  for (let i = 0; i < n; i++) p.cards.push(randomCard());
+}
+
+function tickStocks(state: GameState, crash = false) {
+  for (const s of state.stocks) {
+    s.prev = s.price;
+    if (s.halted && !crash) {
+      s.halted = false;
+      s.history = [...s.history.slice(-24), s.price];
+      continue;
+    }
+    let change = (Math.random() - 0.48) * 0.18;
+    if (Math.random() < 0.08) change = 0.1 + Math.random() * 0.12; // 涨停附近
+    if (Math.random() < 0.08) change = -(0.1 + Math.random() * 0.14);
+    if (crash) change = -(0.18 + Math.random() * 0.22);
+    s.price = Math.max(8, Math.round(s.price * (1 + change)));
+    if (crash) s.halted = true;
+    s.history = [...s.history.slice(-24), s.price];
+  }
+  // margin call
+  for (const p of alive(state)) {
+    for (const s of state.stocks) {
+      const h = p.stocks[s.symbol];
+      if (h.levShares <= 0) continue;
+      const equity = h.levShares * s.price - h.levDebt;
+      const maint = h.levShares * s.price * 0.2;
+      if (equity < maint) {
+        const leftover = Math.max(0, equity);
+        credit(p, leftover);
+        log(state, `${p.name} 的 ${s.name} 杠杆爆仓！`);
+        banner(state, { title: "杠杆爆仓", text: `${p.name} 的 ${s.name} 3倍杠杆被强制平仓！`, tone: "event" });
+        h.levShares = 0;
+        h.levDebt = 0;
+        h.levEntry = 0;
+      }
+    }
+  }
+  const movers = state.stocks
+    .map((s) => `${s.name}${s.price >= s.prev ? "↑" : "↓"}${s.price}`)
+    .join("  ");
+  log(state, `股市收盘：${movers}`);
+}
+
+function drawLottery(state: GameState) {
+  const num = randInt(0, 99);
+  state.lottery.lastNumber = num;
+  const winners = state.lottery.tickets.filter((t) => t.number === num);
+  if (winners.length) {
+    const prize = Math.floor(state.lottery.jackpot / winners.length);
+    for (const w of winners) {
+      const p = playerById(state, w.playerId);
+      if (p && !p.bankrupt) {
+        credit(p, prize);
+        log(state, `${p.name} 彩票中奖 ${money(prize)}！`);
+      }
+    }
+    const names = winners
+      .map((w) => playerById(state, w.playerId)?.name ?? "?")
+      .join("、");
+    banner(state, { title: "超级彩票开奖", text: `号码 ${String(num).padStart(2, "0")}！${names} 抱走 ${money(prize)}！`, tone: "jackpot" });
+    state.lottery.lastWinnerId = winners[0]!.playerId;
+    state.lottery.lastPrize = prize;
+    state.lottery.jackpot = LOTTERY_BASE_JACKPOT;
+  } else {
+    const consolation = state.lottery.tickets.filter((t) => t.number % 10 === num % 10);
+    if (consolation.length) {
+      const small = 400;
+      for (const w of consolation) {
+        const p = playerById(state, w.playerId);
+        if (p && !p.bankrupt) credit(p, small);
+      }
+      log(state, `彩票开出 ${String(num).padStart(2, "0")}，末位吻合 consolation ${consolation.length} 注，各得 ${money(small)}。`);
+    } else {
+      log(state, `彩票开出 ${String(num).padStart(2, "0")}，无人中奖，奖池滚雪球。`);
+    }
+    state.lottery.jackpot += 800 + state.lottery.tickets.length * 80;
+    state.lottery.lastWinnerId = null;
+    state.lottery.lastPrize = 0;
+    banner(state, {
+      title: "彩票滚池",
+      text: `本期号码 ${String(num).padStart(2, "0")}，奖池涨到 ${money(state.lottery.jackpot)}！`,
+      tone: "info",
+    });
+  }
+  state.lottery.tickets = [];
+  state.lottery.nextDrawRound = state.round + LOTTERY_DRAW_EVERY;
+}
+
+function applyGlobalEvent(state: GameState) {
+  const ev = pick(GLOBAL_EVENTS);
+  state.event = { id: ev.id, name: ev.name, text: ev.text, roundsLeft: ev.rounds };
+  banner(state, { title: `全服头条 · ${ev.name}`, text: ev.text, tone: "event" });
+  log(state, `全服大事件：${ev.name} — ${ev.text}`);
+  chatSys(state, `📰 ${ev.name}：${ev.text}`);
+  if (ev.id === "boom") state.landmarkTollMult = 2;
+  if (ev.id === "richtax") {
+    const rich = [...alive(state)].sort((a, b) => b.cash - a.cash)[0];
+    if (rich) charge(state, rich, rich.cash * RICH_TAX_RATE, "被严查豪门补税", null);
+  }
+  if (ev.id === "crash") tickStocks(state, true);
+  if (ev.id === "coupon") {
+    for (const p of alive(state)) credit(p, 1200);
+  }
+  if (ev.id === "policy") {
+    for (const p of alive(state)) giveCard(p, 1);
+  }
+}
+
+function advanceTurn(state: GameState) {
+  if (state.phase !== "playing") return;
+  const n = state.players.length;
+  const start = state.turnIndex;
+  let next = start;
+  for (let i = 0; i < n; i++) {
+    next = (next + 1) % n;
+    if (!state.players[next]!.bankrupt) break;
+  }
+  const wrapped = next <= start;
+  state.turnIndex = next;
+  state.dice = null;
+  state.pending = null;
+  state.turnPhase = "preRoll";
+  state.lastMove = null;
+  if (wrapped) {
+    state.round += 1;
+    tickStocks(state, false);
+    for (const p of alive(state)) {
+      if (p.loan > 0) {
+        const interest = Math.round(p.loan * LOAN_INTEREST);
+        p.loan += interest;
+        log(state, `${p.name} 高利贷利息 ${money(interest)}，负债 ${money(p.loan)}。`);
+        if (p.loan > LOAN_MAX * 1.8) {
+          charge(state, p, p.loan, "高利贷到期强制清算", null);
+          p.loan = 0;
+        }
+      }
+    }
+    if (state.round >= state.lottery.nextDrawRound) drawLottery(state);
+    if (state.event) {
+      state.event.roundsLeft -= 1;
+      if (state.event.roundsLeft <= 0) {
+        if (state.event.id === "boom") state.landmarkTollMult = 1;
+        state.event = null;
+      }
+    }
+    if (state.round > 1 && state.round % GLOBAL_EVENT_EVERY === 0) applyGlobalEvent(state);
+    if (state.round % 2 === 0) {
+      for (const rt of state.tiles) {
+        if (rt.propertyType === "workshop" && rt.level > 0 && rt.ownerId && !rt.mortgaged) {
+          const owner = playerById(state, rt.ownerId);
+          if (owner && !owner.bankrupt) {
+            giveCard(owner, 1);
+            log(state, `${owner.name} 的黑市作坊悄悄产出一张 ${CARDS[owner.cards[owner.cards.length - 1]!].name}。`);
+          }
+        }
+      }
+    }
+    log(state, `—— 第 ${state.round} 轮 ——`);
+  }
+  beginTurn(state);
+}
+
+function beginTurn(state: GameState) {
+  const p = currentPlayer(state);
+  if (!p || state.phase !== "playing") return;
+  if (p.hospitalTurns > 0) {
+    p.hospitalTurns -= 1;
+    log(state, `${p.name} 在医院躺平，剩余 ${p.hospitalTurns} 回合。`);
+    advanceTurn(state);
+    return;
+  }
+  if (p.hotelTurns > 0) {
+    p.hotelTurns -= 1;
+    log(state, `${p.name} 还在酒店/客栈留宿，本回合跳过。`);
+    advanceTurn(state);
+    return;
+  }
+  if (p.jailTurns > 0) {
+    p.jailTurns -= 1;
+    log(state, `${p.name} 在小黑屋反省，剩余 ${p.jailTurns} 回合。`);
+    if (p.jailTurns > 0) {
+      advanceTurn(state);
+      return;
+    }
+  }
+  if (p.stayOnTile) {
+    p.stayOnTile = false;
+    log(state, `${p.name} 被停留卡钉在原地，再次触发当前格！`);
+    resolveLanding(state, p, false);
+    return;
+  }
+  state.turnPhase = "preRoll";
+}
+
+function moveAlong(state: GameState, p: PlayerState, steps: number): { path: number[]; stoppedByBlock: boolean } {
+  const path: number[] = [];
+  let stoppedByBlock = false;
+  let pos = p.position;
+  for (let i = 0; i < steps; i++) {
+    pos = (pos + 1) % BOARD_SIZE;
+    path.push(pos);
+    if (pos === 0) {
+      credit(p, PASS_START_SALARY);
+      log(state, `${p.name} 经过起点，领取薪水 ${money(PASS_START_SALARY)}。`);
+    }
+    const tile = state.tiles[pos]!;
+    if (tile.trap === "roadblock") {
+      tile.trap = null;
+      tile.trapOwnerId = null;
+      stoppedByBlock = true;
+      log(state, `${p.name} 撞上路障，被迫停在 ${tileById(pos).name}！`);
+      banner(state, { title: "路障拦截", text: `${p.name} 被路障拦下，行程泡汤！`, tone: "sabotage" });
+      break;
+    }
+  }
+  p.position = pos;
+  return { path, stoppedByBlock };
+}
+
+function resolveChance(state: GameState, p: PlayerState) {
+  const roll = Math.random();
+  if (roll < 0.28) {
+    giveCard(p, 1);
+    log(state, `${p.name} 奇遇摸到一张道具卡：${CARDS[p.cards[p.cards.length - 1]!].name}。`);
+  } else if (roll < 0.48) {
+    const gain = randInt(600, 1800);
+    credit(p, gain);
+    log(state, `${p.name} 捡到红包 ${money(gain)}。`);
+  } else if (roll < 0.62) {
+    charge(state, p, randInt(400, 1200), "奇遇破财", null);
+  } else if (roll < 0.74) {
+    p.position = 0;
+    credit(p, PASS_START_SALARY);
+    log(state, `${p.name} 被奇遇送回起点并领薪。`);
+  } else if (roll < 0.86) {
+    giveCard(p, 2);
+    log(state, `${p.name} 奇遇连抽两张道具卡！`);
+  } else {
+    log(state, `${p.name} 抽到优惠券，下次升级半价（本回合立即获得 500 元）。`);
+    credit(p, 500);
+  }
+}
+
+function resolveSwan(state: GameState, p: PlayerState) {
+  const roll = Math.random();
+  if (roll < 0.25) {
+    charge(state, p, Math.max(800, p.cash * 0.15), "遭遇黑天鹅：账户被盗刷", null);
+  } else if (roll < 0.45) {
+    sendHospital(state, p, "黑天鹅飞来横祸");
+  } else if (roll < 0.65) {
+    const owned = TILES.filter((t) => state.tiles[t.id]!.ownerId === p.id && state.tiles[t.id]!.level > 0);
+    if (owned.length) {
+      const t = pick(owned);
+      state.tiles[t.id]!.level -= 1;
+      if (state.tiles[t.id]!.level <= 0) state.tiles[t.id]!.propertyType = null;
+      log(state, `黑天鹅：${p.name} 的 ${t.name} 被台风掀掉一层！`);
+    } else {
+      charge(state, p, 1000, "黑天鹅罚款", null);
+    }
+  } else if (roll < 0.8) {
+    p.jailTurns = JAIL_TURNS;
+    p.position = 12;
+    log(state, `${p.name} 被黑天鹅送进小黑屋。`);
+  } else {
+    tickStocks(state, true);
+    log(state, `黑天鹅引发局部股灾！`);
+  }
+  banner(state, { title: "黑天鹅来袭", text: `${p.name} 踩中黑天鹅事件格！`, tone: "event" });
+}
+
+function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
+  if (p.bankrupt || state.phase !== "playing") return;
+  const pos = p.position;
+  const def = tileById(pos);
+  const rt = state.tiles[pos]!;
+
+  if (rt.trap === "bomb") {
+    rt.trap = null;
+    const owner = rt.trapOwnerId ? playerById(state, rt.trapOwnerId) : null;
+    rt.trapOwnerId = null;
+    const boom = randInt(800, 1800);
+    charge(state, p, boom, "踩中地雷爆金币", owner && !owner.bankrupt ? owner : null);
+    banner(state, { title: "地雷引爆", text: `${p.name} 踩雷，炸进医院还爆了 ${money(boom)}！`, tone: "sabotage" });
+    sendHospital(state, p, "踩中地雷");
+    state.turnPhase = "postRoll";
+    refreshNetWorth(state);
+    return;
+  }
+
+  switch (def.kind) {
+    case "start":
+      credit(p, 800);
+      log(state, `${p.name} 停在起点，额外领取 ${money(800)}。`);
+      break;
+    case "city": {
+      if (!rt.ownerId) {
+        state.pending = { type: "buy", tileId: pos, price: def.price! };
+        state.turnPhase = "awaitBuy";
+        log(state, `${p.name} 抵达 ${def.name}，可以 ${money(def.price!)} 买下。`);
+        refreshNetWorth(state);
+        return;
+      }
+      if (rt.ownerId !== p.id) {
+        const owner = playerById(state, rt.ownerId);
+        const result = computeCityToll(state, pos, p, true);
+        const toll = result.toll;
+        if (owner && toll > 0) {
+          const label = propertyLabel(rt.propertyType, def.name, rt.level);
+          const ok = charge(
+            state,
+            p,
+            toll,
+            `踩中 ${owner.name} 的 ${def.name}·${label}（Lv${rt.level}${result.note ? "，" + result.note : ""}）`,
+            owner,
+          );
+          if (!ok) {
+            refreshNetWorth(state);
+            return;
+          }
+          if (result.skipTurn) {
+            p.hotelTurns = Math.max(p.hotelTurns, 1);
+            log(state, `${p.name} 被留宿，下回合跳过。`);
+            banner(state, { title: "留宿通知", text: `${p.name} 在 ${def.name} 被留下住一晚！`, tone: "event" });
+          }
+          if (toll >= 6000) {
+            banner(state, { title: "天价过路费", text: `${p.name} 在 ${def.name} 被收走 ${money(toll)}！`, tone: "event" });
+          }
+        }
+      } else {
+        log(state, `${p.name} 回到自己的 ${def.name}。`);
+      }
+      break;
+    }
+    case "rail": {
+      if (!rt.ownerId) {
+        state.pending = { type: "buy", tileId: pos, price: 2200 };
+        state.turnPhase = "awaitBuy";
+        log(state, `${p.name} 抵达 ${def.name}，可以 2,200 元买下高铁枢纽。`);
+        refreshNetWorth(state);
+        return;
+      }
+      if (rt.ownerId !== p.id) {
+        const owner = playerById(state, rt.ownerId)!;
+        const toll = railToll(state, owner.id);
+        charge(state, p, toll, `乘坐 ${owner.name} 的高铁（拥有 ${railCount(state, owner.id)} 座枢纽）`, owner);
+      }
+      break;
+    }
+    case "chance":
+      resolveChance(state, p);
+      break;
+    case "swan":
+      resolveSwan(state, p);
+      break;
+    case "stock":
+      log(state, `${p.name} 来到 A股交易所，可以交易股票。`);
+      break;
+    case "lottery":
+      log(state, `${p.name} 来到超级彩票站，奖池 ${money(state.lottery.jackpot)}。`);
+      break;
+    case "market":
+      giveCard(p, 1);
+      log(state, `${p.name} 逛黑市，顺手摸到 ${CARDS[p.cards[p.cards.length - 1]!].name}。`);
+      break;
+    case "tax": {
+      const tax = Math.max(TAX_TILE_MIN, Math.round(p.cash * TAX_TILE_RATE));
+      charge(state, p, tax, "税务局查账", null);
+      break;
+    }
+    case "hospital":
+      log(state, `${p.name} 路过医院，进去看了看热闹。`);
+      break;
+    case "jail":
+      log(state, `${p.name} 路过小黑屋，只是参观。`);
+      break;
+    case "rest":
+      credit(p, 300);
+      log(state, `${p.name} 在免费茶馆歇脚，老板塞了 300 元茶钱。`);
+      break;
+  }
+  void fromMove;
+  state.pending = null;
+  state.turnPhase = "postRoll";
+  refreshNetWorth(state);
+}
+
+export function startGame(state: GameState): string | null {
+  if (state.phase !== "lobby") return "对局已开始";
+  if (state.players.length !== 6) return "需要坐满 6 人才能开始";
+  state.phase = "playing";
+  state.round = 1;
+  state.turnIndex = 0;
+  state.winnerId = null;
+  for (const p of state.players) {
+    p.cash = STARTING_CASH;
+    p.position = 0;
+    p.cards = [];
+    giveCard(p, STARTING_CARDS);
+    p.hospitalTurns = 0;
+    p.jailTurns = 0;
+    p.bankrupt = false;
+    p.stocks = emptyHoldings();
+    p.loan = 0;
+    p.scapegoat = false;
+    p.stayOnTile = false;
+    p.hotelTurns = 0;
+    p.doublesCount = 0;
+  }
+  state.tiles = TILES.map((t) => blankTile(t.id));
+  state.stocks = initialStocks();
+  state.lottery = {
+    jackpot: LOTTERY_BASE_JACKPOT,
+    tickets: [],
+    nextDrawRound: LOTTERY_DRAW_EVERY,
+    lastWinnerId: null,
+    lastNumber: null,
+    lastPrize: 0,
+  };
+  log(state, "对局开始！暴富还是破产，一夜之间见分晓。");
+  banner(state, { title: "开局大吉", text: "六位玩家就位，骰子已经饥渴难耐！", tone: "info" });
+  refreshNetWorth(state);
+  beginTurn(state);
+  return null;
+}
+
+function requireTurn(state: GameState, playerId: string): PlayerState | string {
+  if (state.phase !== "playing") return "对局未开始";
+  const p = currentPlayer(state);
+  if (!p || p.id !== playerId) return "还没轮到你";
+  if (p.bankrupt) return "你已破产";
+  return p;
+}
+
+export function actionRoll(state: GameState, playerId: string): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "preRoll") return "现在不能掷骰";
+  let d1 = randInt(1, 6);
+  let d2 = randInt(1, 6);
+  if (state.remoteDice) {
+    d1 = state.remoteDice;
+    d2 = 0;
+    state.remoteDice = null;
+    log(state, `${p.name} 使用遥控骰子，掷出 ${d1} 点！`);
+  }
+  state.dice = [d1, d2];
+  const steps = d1 + d2;
+  const from = p.position;
+  const { path } = moveAlong(state, p, steps);
+  state.lastMove = { playerId: p.id, from, to: p.position, path };
+  log(state, `${p.name} 掷出 ${d1}${d2 ? `+${d2}` : ""} = ${steps} 点，来到 ${tileById(p.position).name}。`);
+  const doubles = d2 !== 0 && d1 === d2;
+  if (doubles) {
+    p.doublesCount += 1;
+    if (p.doublesCount >= 3) {
+      p.doublesCount = 0;
+      p.jailTurns = JAIL_TURNS;
+      p.position = 12;
+      log(state, `${p.name} 连续三次双倍，被请去小黑屋！`);
+      state.turnPhase = "postRoll";
+      refreshNetWorth(state);
+      return null;
+    }
+  } else {
+    p.doublesCount = 0;
+  }
+  resolveLanding(state, p, true);
+  return null;
+}
+
+export function actionBuy(state: GameState, playerId: string, accept: boolean): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "awaitBuy" || !state.pending || state.pending.type !== "buy") return "现在不能购买";
+  const { tileId, price } = state.pending;
+  const def = tileById(tileId);
+  if (accept) {
+    if (p.cash < price) return "现金不足";
+    p.cash -= price;
+    state.tiles[tileId]!.ownerId = p.id;
+    state.tiles[tileId]!.level = 0;
+    state.tiles[tileId]!.propertyType = null;
+    log(state, `${p.name} 买下了 ${def.name}，花费 ${money(price)}。`);
+    if (def.kind === "city") {
+      state.pending = { type: "build", tileId };
+      state.turnPhase = "awaitBuild";
+      refreshNetWorth(state);
+      return null;
+    }
+  } else {
+    log(state, `${p.name} 放弃购买 ${def.name}。`);
+  }
+  state.pending = null;
+  state.turnPhase = "postRoll";
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionSkipBuild(state: GameState, playerId: string): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "awaitBuild") return "现在不用选择建筑";
+  log(state, `${p.name} 先拿地，暂不盖楼。`);
+  state.pending = null;
+  state.turnPhase = "postRoll";
+  return null;
+}
+
+export function actionUpgrade(state: GameState, playerId: string, tileId: number, propertyType?: PropertyKind): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitPay") return "请先完成当前决定";
+  const def = tileById(tileId);
+  const rt = state.tiles[tileId];
+  if (!rt || def.kind !== "city") return "只能升级城市";
+  if (rt.ownerId !== p.id) return "这不是你的地";
+  if (rt.mortgaged) return "抵押中无法升级";
+  if (rt.level >= MAX_BUILDING_LEVEL) return "已经是地标了";
+  let kind = rt.propertyType;
+  if (rt.level <= 0) {
+    if (!propertyType) return "请选择房产类型";
+    if (propertyType === "signature" && !signatureOf(def.name)) return "该城没有限定建筑";
+    kind = propertyType;
+  }
+  if (!kind) return "请选择房产类型";
+  const cost = buildCost(rt.level + 1, kind, def.name);
+  if (p.cash < cost) return "现金不足";
+  p.cash -= cost;
+  rt.propertyType = kind;
+  rt.level += 1;
+  log(state, `${p.name} 在 ${def.name} 建成 ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${money(cost)}。`);
+  if (state.turnPhase === "awaitBuild") {
+    state.pending = null;
+    state.turnPhase = "postRoll";
+  }
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionUseCard(
+  state: GameState,
+  playerId: string,
+  card: CardId,
+  opts: { targetId?: string; tileId?: number; dice?: number; equalizeAll?: boolean },
+): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "preRoll") return "只能在掷骰前使用道具";
+  const idx = p.cards.indexOf(card);
+  if (idx < 0) return "你没有这张卡";
+  const def = CARDS[card];
+  const consume = () => {
+    p.cards.splice(idx, 1);
+  };
+
+  if (card === "roadblock" || card === "bomb") {
+    const tileId = opts.tileId;
+    if (tileId === undefined) return "请选择格子";
+    const dist = (tileId - p.position + BOARD_SIZE) % BOARD_SIZE;
+    if (dist < 1 || dist > 8) return "只能放在前方 1–8 格";
+    const rt = state.tiles[tileId]!;
+    if (rt.trap) return "该格已有陷阱";
+    rt.trap = card === "roadblock" ? "roadblock" : "bomb";
+    rt.trapOwnerId = p.id;
+    consume();
+    const name = tileById(tileId).name;
+    log(state, `${p.name} 在 ${name} 放置了${card === "roadblock" ? "路障" : "地雷"}！`);
+    banner(state, {
+      title: card === "roadblock" ? "路障卡发动" : "地雷卡发动",
+      text: `${p.name} 在 ${name} 埋下了阴招！`,
+      tone: "sabotage",
+    });
+    refreshNetWorth(state);
+    return null;
+  }
+
+  if (card === "equalize") {
+    consume();
+    if (opts.equalizeAll) {
+      const group = alive(state);
+      const sum = group.reduce((s, x) => s + x.cash, 0);
+      const each = Math.floor(sum / group.length);
+      for (const x of group) x.cash = each;
+      log(state, `${p.name} 打出均贫卡，全场现金平分成 ${money(each)}！`);
+      banner(state, { title: "均贫卡 · 全场", text: `${p.name} 把所有人现金强行拉平！`, tone: "sabotage" });
+    } else {
+      const t = opts.targetId ? playerById(state, opts.targetId) : undefined;
+      if (!t || t.bankrupt || t.id === p.id) {
+        p.cards.splice(idx, 0, card);
+        return "请选择对手";
+      }
+      const avg = Math.floor((p.cash + t.cash) / 2);
+      p.cash = avg;
+      t.cash = avg;
+      log(state, `${p.name} 对 ${t.name} 使用均贫卡，双方现金变为 ${money(avg)}！`);
+      banner(state, { title: "均贫卡", text: `${p.name} 拉着 ${t.name} 一起变穷/变富！`, tone: "sabotage" });
+    }
+    refreshNetWorth(state);
+    return null;
+  }
+
+  if (card === "forcebuy") {
+    const tileId = opts.tileId;
+    if (tileId === undefined) return "请选择地产";
+    const td = tileById(tileId);
+    const rt = state.tiles[tileId]!;
+    if (td.kind !== "city" && td.kind !== "rail") return "只能强买地产";
+    if (!rt.ownerId || rt.ownerId === p.id) return "请选择对手的地产";
+    const price = td.price ?? 2200;
+    if (p.cash < price) return "现金不足，无法强买";
+    const owner = playerById(state, rt.ownerId)!;
+    consume();
+    p.cash -= price;
+    owner.cash += price;
+    rt.ownerId = p.id;
+    rt.mortgaged = false;
+    log(state, `${p.name} 强买了 ${owner.name} 的 ${td.name}！`);
+    banner(state, { title: "强买卡", text: `${p.name} 以原价抢走 ${td.name}！`, tone: "sabotage" });
+    refreshNetWorth(state);
+    return null;
+  }
+
+  if (card === "demolish") {
+    const tileId = opts.tileId;
+    if (tileId === undefined) return "请选择建筑";
+    const td = tileById(tileId);
+    const rt = state.tiles[tileId]!;
+    if (!rt.ownerId || rt.ownerId === p.id) return "请选择对手的城市";
+    if (rt.level <= 0) return "对方这里没有建筑";
+    consume();
+    rt.level -= 1;
+    if (rt.level <= 0) rt.propertyType = null;
+    log(state, `${p.name} 拆迁了 ${playerById(state, rt.ownerId)?.name} 的 ${td.name}，建筑降级！`);
+    banner(state, { title: "拆迁卡", text: `${td.name} 的高楼被炸矮一截！`, tone: "sabotage" });
+    refreshNetWorth(state);
+    return null;
+  }
+
+  if (card === "tax") {
+    const t = opts.targetId ? playerById(state, opts.targetId) : undefined;
+    if (!t || t.bankrupt || t.id === p.id) return "请选择对手";
+    consume();
+    const rate = commercialTaxRate(state, t.id);
+    const tax = Math.round(t.cash * rate);
+    charge(state, t, tax, `被 ${p.name} 查税`, null);
+    banner(state, { title: "查税卡", text: `${t.name} 被举报，上交 ${Math.round(rate * 100)}% 现金！`, tone: "sabotage" });
+    refreshNetWorth(state);
+    return null;
+  }
+
+  if (card === "remote") {
+    const dice = opts.dice;
+    if (!dice || dice < 1 || dice > 6) return "请选择 1–6 点";
+    consume();
+    state.remoteDice = dice;
+    log(state, `${p.name} 掏出遥控骰子，锁定 ${dice} 点。`);
+    banner(state, { title: "遥控骰子", text: `${p.name} 要精准落点了！`, tone: "sabotage" });
+    return null;
+  }
+
+  if (card === "stay") {
+    const t = opts.targetId ? playerById(state, opts.targetId) : undefined;
+    if (!t || t.bankrupt || t.id === p.id) return "请选择对手";
+    consume();
+    t.stayOnTile = true;
+    log(state, `${p.name} 对 ${t.name} 使用停留卡！`);
+    banner(state, { title: "停留卡", text: `${t.name} 下回合将被钉在原地再收一次过路费！`, tone: "sabotage" });
+    return null;
+  }
+
+  if (card === "scapegoat") {
+    consume();
+    p.scapegoat = true;
+    log(state, `${p.name} 准备好了嫁祸卡。`);
+    banner(state, { title: "嫁祸卡", text: `${p.name} 的下一次倒霉将转嫁他人！`, tone: "sabotage" });
+    return null;
+  }
+
+  void def;
+  return "未知卡牌";
+}
+
+export function actionBuyCard(state: GameState, playerId: string): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "preRoll" && state.turnPhase !== "postRoll") return "现在不能逛黑市";
+  if (p.cash < MARKET_CARD_PRICE) return "现金不足";
+  p.cash -= MARKET_CARD_PRICE;
+  giveCard(p, 1);
+  log(state, `${p.name} 在黑市购入 ${CARDS[p.cards[p.cards.length - 1]!].name}。`);
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionStock(
+  state: GameState,
+  playerId: string,
+  symbol: StockSymbol,
+  shares: number,
+  side: "buy" | "sell",
+  leverage: boolean,
+): string | null {
+  const p = playerById(state, playerId);
+  if (!p || p.bankrupt) return "无法交易";
+  if (state.phase !== "playing") return "对局未开始";
+  const stock = state.stocks.find((s) => s.symbol === symbol);
+  if (!stock) return "未知股票";
+  if (stock.halted) return "该股熔断停牌";
+  const qty = Math.floor(shares);
+  if (qty <= 0) return "数量无效";
+  const h = p.stocks[symbol];
+  if (side === "buy") {
+    if (leverage) {
+      const cost = qty * stock.price;
+      const margin = Math.ceil(cost / STOCK_LEVERAGE);
+      if (p.cash < margin) return "保证金不足";
+      p.cash -= margin;
+      h.levDebt += cost - margin;
+      h.levEntry = stock.price;
+      h.levShares += qty;
+      log(state, `${p.name} 3倍杠杆买入 ${stock.name} ${qty} 股，保证金 ${money(margin)}。`);
+    } else {
+      const cost = qty * stock.price;
+      if (p.cash < cost) return "现金不足";
+      p.cash -= cost;
+      h.shares += qty;
+      log(state, `${p.name} 买入 ${stock.name} ${qty} 股。`);
+    }
+  } else {
+    if (leverage) {
+      if (h.levShares < qty) return "杠杆持仓不足";
+      const proceeds = qty * stock.price;
+      const debtPart = Math.round(h.levDebt * (qty / h.levShares));
+      const equity = proceeds - debtPart;
+      p.cash += Math.max(0, equity);
+      h.levShares -= qty;
+      h.levDebt -= debtPart;
+      if (h.levShares === 0) {
+        h.levDebt = 0;
+        h.levEntry = 0;
+      }
+      log(state, `${p.name} 平仓 ${stock.name} 杠杆 ${qty} 股。`);
+    } else {
+      if (h.shares < qty) return "持仓不足";
+      h.shares -= qty;
+      p.cash += qty * stock.price;
+      log(state, `${p.name} 卖出 ${stock.name} ${qty} 股。`);
+    }
+  }
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionLottery(state: GameState, playerId: string, number?: number): string | null {
+  const p = playerById(state, playerId);
+  if (!p || p.bankrupt) return "无法购彩";
+  if (state.phase !== "playing") return "对局未开始";
+  if (p.cash < LOTTERY_TICKET_PRICE) return "现金不足";
+  const num = number === undefined ? randInt(0, 99) : Math.max(0, Math.min(99, Math.floor(number)));
+  p.cash -= LOTTERY_TICKET_PRICE;
+  state.lottery.jackpot += Math.round(LOTTERY_TICKET_PRICE * 0.8);
+  state.lottery.tickets.push({ playerId, number: num });
+  log(state, `${p.name} 花 ${money(LOTTERY_TICKET_PRICE)} 买了彩票 ${String(num).padStart(2, "0")}，奖池 ${money(state.lottery.jackpot)}。`);
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionMortgage(state: GameState, playerId: string, tileId: number, on: boolean): string | null {
+  const p = playerById(state, playerId);
+  if (!p || p.bankrupt) return "无法操作";
+  const def = tileById(tileId);
+  const rt = state.tiles[tileId];
+  if (!rt || rt.ownerId !== p.id) return "这不是你的地";
+  const base = def.price ?? 2200;
+  if (on) {
+    if (rt.mortgaged) return "已经抵押";
+    if (rt.level > 0) return "请先卖掉建筑";
+    rt.mortgaged = true;
+    credit(p, Math.round(base * MORTGAGE_RATIO));
+    log(state, `${p.name} 抵押 ${def.name}，获得 ${money(base * MORTGAGE_RATIO)}。`);
+  } else {
+    if (!rt.mortgaged) return "并未抵押";
+    const cost = Math.round(base * MORTGAGE_RATIO * (1 + UNMORTGAGE_INTEREST));
+    if (p.cash < cost) return "现金不足";
+    p.cash -= cost;
+    rt.mortgaged = false;
+    log(state, `${p.name} 赎回 ${def.name}，花费 ${money(cost)}。`);
+  }
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionLoan(state: GameState, playerId: string, amount: number, repay: boolean): string | null {
+  const p = playerById(state, playerId);
+  if (!p || p.bankrupt) return "无法操作";
+  const amt = Math.round(amount);
+  if (amt <= 0) return "金额无效";
+  if (repay) {
+    const pay = Math.min(amt, p.loan, p.cash);
+    if (pay <= 0) return "无需还款或现金不足";
+    p.cash -= pay;
+    p.loan -= pay;
+    log(state, `${p.name} 偿还高利贷 ${money(pay)}，剩余 ${money(p.loan)}。`);
+  } else {
+    if (p.loan + amt > LOAN_MAX) return `最多还能借 ${money(LOAN_MAX - p.loan)}`;
+    p.loan += amt;
+    credit(p, amt);
+    log(state, `${p.name} 借了高利贷 ${money(amt)}，每轮利息 20%！`);
+    banner(state, { title: "高利贷", text: `${p.name} 借了 ${money(amt)} 搏命翻盘！`, tone: "event" });
+  }
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionPayJail(state: GameState, playerId: string): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (p.jailTurns <= 0) return "你不在小黑屋";
+  if (p.cash < JAIL_BAIL) return "现金不足";
+  p.cash -= JAIL_BAIL;
+  p.jailTurns = 0;
+  log(state, `${p.name} 花 ${money(JAIL_BAIL)} 离开小黑屋。`);
+  refreshNetWorth(state);
+  return null;
+}
+
+export function actionEndTurn(state: GameState, playerId: string): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase === "awaitBuy") return "请先决定是否买地";
+  if (state.turnPhase === "awaitBuild") return "请先选择房产类型或暂不建造";
+  if (state.turnPhase === "preRoll") return "请先掷骰";
+  const doubles = state.dice && state.dice[1] !== 0 && state.dice[0] === state.dice[1] && p.hospitalTurns === 0 && p.jailTurns === 0;
+  if (doubles && !p.bankrupt) {
+    log(state, `${p.name} 掷出双倍，再来一次！`);
+    state.turnPhase = "preRoll";
+    state.dice = null;
+    state.pending = null;
+    return null;
+  }
+  p.doublesCount = 0;
+  advanceTurn(state);
+  refreshNetWorth(state);
+  return null;
+}
+
+export function addChat(state: GameState, playerId: string, text: string, kind: "chat" | "taunt") {
+  const p = playerById(state, playerId);
+  if (!p) return;
+  const clean = text.trim().slice(0, 80);
+  if (!clean) return;
+  state.chat = [
+    ...state.chat.slice(-80),
+    { id: uid("chat"), playerId, name: p.name, text: clean, kind, at: Date.now() },
+  ];
+}
+
+export function snapshot(state: GameState): GameState {
+  refreshNetWorth(state);
+  return clone(state);
+}
+
+export { TURN_TIMEOUT_MS, AI_DELAY_MS };
+export type { TileRuntime };

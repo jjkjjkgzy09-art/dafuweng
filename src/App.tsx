@@ -1,0 +1,239 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Socket } from "socket.io-client";
+import type { AvatarId, CardId, ClientGameView, PropertyKind, StockSymbol } from "../shared/types";
+import { sfx, setMuted, unlockAudio } from "./audio";
+import { createRoom, createSocket, joinRoom, loadSession, reconnectSession, saveSession } from "./net";
+import { BoardScene } from "./scene/BoardScene";
+import { copyText, wechatInviteText } from "./share";
+import { GameHud } from "./ui/GameHud";
+import { Lobby, RoomLobby } from "./ui/Lobby";
+
+export default function App() {
+  const socketRef = useRef<Socket | null>(null);
+  const [ready, setReady] = useState(false);
+  const [name, setName] = useState("暴富小能手");
+  const [avatar, setAvatar] = useState<AvatarId>("panda");
+  const [code, setCode] = useState(() => new URLSearchParams(location.search).get("room")?.toUpperCase() ?? "");
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [state, setState] = useState<ClientGameView | null>(null);
+  const [muted, setMutedState] = useState(false);
+  const [overview, setOverview] = useState(true);
+  const [selectedTile, setSelectedTile] = useState<number | null>(null);
+  const [bubbles, setBubbles] = useState<Record<string, string>>({});
+
+  const youId = state?.youId ?? "";
+
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
+    window.addEventListener("keydown", unlock);
+
+    const allowScroll = (target: EventTarget | null) => {
+      const el = target instanceof Element ? target : null;
+      return Boolean(
+        el?.closest(
+          ".panel, .lobby-screen, .chat-log, .type-grid, .log-box, .player-rail, input, textarea, select",
+        ),
+      );
+    };
+    const blockPageDrag = (event: TouchEvent) => {
+      if (allowScroll(event.target)) return;
+      if (event.cancelable) event.preventDefault();
+    };
+    document.addEventListener("touchmove", blockPageDrag, { passive: false });
+
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
+      window.removeEventListener("keydown", unlock);
+      document.removeEventListener("touchmove", blockPageDrag);
+    };
+  }, []);
+
+  useEffect(() => {
+    const socket = createSocket();
+    socketRef.current = socket;
+    socket.on("connect", () => setReady(true));
+    socket.on("state", (s: ClientGameView) => {
+      setState(s);
+      const last = s.chat[s.chat.length - 1];
+      if (last && (last.kind === "taunt" || last.kind === "chat") && last.playerId !== "system") {
+        setBubbles((b) => ({ ...b, [last.playerId]: last.text }));
+        setTimeout(() => {
+          setBubbles((b) => {
+            const n = { ...b };
+            if (n[last.playerId] === last.text) delete n[last.playerId];
+            return n;
+          });
+        }, 3500);
+      }
+      if (s.banner?.tone === "jackpot") sfx.jackpot();
+      if (s.banner?.tone === "sabotage") sfx.card();
+      if (s.banner?.tone === "bankrupt") sfx.boom();
+    });
+    socket.on("toast", (msg: string) => {
+      setToast(msg);
+      setTimeout(() => setToast(""), 2200);
+    });
+
+    const session = loadSession();
+    const tryReconnect = () => {
+      if (!session) return;
+      void reconnectSession(socket, session.token).then((res) => {
+        if (res.ok && res.state && res.session) {
+          saveSession(res.session);
+          setState(res.state);
+        }
+      });
+    };
+    if (socket.connected) tryReconnect();
+    socket.on("connect", tryReconnect);
+
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 2200);
+  };
+
+  const emit = (event: string, payload?: unknown) => {
+    socketRef.current?.emit(event, payload ?? {}, (res: { ok: boolean; error?: string }) => {
+      if (res && !res.ok && res.error) showToast(res.error);
+    });
+  };
+
+  const onCreate = async () => {
+    if (!socketRef.current) return;
+    sfx.click();
+    const res = await createRoom(socketRef.current, name, avatar);
+    if (!res.ok || !res.session || !res.state) {
+      setError(res.error ?? "创建失败");
+      return;
+    }
+    saveSession(res.session);
+    setState(res.state);
+    setError("");
+  };
+
+  const onJoin = async () => {
+    if (!socketRef.current) return;
+    sfx.click();
+    const res = await joinRoom(socketRef.current, code, name, avatar);
+    if (!res.ok || !res.session || !res.state) {
+      setError(res.error ?? "加入失败");
+      return;
+    }
+    saveSession(res.session);
+    setState(res.state);
+    setError("");
+  };
+
+  const copyWechatInvite = async (roomCode?: string) => {
+    const text = wechatInviteText(roomCode);
+    const ok = await copyText(text);
+    if (ok) {
+      showToast("微信群邀请已复制，去粘贴吧");
+      return;
+    }
+    window.prompt("请长按复制微信群邀请", text);
+    showToast("请手动复制邀请内容");
+  };
+
+  const bubblesMemo = useMemo(() => bubbles, [bubbles]);
+
+  const lobbyToast = toast ? (
+    <div className="toast global-toast" data-testid="toast">
+      {toast}
+    </div>
+  ) : null;
+
+  if (!state) {
+    return (
+      <>
+        <Lobby
+          name={name}
+          setName={setName}
+          avatar={avatar}
+          setAvatar={setAvatar}
+          code={code}
+          setCode={setCode}
+          onCreate={() => void onCreate()}
+          onJoin={() => void onJoin()}
+          onCopyWechat={() => void copyWechatInvite()}
+          error={error || (!ready ? "正在连接服务器…" : "")}
+          connecting={!ready}
+        />
+        {lobbyToast}
+      </>
+    );
+  }
+
+  if (state.phase === "lobby") {
+    return (
+      <>
+        <RoomLobby
+          state={state}
+          youId={youId}
+          onAddBot={() => emit("addBot")}
+          onRemoveBot={(id) => emit("removeBot", { botId: id })}
+          onStart={() => emit("startGame")}
+          onCopy={() => void copyWechatInvite(state.roomCode)}
+        />
+        {lobbyToast}
+      </>
+    );
+  }
+
+  return (
+    <div className="game-root" data-testid="game-root">
+      <div className="board-layer">
+        <BoardScene
+          state={state}
+          overview={overview}
+          selectedTile={selectedTile}
+          onSelectTile={setSelectedTile}
+          bubbles={bubblesMemo}
+        />
+      </div>
+      <GameHud
+        state={state}
+        youId={youId}
+        muted={muted}
+        overview={overview}
+        selectedTile={selectedTile}
+        toast={toast}
+        onMute={() => {
+          const next = !muted;
+          setMutedState(next);
+          setMuted(next);
+        }}
+        onOverview={() => setOverview((v) => !v)}
+        onRoll={() => emit("roll")}
+        onBuy={() => {
+          sfx.coin();
+          emit("buy");
+        }}
+        onSkipBuy={() => emit("skipBuy")}
+        onEndTurn={() => emit("endTurn")}
+        onUpgrade={(tileId, propertyType?: PropertyKind) => emit("upgrade", { tileId, propertyType })}
+        onSkipBuild={() => emit("skipBuild")}
+        onUseCard={(card: CardId, opts) => emit("useCard", { card, ...opts })}
+        onBuyCard={() => emit("buyCard")}
+        onStock={(symbol: StockSymbol, shares, side, leverage) => emit("stock", { symbol, shares, side, leverage })}
+        onLottery={(n) => emit("lottery", { number: n })}
+        onMortgage={(tileId, on) => emit("mortgage", { tileId, on })}
+        onLoan={(amount, repay) => emit("loan", { amount, repay })}
+        onPayJail={() => emit("payJail")}
+        onChat={(text) => emit("chat", { text })}
+        onTaunt={(text) => emit("taunt", { text })}
+        onSelectTile={setSelectedTile}
+        onCopyWechat={() => void copyWechatInvite(state.roomCode)}
+      />
+    </div>
+  );
+}

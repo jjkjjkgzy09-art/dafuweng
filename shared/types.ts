@@ -1,0 +1,246 @@
+import type { AVATARS } from "./constants";
+
+export type AvatarId = (typeof AVATARS)[number]["id"];
+
+export type RegionId =
+  | "jingjinji"
+  | "yangtze"
+  | "gba"
+  | "chuanyu"
+  | "dongbei"
+  | "huazhong"
+  | "xibei"
+  | "haibin"
+  | "xinan";
+
+export type TileKind =
+  | "start"
+  | "city"
+  | "rail"
+  | "chance"
+  | "swan"
+  | "stock"
+  | "lottery"
+  | "market"
+  | "tax"
+  | "hospital"
+  | "jail"
+  | "rest";
+
+export type CardId =
+  | "roadblock"
+  | "bomb"
+  | "equalize"
+  | "forcebuy"
+  | "demolish"
+  | "tax"
+  | "remote"
+  | "stay"
+  | "scapegoat";
+
+export type StockSymbol = "PANDA" | "HOTPOT" | "MILKTEA" | "SPACE" | "GOLD";
+
+export type GamePhase = "lobby" | "playing" | "ended";
+
+export type TurnPhase = "preRoll" | "awaitBuy" | "awaitBuild" | "awaitPay" | "postRoll" | "ended";
+
+export type PropertyKind =
+  | "residential"
+  | "commercial"
+  | "resort"
+  | "workshop"
+  | "nightmarket"
+  | "signature";
+
+export type SignatureVisual =
+  | "duck"
+  | "baozi"
+  | "shaobing"
+  | "finance"
+  | "tea"
+  | "boat"
+  | "garden"
+  | "tech"
+  | "dimsum"
+  | "mall"
+  | "casino"
+  | "hotpot"
+  | "ice"
+  | "bbq"
+  | "seafood"
+  | "hotspring"
+  | "noodles"
+  | "milktea"
+  | "lantern"
+  | "bazaar"
+  | "homestay"
+  | "beer"
+  | "nightfood"
+  | "flowers"
+  | "dutyfree"
+  | "tavern"
+  | "inn";
+
+export interface TileDef {
+  id: number;
+  name: string;
+  short: string;
+  kind: TileKind;
+  region?: RegionId;
+  price?: number;
+  color?: string;
+}
+
+export interface TileRuntime {
+  id: number;
+  ownerId: string | null;
+  level: number;
+  mortgaged: boolean;
+  trap: "roadblock" | "bomb" | null;
+  trapOwnerId: string | null;
+  propertyType: PropertyKind | null;
+}
+
+export interface StockHolding {
+  shares: number;
+  levShares: number;
+  levDebt: number;
+  levEntry: number;
+}
+
+export interface PlayerState {
+  id: string;
+  name: string;
+  avatar: AvatarId;
+  cash: number;
+  position: number;
+  cards: CardId[];
+  hospitalTurns: number;
+  jailTurns: number;
+  bankrupt: boolean;
+  isBot: boolean;
+  connected: boolean;
+  isHost: boolean;
+  stocks: Record<StockSymbol, StockHolding>;
+  loan: number;
+  scapegoat: boolean;
+  stayOnTile: boolean;
+  hotelTurns: number;
+  doublesCount: number;
+  netWorth: number;
+  seat: number;
+}
+
+export interface StockState {
+  symbol: StockSymbol;
+  name: string;
+  price: number;
+  prev: number;
+  history: number[];
+  halted: boolean;
+}
+
+export interface LotteryTicket {
+  playerId: string;
+  number: number;
+}
+
+export interface LotteryState {
+  jackpot: number;
+  tickets: LotteryTicket[];
+  nextDrawRound: number;
+  lastWinnerId: string | null;
+  lastNumber: number | null;
+  lastPrize: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  playerId: string;
+  name: string;
+  text: string;
+  kind: "chat" | "taunt" | "system";
+  at: number;
+}
+
+export interface LogEntry {
+  id: string;
+  text: string;
+  at: number;
+}
+
+export interface BannerState {
+  id: string;
+  title: string;
+  text: string;
+  tone: "sabotage" | "jackpot" | "bankrupt" | "event" | "info";
+}
+
+export interface PendingBuy {
+  type: "buy";
+  tileId: number;
+  price: number;
+}
+
+export interface PendingBuild {
+  type: "build";
+  tileId: number;
+}
+
+export interface PendingPay {
+  type: "pay";
+  amount: number;
+  reason: string;
+  creditorId: string | null;
+}
+
+export type PendingAction = PendingBuy | PendingBuild | PendingPay | null;
+
+export interface GlobalEventState {
+  id: string;
+  name: string;
+  text: string;
+  roundsLeft: number;
+}
+
+export interface PublicRoom {
+  code: string;
+  phase: GamePhase;
+  hostId: string;
+  players: PlayerState[];
+  invitePath: string;
+}
+
+export interface GameState {
+  roomCode: string;
+  phase: GamePhase;
+  hostId: string;
+  round: number;
+  turnIndex: number;
+  turnPhase: TurnPhase;
+  dice: [number, number] | null;
+  lastMove: { playerId: string; from: number; to: number; path: number[] } | null;
+  tiles: TileRuntime[];
+  players: PlayerState[];
+  stocks: StockState[];
+  lottery: LotteryState;
+  event: GlobalEventState | null;
+  landmarkTollMult: number;
+  log: LogEntry[];
+  banner: BannerState | null;
+  pending: PendingAction;
+  winnerId: string | null;
+  chat: ChatMessage[];
+  remoteDice: number | null;
+  consumeRemote: boolean;
+}
+
+export interface SessionPayload {
+  token: string;
+  playerId: string;
+  roomCode: string;
+}
+
+export interface ClientGameView extends GameState {
+  youId: string | null;
+}

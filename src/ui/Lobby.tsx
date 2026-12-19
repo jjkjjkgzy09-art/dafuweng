@@ -1,0 +1,170 @@
+import { AVATARS } from "../../shared/constants";
+import type { AvatarId, ClientGameView } from "../../shared/types";
+
+export function Lobby({
+  name,
+  setName,
+  avatar,
+  setAvatar,
+  code,
+  setCode,
+  onCreate,
+  onJoin,
+  onCopyWechat,
+  error,
+  connecting,
+}: {
+  name: string;
+  setName: (v: string) => void;
+  avatar: AvatarId;
+  setAvatar: (v: AvatarId) => void;
+  code: string;
+  setCode: (v: string) => void;
+  onCreate: () => void;
+  onJoin: () => void;
+  onCopyWechat: () => void;
+  error: string;
+  connecting: boolean;
+}) {
+  return (
+    <div className="lobby-screen" data-testid="lobby-home">
+      <div className="lobby-card">
+        <div className="logo-row">
+          <span className="logo-emoji">🐼</span>
+          <div>
+            <h1>暴富还是破产</h1>
+            <p>中国大富翁 3D · 六人实时联机</p>
+          </div>
+        </div>
+        <label>
+          你的昵称
+          <input
+            data-testid="nickname-input"
+            value={name}
+            maxLength={12}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="例如：暴富小能手"
+          />
+        </label>
+        <div className="avatar-pick">
+          {AVATARS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              data-testid={`avatar-${a.id}`}
+              className={avatar === a.id ? "picked" : ""}
+              onClick={() => setAvatar(a.id)}
+            >
+              <span>{a.emoji}</span>
+              {a.name}
+            </button>
+          ))}
+        </div>
+        <button className="primary" data-testid="create-room" disabled={connecting} onClick={onCreate}>
+          创建房间
+        </button>
+        <div className="join-row">
+          <input
+            data-testid="room-code-input"
+            value={code}
+            maxLength={6}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            placeholder="房间码"
+          />
+          <button data-testid="join-room" disabled={connecting} onClick={onJoin}>
+            加入房间
+          </button>
+        </div>
+        <button data-testid="copy-wechat-invite" onClick={onCopyWechat}>
+          复制微信群邀请
+        </button>
+        {error ? <div className="error" data-testid="lobby-error">{error}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+export function RoomLobby({
+  state,
+  youId,
+  onAddBot,
+  onRemoveBot,
+  onStart,
+  onCopy,
+}: {
+  state: ClientGameView;
+  youId: string;
+  onAddBot: () => void;
+  onRemoveBot: (id: string) => void;
+  onStart: () => void;
+  onCopy: () => void;
+}) {
+  const me = state.players.find((p) => p.id === youId);
+  const isHost = state.hostId === youId;
+  const invite = `${location.origin}${location.pathname}?room=${state.roomCode}`;
+  return (
+    <div className="lobby-screen" data-testid="room-lobby">
+      <div className="lobby-card wide">
+        <h1>房间大厅</h1>
+        <div className="room-code-box">
+          <div>
+            房间码
+            <strong data-testid="room-code">{state.roomCode}</strong>
+          </div>
+          <button data-testid="copy-invite" onClick={onCopy}>
+            复制微信群邀请
+          </button>
+        </div>
+        <p className="invite-url" data-testid="invite-url">
+          {invite}
+        </p>
+        <div className="seat-grid">
+          {Array.from({ length: 6 }).map((_, i) => {
+            const p = state.players.find((x) => x.seat === i);
+            return (
+              <div key={i} className={`seat ${p ? "filled" : ""}`} data-testid={`seat-${i}`}>
+                {p ? (
+                  <>
+                    <div className="seat-avatar">{AVATARS.find((a) => a.id === p.avatar)?.emoji}</div>
+                    <div>
+                      <b>
+                        {p.name}
+                        {p.isHost ? " · 房主" : ""}
+                        {p.isBot ? " · 电脑" : ""}
+                      </b>
+                      <div>{AVATARS.find((a) => a.id === p.avatar)?.name}</div>
+                    </div>
+                    {isHost && p.isBot ? (
+                      <button className="tiny" data-testid={`remove-bot-${p.id}`} onClick={() => onRemoveBot(p.id)}>
+                        移除
+                      </button>
+                    ) : null}
+                  </>
+                ) : (
+                  <span>空座位</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {isHost ? (
+          <div className="lobby-actions">
+            <button data-testid="add-bot" onClick={onAddBot} disabled={state.players.length >= 6}>
+              添加电脑玩家
+            </button>
+            <button
+              className="primary"
+              data-testid="start-game"
+              onClick={onStart}
+              disabled={state.players.length < 6}
+            >
+              开始对局
+            </button>
+          </div>
+        ) : (
+          <p>等待房主开始… 你是 {me?.name}</p>
+        )}
+      </div>
+    </div>
+  );
+}

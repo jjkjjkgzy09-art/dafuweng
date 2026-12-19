@@ -1,0 +1,91 @@
+import type { CardId } from "./types";
+
+export interface CardDef {
+  id: CardId;
+  name: string;
+  desc: string;
+  needsTarget: boolean;
+  needsTile: boolean;
+  needsDice: boolean;
+}
+
+export const CARDS: Record<CardId, CardDef> = {
+  roadblock: {
+    id: "roadblock",
+    name: "路障卡",
+    desc: "在前方格子放置路障，经过者强制停步。",
+    needsTarget: false,
+    needsTile: true,
+    needsDice: false,
+  },
+  bomb: {
+    id: "bomb",
+    name: "地雷/炸弹卡",
+    desc: "埋雷！踩中炸进医院 2 回合，并爆出金币。",
+    needsTarget: false,
+    needsTile: true,
+    needsDice: false,
+  },
+  equalize: {
+    id: "equalize",
+    name: "均贫卡",
+    desc: "选中对手或全场，强行平分现金。首富瞬间破防！",
+    needsTarget: true,
+    needsTile: false,
+    needsDice: false,
+  },
+  forcebuy: {
+    id: "forcebuy",
+    name: "强买卡",
+    desc: "以原价强行抢购对手的一块城市地产。",
+    needsTarget: false,
+    needsTile: true,
+    needsDice: false,
+  },
+  demolish: {
+    id: "demolish",
+    name: "拆迁卡",
+    desc: "直接炸掉对手一座高楼，建筑降一级。",
+    needsTarget: false,
+    needsTile: true,
+    needsDice: false,
+  },
+  tax: {
+    id: "tax",
+    name: "查税卡",
+    desc: "举报对手，强制其上交 25% 现金。",
+    needsTarget: true,
+    needsTile: false,
+    needsDice: false,
+  },
+  remote: {
+    id: "remote",
+    name: "遥控骰子",
+    desc: "自选 1–6 点，精准落点！",
+    needsTarget: false,
+    needsTile: false,
+    needsDice: true,
+  },
+  stay: {
+    id: "stay",
+    name: "停留卡",
+    desc: "让目标下回合原地再触发一次当前格。",
+    needsTarget: true,
+    needsTile: false,
+    needsDice: false,
+  },
+  scapegoat: {
+    id: "scapegoat",
+    name: "嫁祸卡",
+    desc: "将下一次负面效果或住院转嫁给指定对手。",
+    needsTarget: true,
+    needsTile: false,
+    needsDice: false,
+  },
+};
+
+export const CARD_IDS = Object.keys(CARDS) as CardId[];
+
+export function randomCard(): CardId {
+  return CARD_IDS[Math.floor(Math.random() * CARD_IDS.length)]!;
+}
