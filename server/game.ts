@@ -5,8 +5,9 @@ import {
   CARD_TAX_RATE,
   GLOBAL_EVENT_EVERY,
   HOSPITAL_TURNS,
-  JAIL_BAIL,
+  JAIL_TILE,
   JAIL_TURNS,
+  PARKING_FEE,
   LOAN_INTEREST,
   LOAN_MAX,
   LOTTERY_BASE_JACKPOT,
@@ -113,6 +114,7 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     chat: [],
     remoteDice: null,
     consumeRemote: false,
+    upgradedThisTurn: false,
   };
 }
 
@@ -477,6 +479,7 @@ function advanceTurn(state: GameState) {
   state.pending = null;
   state.turnPhase = "preRoll";
   state.lastMove = null;
+  state.upgradedThisTurn = false;
   if (wrapped) {
     state.round += 1;
     tickStocks(state, false);
@@ -519,6 +522,7 @@ function advanceTurn(state: GameState) {
 function beginTurn(state: GameState) {
   const p = currentPlayer(state);
   if (!p || state.phase !== "playing") return;
+  state.upgradedThisTurn = false;
   if (p.hospitalTurns > 0) {
     p.hospitalTurns -= 1;
     log(state, `${p.name} 在医院躺平，剩余 ${p.hospitalTurns} 回合。`);
@@ -532,12 +536,9 @@ function beginTurn(state: GameState) {
     return;
   }
   if (p.jailTurns > 0) {
-    p.jailTurns -= 1;
-    log(state, `${p.name} 在小黑屋反省，剩余 ${p.jailTurns} 回合。`);
-    if (p.jailTurns > 0) {
-      advanceTurn(state);
-      return;
-    }
+    log(state, `${p.name} 在监狱，本回合摇骰子出狱（剩余 ${p.jailTurns} 次机会）。`);
+    state.turnPhase = "preRoll";
+    return;
   }
   if (p.stayOnTile) {
     p.stayOnTile = false;
@@ -615,8 +616,8 @@ function resolveSwan(state: GameState, p: PlayerState) {
     }
   } else if (roll < 0.8) {
     p.jailTurns = JAIL_TURNS;
-    p.position = 12;
-    log(state, `${p.name} 被黑天鹅送进小黑屋。`);
+    p.position = JAIL_TILE;
+    log(state, `${p.name} 被黑天鹅送进监狱，需摇骰子出狱。`);
   } else {
     tickStocks(state, true);
     log(state, `黑天鹅引发局部股灾！`);
@@ -727,12 +728,22 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       log(state, `${p.name} 路过医院，进去看了看热闹。`);
       break;
     case "jail":
-      log(state, `${p.name} 路过小黑屋，只是参观。`);
+      log(state, `${p.name} 路过监狱，只是参观。摇骰子才能出狱。`);
       break;
-    case "rest":
-      credit(p, 300);
-      log(state, `${p.name} 在免费茶馆歇脚，老板塞了 300 元茶钱。`);
+    case "rest": {
+      const paid = charge(state, p, PARKING_FEE, "收费停车区强制停车费", null);
+      banner(state, {
+        title: "收费停车区",
+        text: "进入收费停车区！强制缴纳停车费 ¥1,000 放行",
+        tone: "event",
+      });
+      log(state, `${p.name} 进入收费停车区！强制缴纳停车费 ¥1,000 放行。`);
+      if (!paid) {
+        refreshNetWorth(state);
+        return;
+      }
       break;
+    }
   }
   void fromMove;
   state.pending = null;
@@ -747,6 +758,7 @@ export function startGame(state: GameState): string | null {
   state.round = 1;
   state.turnIndex = 0;
   state.winnerId = null;
+  state.upgradedThisTurn = false;
   for (const p of state.players) {
     p.cash = STARTING_CASH;
     p.position = 0;
@@ -801,23 +813,47 @@ export function actionRoll(state: GameState, playerId: string): string | null {
   }
   state.dice = [d1, d2];
   const steps = d1 + d2;
+  const doubles = d2 !== 0 && d1 === d2;
+  let escapedJail = false;
+
+  if (p.jailTurns > 0) {
+    if (doubles) {
+      p.jailTurns = 0;
+      p.doublesCount = 0;
+      escapedJail = true;
+      log(state, `${p.name} 摇出双倍 ${d1}+${d2}，摇骰子出狱成功！`);
+      banner(state, { title: "摇骰子出狱", text: `${p.name} 掷出双倍，离开监狱！`, tone: "info" });
+    } else {
+      p.jailTurns -= 1;
+      if (p.jailTurns > 0) {
+        log(state, `${p.name} 未掷出双倍，继续留在监狱，还剩 ${p.jailTurns} 次摇骰机会。`);
+        banner(state, { title: "监狱", text: `${p.name} 摇骰子出狱失败，继续服刑。`, tone: "event" });
+        state.turnPhase = "postRoll";
+        refreshNetWorth(state);
+        return null;
+      }
+      log(state, `${p.name} 服刑期满，按本次点数 ${steps} 离开监狱。`);
+      banner(state, { title: "服刑期满", text: `${p.name} 摇骰子出狱，按点数前进。`, tone: "info" });
+    }
+  }
+
   const from = p.position;
   const { path } = moveAlong(state, p, steps);
   state.lastMove = { playerId: p.id, from, to: p.position, path };
   log(state, `${p.name} 掷出 ${d1}${d2 ? `+${d2}` : ""} = ${steps} 点，来到 ${tileById(p.position).name}。`);
-  const doubles = d2 !== 0 && d1 === d2;
-  if (doubles) {
+  if (!escapedJail && p.jailTurns <= 0 && doubles) {
     p.doublesCount += 1;
     if (p.doublesCount >= 3) {
       p.doublesCount = 0;
       p.jailTurns = JAIL_TURNS;
-      p.position = 12;
-      log(state, `${p.name} 连续三次双倍，被请去小黑屋！`);
+      p.position = JAIL_TILE;
+      log(state, `${p.name} 连续三次双倍，被请去监狱！需摇骰子出狱。`);
+      banner(state, { title: "关进监狱", text: `${p.name} 连续三次双倍，关进监狱。摇骰子出狱！`, tone: "event" });
       state.turnPhase = "postRoll";
       refreshNetWorth(state);
       return null;
     }
-  } else {
+  } else if (!doubles) {
     p.doublesCount = 0;
   }
   resolveLanding(state, p, true);
@@ -863,8 +899,14 @@ export function actionSkipBuild(state: GameState, playerId: string): string | nu
 }
 
 export function actionUpgrade(state: GameState, playerId: string, tileId: number, propertyType?: PropertyKind): string | null {
+  if (state.phase !== "playing") return "对局未开始";
+  const actor = playerById(state, playerId);
+  if (!actor || actor.bankrupt) return "你已破产";
+  const current = currentPlayer(state);
+  if (!current || current.id !== playerId) return "只能在自己的回合升级房产";
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
+  if (state.upgradedThisTurn) return "本回合已经升级过 1 次，下回合再升哦";
   if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitPay") return "请先完成当前决定";
   const def = tileById(tileId);
   const rt = state.tiles[tileId];
@@ -884,6 +926,7 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
   p.cash -= cost;
   rt.propertyType = kind;
   rt.level += 1;
+  state.upgradedThisTurn = true;
   log(state, `${p.name} 在 ${def.name} 建成 ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${money(cost)}。`);
   if (state.turnPhase === "awaitBuild") {
     state.pending = null;
@@ -1171,13 +1214,8 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
 export function actionPayJail(state: GameState, playerId: string): string | null {
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
-  if (p.jailTurns <= 0) return "你不在小黑屋";
-  if (p.cash < JAIL_BAIL) return "现金不足";
-  p.cash -= JAIL_BAIL;
-  p.jailTurns = 0;
-  log(state, `${p.name} 花 ${money(JAIL_BAIL)} 离开小黑屋。`);
-  refreshNetWorth(state);
-  return null;
+  if (p.jailTurns <= 0) return "你不在监狱";
+  return "监狱只能摇骰子出狱";
 }
 
 export function actionEndTurn(state: GameState, playerId: string): string | null {

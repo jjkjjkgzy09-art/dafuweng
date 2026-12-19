@@ -233,6 +233,7 @@ export interface GameState {
   chat: ChatMessage[];
   remoteDice: number | null;
   consumeRemote: boolean;
+  upgradedThisTurn: boolean;
 }
 
 export interface SessionPayload {

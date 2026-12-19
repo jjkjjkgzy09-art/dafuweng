@@ -21,6 +21,9 @@ export default function App() {
   const [overview, setOverview] = useState(true);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
   const [bubbles, setBubbles] = useState<Record<string, string>>({});
+  const [diceFx, setDiceFx] = useState<{ a: number; b: number; total: number } | null>(null);
+  const [holdHop, setHoldHop] = useState(false);
+  const diceKeyRef = useRef("");
 
   const youId = state?.youId ?? "";
 
@@ -34,7 +37,7 @@ export default function App() {
       const el = target instanceof Element ? target : null;
       return Boolean(
         el?.closest(
-          ".panel, .lobby-screen, .chat-log, .type-grid, .log-box, .player-rail, input, textarea, select",
+          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, input, textarea, select",
         ),
       );
     };
@@ -146,6 +149,20 @@ export default function App() {
 
   const bubblesMemo = useMemo(() => bubbles, [bubbles]);
 
+  useEffect(() => {
+    if (!state?.dice) return;
+    const key = `${state.lastMove?.playerId ?? ""}-${state.dice[0]}-${state.dice[1]}-${state.lastMove?.to ?? ""}-${state.round}-${state.turnIndex}`;
+    if (diceKeyRef.current === key) return;
+    diceKeyRef.current = key;
+    const total = state.dice[0] + state.dice[1];
+    setDiceFx({ a: state.dice[0], b: state.dice[1], total });
+    setHoldHop(true);
+    window.setTimeout(() => {
+      setDiceFx(null);
+      setHoldHop(false);
+    }, 1450);
+  }, [state?.dice, state?.lastMove, state?.round, state?.turnIndex]);
+
   const lobbyToast = toast ? (
     <div className="toast global-toast" data-testid="toast">
       {toast}
@@ -198,6 +215,7 @@ export default function App() {
           selectedTile={selectedTile}
           onSelectTile={setSelectedTile}
           bubbles={bubblesMemo}
+          holdHop={holdHop}
         />
       </div>
       <GameHud
@@ -207,6 +225,7 @@ export default function App() {
         overview={overview}
         selectedTile={selectedTile}
         toast={toast}
+        diceFx={diceFx}
         onMute={() => {
           const next = !muted;
           setMutedState(next);

@@ -12,7 +12,7 @@ export const REGIONS: Record<
   huazhong: { name: "华中", color: "#69db7c", cities: ["武汉", "长沙", "郑州"] },
   xibei: { name: "西北", color: "#da77f2", cities: ["西安", "兰州", "乌鲁木齐"] },
   haibin: { name: "海滨东南", color: "#38d9a9", cities: ["厦门", "青岛", "台北"] },
-  xinan: { name: "西南旅游", color: "#f783ac", cities: ["昆明", "三亚", "丽江", "拉萨"] },
+  xinan: { name: "西南旅游", color: "#f783ac", cities: ["昆明", "三亚", "桂林", "拉萨"] },
 };
 
 const CITY_PRICE: Record<string, number> = {
@@ -44,7 +44,7 @@ const CITY_PRICE: Record<string, number> = {
   台北: 2800,
   昆明: 1900,
   三亚: 2600,
-  丽江: 1800,
+  桂林: 1900,
   拉萨: 1700,
 };
 
@@ -83,7 +83,7 @@ export const TILES: TileDef[] = [
   city(9, "大连", "dongbei"),
   special(10, "黑天鹅事件", "天鹅", "swan", "#212529"),
   city(11, "青岛", "haibin"),
-  special(12, "小黑屋", "拘留", "jail", "#868e96"),
+  special(12, "监狱", "监狱", "jail", "#868e96"),
   city(13, "厦门", "haibin"),
   special(14, "A股交易所", "A股", "stock", "#fa5252"),
   city(15, "牡丹江", "dongbei"),
@@ -95,7 +95,7 @@ export const TILES: TileDef[] = [
   city(21, "苏州", "yangtze"),
   special(22, "命运奇遇", "奇遇", "chance", "#fcc419"),
   special(23, "税务局", "税务", "tax", "#e03131"),
-  special(24, "免费茶馆", "茶馆", "rest", "#20c997"),
+  special(24, "收费停车区", "停车区", "rest", "#20c997"),
   city(25, "深圳", "gba"),
   city(26, "广州", "gba"),
   special(27, "广州南站", "广南", "rail", "#845ef7"),
@@ -115,7 +115,7 @@ export const TILES: TileDef[] = [
   city(41, "重庆", "chuanyu"),
   special(42, "黑市道具店", "黑市", "market", "#495057"),
   city(43, "昆明", "xinan"),
-  city(44, "丽江", "xinan"),
+  city(44, "桂林", "xinan"),
   city(45, "拉萨", "xinan"),
   city(46, "三亚", "xinan"),
   special(47, "命运奇遇", "奇遇", "chance", "#fcc419"),
@@ -131,10 +131,13 @@ export function regionTiles(region: RegionId): TileDef[] {
   return TILES.filter((t) => t.region === region);
 }
 
-/** 13×13 棋盘外圈坐标，棋盘中心为原点。 */
+/** 外圈半宽：略收紧，方便竖屏一次看清更多格子。 */
+export const BOARD_HALF = 5.35;
+
+/** 棋盘外圈坐标，棋盘中心为原点。 */
 export function tileWorldPosition(index: number): { x: number; z: number; side: number } {
   const i = ((index % 48) + 48) % 48;
-  const half = 6;
+  const half = BOARD_HALF;
   if (i <= 12) {
     return { x: half - i, z: half, side: 0 };
   }

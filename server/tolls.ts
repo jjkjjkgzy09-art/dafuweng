@@ -232,8 +232,9 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
         if (visitor) toll += Math.round(visitor.cash * 0.06);
         notes.push("免税血拼");
         break;
-      case "丽江":
-        if (rollFx) toll += 250 + Math.floor(Math.random() * 550);
+      case "桂林":
+        toll += 280 + rt.level * 120;
+        notes.push("桂林米粉加料");
         break;
       case "拉萨":
         toll += 400 + rt.level * 150;

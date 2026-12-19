@@ -5,6 +5,7 @@ export interface PropertyTypeDef {
   name: string;
   icon: string;
   desc: string;
+  tag: string;
   costMult: number;
 }
 
@@ -23,6 +24,7 @@ export const PROPERTY_TYPES: PropertyTypeDef[] = [
     name: "顶奢豪宅",
     icon: "🏰",
     desc: "过路费最稳且最高。满级豪宅可一口价把对手送去破产。",
+    tag: "高租稳收",
     costMult: 1.15,
   },
   {
@@ -30,6 +32,7 @@ export const PROPERTY_TYPES: PropertyTypeDef[] = [
     name: "网红商圈",
     icon: "🛍️",
     desc: "同区域多城或楼市暴涨时额外加成，但被查税卡打得更疼。",
+    tag: "区域加成",
     costMult: 1.05,
   },
   {
@@ -37,13 +40,15 @@ export const PROPERTY_TYPES: PropertyTypeDef[] = [
     name: "度假酒店",
     icon: "🏨",
     desc: "高额房费，并强制踩中的对手留宿，跳过 1 回合。",
+    tag: "高租留宿",
     costMult: 1.1,
   },
   {
     id: "workshop",
     name: "黑市作坊",
     icon: "🛠️",
-    desc: "过路费偏低，但每隔一轮给主人塞一张免费阴人坏卡。",
+    desc: "过路费偏低，但每隔一轮给主人塞一张免费机会卡。",
+    tag: "免费发卡",
     costMult: 0.9,
   },
   {
@@ -51,6 +56,7 @@ export const PROPERTY_TYPES: PropertyTypeDef[] = [
     name: "夜市游乐场",
     icon: "🎡",
     desc: "过路费随幸运骰剧烈波动，可能只要零头，也可能暴击清仓。",
+    tag: "租金波动",
     costMult: 1,
   },
   {
@@ -58,6 +64,7 @@ export const PROPERTY_TYPES: PropertyTypeDef[] = [
     name: "城市限定",
     icon: "⭐",
     desc: "只能建在对应城市的独家招牌建筑，带本地特色加成。",
+    tag: "城市限定",
     costMult: 1.2,
   },
 ];
@@ -91,7 +98,7 @@ export const SIGNATURES: Record<string, SignatureDef> = {
   台北: { city: "台北", name: "士林美食夜市", icon: "🧋", desc: "夜市小吃连吃，过路费随手气波动。", visual: "nightfood", costMult: 1.18 },
   昆明: { city: "昆明", name: "鲜花大观园", icon: "🌸", desc: "花市门票，春城花价随等级上涨。", visual: "flowers", costMult: 1.16 },
   三亚: { city: "三亚", name: "海景免税城", icon: "🏝️", desc: "免税血拼，额外抽取对手现金。", visual: "dutyfree", costMult: 1.24 },
-  丽江: { city: "丽江", name: "古城小酒馆", icon: "🍷", desc: "艳遇小酒馆随机小费，气氛到了就多收。", visual: "tavern", costMult: 1.16 },
+  桂林: { city: "桂林", name: "桂林米粉老店", icon: "🍜", desc: "卤菜米粉加收过桥费，山水游客也逃不掉。", visual: "noodles", costMult: 1.16 },
   拉萨: { city: "拉萨", name: "雪域日光客栈", icon: "🏔️", desc: "日光客栈房费，对手晒太阳留宿一回合。", visual: "inn", costMult: 1.2 },
 };
 
