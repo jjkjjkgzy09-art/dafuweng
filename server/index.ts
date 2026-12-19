@@ -115,6 +115,7 @@ io.on("connection", (socket) => {
     "skipBuy",
     "upgrade",
     "skipBuild",
+    "skipUpgrade",
     "useCard",
     "buyCard",
     "stock",

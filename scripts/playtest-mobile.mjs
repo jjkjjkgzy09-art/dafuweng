@@ -47,6 +47,9 @@ try {
   await lotteryPrompt.waitFor({ timeout: 8000 });
   const lotteryText = await lotteryPrompt.innerText();
   if (!lotteryText.includes("本轮要花 ¥200 买彩票吗")) throw new Error(`lottery prompt missing: ${lotteryText}`);
+  if (!lotteryText.includes("1~10") || !lotteryText.includes("40%")) {
+    throw new Error(`lottery prompt missing 1~10 / 40% copy: ${lotteryText}`);
+  }
   await shot(page, "garden_mobile_lottery_prompt_390x844.png");
   await page.getByTestId("lottery-prompt-skip").click();
   await lotteryPrompt.waitFor({ state: "hidden" });
@@ -223,6 +226,10 @@ try {
       await page.getByTestId("skip-build").click();
       continue;
     }
+    if (await page.getByTestId("skip-upgrade").count()) {
+      await page.getByTestId("skip-upgrade").click();
+      continue;
+    }
     if (await page.getByTestId("lottery-prompt-skip").count()) {
       await page.getByTestId("lottery-prompt-skip").click();
       await page.waitForTimeout(200);
@@ -268,15 +275,22 @@ try {
   if (!built) throw new Error("did not reach property picker");
 
   let upgradeShot = false;
-  for (let step = 0; step < 80 && !upgradeShot; step++) {
+  for (let step = 0; step < 120 && !upgradeShot; step++) {
     if (await page.getByTestId("lottery-prompt-skip").count()) {
       await page.getByTestId("lottery-prompt-skip").click();
       await page.waitForTimeout(200);
       continue;
     }
     if (await page.getByTestId("upgrade-property").count()) {
-      const hint = await page.getByTestId("turn-hint").innerText();
-      if (!hint.includes("升级")) throw new Error(`upgrade hint missing: ${hint}`);
+      throw new Error("remote 升级房产 button should not appear unless standing on own tile");
+    }
+    if (await page.getByTestId("upgrade-home-prompt").count() || (await page.getByTestId("end-turn").count())) {
+      if (await page.getByTestId("upgrade-home-prompt").count()) {
+        const hint = await page.getByTestId("turn-hint").innerText();
+        if (!hint.includes("升级") && !(await page.getByTestId("upgrade-home-prompt").innerText()).includes("升级")) {
+          throw new Error(`upgrade hint missing: ${hint}`);
+        }
+      }
       await page.getByTestId("fit-board").click();
       await page.waitForTimeout(300);
       await shot(page, "garden_mobile_fullboard_390x844.png");
@@ -298,6 +312,10 @@ try {
       await page.waitForTimeout(1600);
       continue;
     }
+    if (await page.getByTestId("skip-upgrade").count()) {
+      await page.getByTestId("skip-upgrade").click();
+      continue;
+    }
     if (await page.getByTestId("end-turn").count()) {
       await page.getByTestId("end-turn").click();
       await page.waitForTimeout(500);
@@ -309,7 +327,7 @@ try {
     }
     await page.waitForTimeout(600);
   }
-  if (!upgradeShot) throw new Error("did not reach upgrade prompt with 升级房产 button");
+  if (!upgradeShot) throw new Error("did not reach a post-build turn after buying property");
   if (!fs.existsSync(path.join(ART, "mobile_dice_fx_390x844.png"))) {
     throw new Error("dice fx screenshot missing");
   }

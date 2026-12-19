@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { LOTTERY_TICKET_PRICE, MAX_BUILDING_LEVEL, TAUNTS } from "../../shared/constants";
+import {
+  LOTTERY_DRAW_EVERY,
+  LOTTERY_MAX,
+  LOTTERY_MIN,
+  LOTTERY_TICKET_PRICE,
+  LOTTERY_WIN_COUNT,
+  MAX_BUILDING_LEVEL,
+  MAX_ROUNDS,
+  TAUNTS,
+  avatarEmojiOf,
+  playerColorOf,
+} from "../../shared/constants";
 import { CARDS } from "../../shared/cards";
 import { REGIONS, TILES, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll } from "../../shared/tolls";
 import type { CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
-import { PLAYER_COLORS } from "../scene/pixel/layout";
-
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat";
 
 const SPECIAL_PROMPTS: Partial<
@@ -106,6 +115,7 @@ export function GameHud({
   onEndTurn,
   onUpgrade,
   onSkipBuild,
+  onSkipUpgrade,
   onUseCard,
   onBuyCard,
   onStock,
@@ -133,6 +143,7 @@ export function GameHud({
   onEndTurn: () => void;
   onUpgrade: (tileId: number, propertyType?: PropertyKind) => void;
   onSkipBuild: () => void;
+  onSkipUpgrade: () => void;
   onUseCard: (card: CardId, opts: { targetId?: string; tileId?: number; dice?: number; equalizeAll?: boolean }) => void;
   onBuyCard: () => void;
   onStock: (symbol: StockSymbol, shares: number, side: "buy" | "sell", leverage: boolean) => void;
@@ -154,13 +165,13 @@ export function GameHud({
   const [card, setCard] = useState<CardId | null>(null);
   const [targetId, setTargetId] = useState<string>("");
   const [dicePick, setDicePick] = useState(6);
-  const [lotto, setLotto] = useState(8);
+  const [lotto, setLotto] = useState(7);
   const [shares, setShares] = useState(5);
   const [pickedType, setPickedType] = useState<PropertyKind>("signature");
   const [railOpen, setRailOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 720);
   const [promptDismissed, setPromptDismissed] = useState<string | null>(null);
   const [bannerHidden, setBannerHidden] = useState(false);
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [broadcastHidden, setBroadcastHidden] = useState(false);
   const myCities = useMemo(
     () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
     [state.tiles, youId],
@@ -178,16 +189,20 @@ export function GameHud({
   const closeDrawer = () => setPanel("none");
   const stockValue = stockHoldValue(state, youId);
   const ownedNames = myCities.map((t) => t.name);
-  const upgradable = myCities.filter((t) => {
-    const rt = state.tiles[t.id]!;
-    return t.kind === "city" && !rt.mortgaged && rt.level < MAX_BUILDING_LEVEL;
-  });
-  const canUpgradeNow =
+  const standing = me ? state.tiles[me.position] : null;
+  const standingDef = me ? tileById(me.position) : null;
+  const canUpgradeNow = Boolean(
     myTurn &&
-    (state.turnPhase === "postRoll" || state.turnPhase === "preRoll") &&
-    !state.upgradedThisTurn &&
-    upgradable.length > 0 &&
-    state.turnPhase !== "preRoll";
+      me &&
+      standing &&
+      standingDef?.kind === "city" &&
+      standing.ownerId === youId &&
+      me.position === standing.id &&
+      !standing.mortgaged &&
+      standing.level < MAX_BUILDING_LEVEL &&
+      !state.upgradedThisTurn &&
+      (state.turnPhase === "awaitUpgrade" || state.turnPhase === "postRoll" || state.turnPhase === "awaitBuild"),
+  );
   const showLotteryPrompt = Boolean(
     myTurn &&
       me &&
@@ -196,8 +211,11 @@ export function GameHud({
       !diceFx &&
       panel === "none" &&
       state.turnPhase !== "awaitBuy" &&
-      state.turnPhase !== "awaitBuild",
+      state.turnPhase !== "awaitBuild" &&
+      state.turnPhase !== "awaitUpgrade",
   );
+  const lotteryRule = `1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
+  const tintOf = (p: { color?: string; seat: number }) => p.color || playerColorOf(p.seat);
 
   useEffect(() => {
     setPromptDismissed(null);
@@ -214,6 +232,13 @@ export function GameHud({
     return () => window.clearTimeout(t);
   }, [state.banner?.id]);
 
+  useEffect(() => {
+    setBroadcastHidden(false);
+    if (!state.lastAction) return;
+    const t = window.setTimeout(() => setBroadcastHidden(true), 2800);
+    return () => window.clearTimeout(t);
+  }, [state.lastAction?.id]);
+
   const turnHint = (() => {
     if (state.phase === "ended") return `冠军：${state.players.find((p) => p.id === state.winnerId)?.name ?? "—"}`;
     if (!myTurn) return `等待 ${cur?.name ?? "对手"} 行动`;
@@ -221,7 +246,8 @@ export function GameHud({
     if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
     if (state.turnPhase === "awaitBuy") return "踩中空地！决定买下或放弃";
     if (state.turnPhase === "awaitBuild") return "选一种房产类型开工，或先拿地不盖";
-    if (state.turnPhase === "postRoll" && canUpgradeNow) return "可以升级 1 处房产，或点「结束回合」";
+    if (state.turnPhase === "awaitUpgrade" || (state.turnPhase === "postRoll" && canUpgradeNow))
+      return "回到自家地！可以升级这一块，或暂不升级";
     if (special) return special.hint;
     if (landed?.kind === "rest") return "收费停车区：已强制缴纳停车费 ¥1,000 放行";
     if (landed?.kind === "jail") return "路过监狱：这里只是参观，入狱后需摇骰子出狱";
@@ -252,7 +278,9 @@ export function GameHud({
       </div>
 
       <div className="asset-strip" data-testid="asset-strip">
-        <span data-testid="round-label">第{state.round}轮</span>
+        <span data-testid="round-label">
+          第 {state.round}/{MAX_ROUNDS} 轮
+        </span>
         <span className="asset-sep">|</span>
         <span data-testid="asset-cash">
           现金 <b>¥{(me?.cash ?? 0).toLocaleString("zh-CN")}</b>
@@ -276,7 +304,28 @@ export function GameHud({
         <span className="sr-only">{ownedNames.join(" ")} 股票 {stockValue}</span>
       </div>
 
-      {state.banner && !bannerHidden ? (
+      {state.lastAction && !broadcastHidden ? (
+        <button
+          type="button"
+          className="live-broadcast"
+          data-testid="live-broadcast"
+          onClick={() => setBroadcastHidden(true)}
+        >
+          <b>{state.lastAction.title}</b>
+          <span>{state.lastAction.text}</span>
+          {state.lastAction.deltas.length ? (
+            <small>
+              {state.lastAction.deltas
+                .map((d) => {
+                  const who = state.players.find((p) => p.id === d.playerId);
+                  const sign = d.amount > 0 ? "+" : "-";
+                  return `${who ? avatarEmojiOf(who.avatar) : ""}${who?.name ?? "?"} ${sign}¥${Math.abs(d.amount).toLocaleString("zh-CN")}`;
+                })
+                .join(" · ")}
+            </small>
+          ) : null}
+        </button>
+      ) : state.banner && !bannerHidden ? (
         <div className={`banner tone-${state.banner.tone}`} data-testid="event-banner">
           <b>{state.banner.title}</b>
           <span>{state.banner.text}</span>
@@ -308,7 +357,10 @@ export function GameHud({
             className={`player-chip ${p.id === cur?.id ? "active" : ""} ${p.bankrupt ? "dead" : ""}`}
             data-testid={`player-${p.seat}`}
           >
-            <b>
+            <b className="player-chip-name">
+              <i className="avatar-badge" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
+                {avatarEmojiOf(p.avatar)}
+              </i>
               {p.name}
               {p.id === youId ? "（你）" : ""}
             </b>
@@ -331,6 +383,11 @@ export function GameHud({
       </div>
 
       <div className="turn-hint" data-testid="turn-hint">
+        {cur ? (
+          <i className="avatar-badge tiny" style={{ background: tintOf(cur) }}>
+            {avatarEmojiOf(cur.avatar)}
+          </i>
+        ) : null}
         {turnHint}
       </div>
 
@@ -367,15 +424,24 @@ export function GameHud({
         <div className="tile-prompt lottery-prompt" data-testid="lottery-round-prompt">
           <b>🎟️ 本轮要花 ¥200 买彩票吗？</b>
           <p>
+            {lotteryRule}
+            <br />
             当前奖池 ¥{state.lottery.jackpot.toLocaleString("zh-CN")} · 第 {state.lottery.nextDrawRound} 轮开奖
           </p>
+          <div className="lotto-picks">
+            {Array.from({ length: LOTTERY_MAX - LOTTERY_MIN + 1 }, (_, i) => LOTTERY_MIN + i).map((n) => (
+              <button key={n} className={lotto === n ? "picked" : ""} data-testid={`lottery-pick-${n}`} onClick={() => setLotto(n)}>
+                {n}
+              </button>
+            ))}
+          </div>
           <div className="row">
             <button
               className="primary"
               data-testid="lottery-prompt-buy"
-              onClick={() => onLottery()}
+              onClick={() => onLottery(lotto)}
             >
-              买一张 (¥200)
+              买 {lotto} 号 (¥200)
             </button>
             <button data-testid="lottery-prompt-skip" onClick={onLotterySkip}>
               本轮不买
@@ -433,26 +499,28 @@ export function GameHud({
             </button>
           </div>
         ) : null}
-        {myTurn && state.turnPhase === "postRoll" ? (
-          <div className="turn-actions">
-            {canUpgradeNow ? (
+        {myTurn && state.turnPhase === "awaitUpgrade" && state.pending?.type === "upgrade" ? (
+          <div className="upgrade-home-prompt" data-testid="upgrade-home-prompt">
+            <b>
+              回到自家 {tileById(state.pending.tileId).name} (Lv{state.pending.fromLevel})！花 ¥
+              {state.pending.cost.toLocaleString("zh-CN")} 升级到 Lv{state.pending.toLevel}？
+            </b>
+            <div className="row">
               <button
                 className="upgrade-cta"
-                data-testid="upgrade-property"
-                onClick={() => {
-                  if (upgradable.length === 1) {
-                    const only = upgradable[0]!;
-                    const rt = state.tiles[only.id]!;
-                    if (rt.level <= 0) setUpgradeOpen(true);
-                    else onUpgrade(only.id);
-                  } else {
-                    setUpgradeOpen(true);
-                  }
-                }}
+                data-testid="upgrade-now"
+                onClick={() => onUpgrade(me?.position ?? 0)}
               >
-                升级房产
+                立即升级 (¥{state.pending.cost.toLocaleString("zh-CN")})
               </button>
-            ) : null}
+              <button data-testid="skip-upgrade" onClick={onSkipUpgrade}>
+                暂不升级
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {myTurn && state.turnPhase === "postRoll" ? (
+          <div className="turn-actions">
             <button className="primary big" data-testid="end-turn" onClick={onEndTurn}>
               结束回合
             </button>
@@ -543,10 +611,22 @@ export function GameHud({
             const sig = signatureOf(city);
             const previewTitle = pickedType === "signature" ? sig?.name ?? picked?.name ?? "城市限定" : picked?.name ?? "";
             const previewDesc = pickedType === "signature" ? sig?.desc ?? picked?.desc ?? "" : picked?.desc ?? "";
+            const previewToll = computeCityToll(
+              {
+                ...state,
+                tiles: state.tiles.map((tile) =>
+                  tile.id === buildTileId ? { ...tile, ownerId: youId, level: 1, propertyType: pickedType, mortgaged: false } : tile,
+                ),
+              },
+              buildTileId,
+              state.players.find((p) => p.id !== youId) ?? null,
+              false,
+            ).toll;
             return (
               <div className="build-preview" data-testid="build-preview">
                 <b>{previewTitle}</b>
                 <p>{previewDesc}</p>
+                <small data-testid="preview-toll">建成后过路费约 ¥{previewToll.toLocaleString("zh-CN")}</small>
               </div>
             );
           })()}
@@ -711,14 +791,25 @@ export function GameHud({
 
       {panel === "lottery" ? (
         <Sheet title="超级滚动彩票" testId="lottery-panel" onClose={closeDrawer}>
+          <p data-testid="lottery-rule">{lotteryRule}</p>
           <p>
             奖池 {state.lottery.jackpot} · 第 {state.lottery.nextDrawRound} 轮开奖 · 票价 200
+            {state.lottery.lastWinningNumbers?.length
+              ? ` · 上期 ${state.lottery.lastWinningNumbers.join("、")}`
+              : ""}
           </p>
+          <div className="lotto-picks">
+            {Array.from({ length: LOTTERY_MAX - LOTTERY_MIN + 1 }, (_, i) => LOTTERY_MIN + i).map((n) => (
+              <button key={n} className={lotto === n ? "picked" : ""} onClick={() => setLotto(n)}>
+                {n}
+              </button>
+            ))}
+          </div>
           <input
             data-testid="lottery-number"
             type="number"
-            min={0}
-            max={99}
+            min={LOTTERY_MIN}
+            max={LOTTERY_MAX}
             value={lotto}
             onChange={(e) => setLotto(Number(e.target.value))}
           />
@@ -744,7 +835,7 @@ export function GameHud({
                 <span>
                   {t.name} · {propertyLabel(rt.propertyType, t.name, rt.level)} Lv{rt.level}
                 </span>
-                {t.kind === "city" && rt.level <= 0 ? (
+                {t.kind === "city" && me?.position === t.id && rt.level <= 0 ? (
                   <div className="type-grid compact">
                     {PROPERTY_TYPES.map((pt) => (
                       <button
@@ -759,10 +850,12 @@ export function GameHud({
                     ))}
                   </div>
                 ) : null}
-                {t.kind === "city" && rt.level > 0 && rt.level < 4 ? (
+                {t.kind === "city" && me?.position === t.id && rt.level > 0 && rt.level < 4 ? (
                   <button data-testid={`upgrade-${t.id}`} disabled={gate.disabled} onClick={() => onUpgrade(t.id)}>
                     {gate.label ?? `升级 ${rt.propertyType ? buildCost(rt.level + 1, rt.propertyType, t.name) : ""}`}
                   </button>
+                ) : t.kind === "city" && rt.level < 4 ? (
+                  <small>回到这块地才能升级</small>
                 ) : null}
               </div>
             );
@@ -806,33 +899,42 @@ export function GameHud({
         </div>
       ) : null}
 
-      {upgradeOpen ? (
-        <div className="tile-prompt upgrade-picker" data-testid="upgrade-picker">
-          <b>选择要升级的房产</b>
-          <div className="upgrade-list">
-            {upgradable.map((t) => {
-              const rt = state.tiles[t.id]!;
-              const cost =
-                rt.level <= 0
-                  ? "选类型"
-                  : `¥${buildCost(rt.level + 1, rt.propertyType ?? "signature", t.name).toLocaleString("zh-CN")}`;
-              return (
-                <button
-                  key={t.id}
-                  data-testid={`upgrade-pick-${t.id}`}
-                  onClick={() => {
-                    setUpgradeOpen(false);
-                    onSelectTile(t.id);
-                    if (rt.level > 0) onUpgrade(t.id);
-                  }}
-                >
-                  {t.name} · {propertyLabel(rt.propertyType, t.name, rt.level)} Lv{rt.level} · {cost}
-                </button>
-              );
-            })}
-          </div>
-          <button data-testid="upgrade-picker-close" onClick={() => setUpgradeOpen(false)}>
-            取消
+      {state.phase === "ended" ? (
+        <div className="settle-modal" data-testid="settle-modal">
+          <b>最终结算排行榜</b>
+          <p>
+            冠军：{state.players.find((p) => p.id === state.winnerId)?.name ?? "—"} · 第 {Math.min(state.round, MAX_ROUNDS)}/
+            {MAX_ROUNDS} 轮
+          </p>
+          <ol>
+            {[...state.players]
+              .sort((a, b) => {
+                if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
+                return b.netWorth - a.netWorth;
+              })
+              .map((p, i) => {
+                const props = TILES.filter((t) => state.tiles[t.id]?.ownerId === p.id).length;
+                return (
+                  <li key={p.id}>
+                    <i className="avatar-badge" style={{ background: tintOf(p) }}>
+                      {avatarEmojiOf(p.avatar)}
+                    </i>
+                    #{i + 1} {p.name} · 身家 ¥{p.netWorth.toLocaleString("zh-CN")} · 现金 ¥
+                    {p.cash.toLocaleString("zh-CN")} · 房产 {props}
+                    {p.bankrupt ? " · 破产" : ""}
+                  </li>
+                );
+              })}
+          </ol>
+          <button
+            className="primary"
+            data-testid="play-again"
+            onClick={() => {
+              localStorage.removeItem("china-monopoly-session");
+              location.href = "/";
+            }}
+          >
+            再来一局
           </button>
         </div>
       ) : null}
@@ -843,10 +945,10 @@ export function GameHud({
             const info = explainTile(selectedTile);
             const rt = state.tiles[selectedTile]!;
             const owner = rt.ownerId ? state.players.find((p) => p.id === rt.ownerId) : null;
-            const ownerColor = owner ? PLAYER_COLORS[owner.seat] ?? "#ff6b6b" : undefined;
+            const ownerColor = owner ? tintOf(owner) : undefined;
             const toll =
               info.def.kind === "city" && rt.ownerId
-                ? computeCityToll(state, selectedTile, me ?? null, false).toll
+                ? computeCityToll(state, selectedTile, me && me.id !== rt.ownerId ? me : null, false).toll
                 : info.def.kind === "rail" && rt.ownerId
                   ? 400
                   : 0;
@@ -855,9 +957,10 @@ export function GameHud({
               !state.upgradedThisTurn &&
               info.def.kind === "city" &&
               rt.ownerId === youId &&
+              me?.position === selectedTile &&
               !rt.mortgaged &&
               rt.level < MAX_BUILDING_LEVEL &&
-              (state.turnPhase === "postRoll" || state.turnPhase === "preRoll");
+              (state.turnPhase === "postRoll" || state.turnPhase === "awaitUpgrade" || state.turnPhase === "awaitBuild");
             const nextCost =
               rt.level <= 0
                 ? null
@@ -879,15 +982,23 @@ export function GameHud({
                   {info.def.price ? ` · 地价 ¥${info.def.price.toLocaleString("zh-CN")}` : ""}
                 </small>
                 <p>{info.rule}</p>
+                {info.def.kind === "city" && signatureOf(info.def.name) ? (
+                  <p data-testid="tile-signature-desc">
+                    {signatureOf(info.def.name)!.icon}
+                    {signatureOf(info.def.name)!.name}：{signatureOf(info.def.name)!.desc}
+                  </p>
+                ) : null}
                 {owner ? (
                   <div className="tile-card-owner" style={{ borderColor: ownerColor }}>
-                    <i style={{ background: ownerColor }} />
+                    <i className="avatar-badge" style={{ background: ownerColor }}>
+                      {avatarEmojiOf(owner.avatar)}
+                    </i>
                     <span>
                       主人 {owner.name}
                       {rt.level > 0
                         ? ` · ${buildingTypeIcon(rt.propertyType)}${propertyLabel(rt.propertyType, info.def.name, rt.level)} ${starLabel(rt.level)} Lv${rt.level}`
                         : " · 空地地契"}
-                      {toll ? ` · 当前过路费 ¥${toll.toLocaleString("zh-CN")}` : ""}
+                      {toll ? ` · 当前过路费：¥${toll.toLocaleString("zh-CN")}` : ""}
                     </span>
                   </div>
                 ) : info.def.kind === "city" || info.def.kind === "rail" ? (

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { TILES, tileBoardLabel } from "../../shared/board";
-import { HOP_MS_PER_TILE } from "../../shared/constants";
+import { HOP_MS_PER_TILE, avatarEmojiOf, playerColorOf } from "../../shared/constants";
 import { signatureOf } from "../../shared/properties";
 import { buildingTypeIcon, starLabel } from "../../shared/tileInfo";
 import type { ClientGameView, PlayerState } from "../../shared/types";
@@ -9,7 +9,6 @@ import { getBuildingSprite, makeFlagSprite } from "./pixel/buildings";
 import {
   BOARD,
   INTERIOR,
-  PLAYER_COLORS,
   TILE,
   hitTile,
   pawnSlotOffset,
@@ -157,7 +156,7 @@ function drawTile(
   const rt = state.tiles[index]!;
   const r = tileRect(index);
   const owner = rt.ownerId ? state.players.find((p) => p.id === rt.ownerId) : null;
-  const ownerColor = owner ? PLAYER_COLORS[owner.seat] ?? "#ff6b6b" : undefined;
+  const ownerColor = owner ? owner.color || playerColorOf(owner.seat) : undefined;
 
   px(ctx, r.x, r.y, r.w, r.h, selected ? "#e6b86a" : "#6b3e26");
   px(ctx, r.x + 2, r.y + 2, r.w - 4, r.h - 4, "#fdf3dc");
@@ -168,17 +167,17 @@ function drawTile(
   else if (r.side === 1) px(ctx, r.x + 3, r.y + 3, 8, r.h - 6, banner);
   else px(ctx, r.x + r.w - 11, r.y + 3, 8, r.h - 6, banner);
 
-  if (ownerColor) {
-    if (r.side === 0) px(ctx, r.x + 2, r.y + 2, r.w - 4, 10, ownerColor);
-    else if (r.side === 2) px(ctx, r.x + 2, r.y + r.h - 12, r.w - 4, 10, ownerColor);
-    else if (r.side === 1) px(ctx, r.x + r.w - 12, r.y + 2, 10, r.h - 4, ownerColor);
-    else px(ctx, r.x + 2, r.y + 2, 10, r.h - 4, ownerColor);
-    const initial = (owner?.name ?? "?").slice(0, 1);
-    const bx0 = r.side === 1 ? r.x + r.w - 22 : r.x + 4;
-    const by0 = r.side === 2 ? r.y + r.h - 22 : r.y + 4;
-    px(ctx, bx0, by0, 14, 14, "#3b2414");
-    px(ctx, bx0 + 1, by0 + 1, 12, 12, ownerColor);
-    drawCrispText(ctx, initial, bx0 + 7, by0 + 7, { size: 9, color: "#fff8ee" });
+  if (ownerColor && owner) {
+    if (r.side === 0) px(ctx, r.x + 2, r.y + 2, r.w - 4, 12, ownerColor);
+    else if (r.side === 2) px(ctx, r.x + 2, r.y + r.h - 14, r.w - 4, 12, ownerColor);
+    else if (r.side === 1) px(ctx, r.x + r.w - 14, r.y + 2, 12, r.h - 4, ownerColor);
+    else px(ctx, r.x + 2, r.y + 2, 12, r.h - 4, ownerColor);
+    const emoji = avatarEmojiOf(owner.avatar);
+    const bx0 = r.side === 1 ? r.x + r.w - 24 : r.x + 3;
+    const by0 = r.side === 2 ? r.y + r.h - 24 : r.y + 3;
+    px(ctx, bx0, by0, 16, 16, "#3b2414");
+    px(ctx, bx0 + 1, by0 + 1, 14, 14, ownerColor);
+    drawCrispText(ctx, emoji, bx0 + 8, by0 + 8, { size: 10, color: "#fff8ee" });
   }
 
   const title = tileBoardLabel(def);
@@ -203,7 +202,7 @@ function drawTile(
     const visual = rt.propertyType === "signature" ? signatureOf(def.name)?.visual : undefined;
     const bld = getBuildingSprite(rt.propertyType, rt.level, ownerColor ?? "#ff6b6b", visual);
     drawSprite(ctx, bld, bx, by, 1);
-    const badge = `${buildingTypeIcon(rt.propertyType)}${starLabel(rt.level)}`;
+    const badge = `${owner ? avatarEmojiOf(owner.avatar) : ""}${buildingTypeIcon(rt.propertyType)}${starLabel(rt.level)}`;
     drawCrispText(ctx, badge, r.x + r.w / 2, r.side === 0 ? r.y + 54 : r.y + 12, {
       size: 9,
       color: "#3b2414",
@@ -236,7 +235,7 @@ function drawPawn(
   t: number,
 ) {
   if (player.bankrupt) return;
-  const color = PLAYER_COLORS[player.seat] ?? "#ff6b6b";
+  const color = player.color || playerColorOf(player.seat);
   const idle = hopping ? 0 : Math.sin(t * 3.1 + player.seat) * 2.2;
   const arc = hopping ? Math.sin(hopFrac * Math.PI) * 22 : 0;
   const squash = hopping
@@ -256,13 +255,20 @@ function drawPawn(
   ctx.ellipse(x + 2, y + 16, 16, 6, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  const glow = 0.45 + Math.sin(t * 5 + player.seat) * 0.25;
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.28 + glow * 0.25;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 14, 24, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
   ctx.fillStyle = "#3b2414";
   ctx.beginPath();
-  ctx.ellipse(x, y + 13, 18, 8, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 13, 20, 9, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.ellipse(x, y + 13, 15, 6, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 13, 17, 7, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = "#fff8ee";
   ctx.lineWidth = 2;
@@ -284,17 +290,20 @@ function drawPawn(
 
   ctx.translate(x, py);
   ctx.scale(squash, stretch);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(-sprite.width / 2 - 3, -sprite.height + 4, sprite.width + 6, sprite.height + 6);
   ctx.strokeStyle = "#1a100a";
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2;
   ctx.strokeRect(-sprite.width / 2 - 1, -sprite.height + 6, sprite.width + 2, sprite.height + 2);
   drawSprite(ctx, sprite, -sprite.width / 2, -sprite.height + 8, 1);
   ctx.restore();
 
-  const initial = player.name.slice(0, 1) || "?";
-  const pillW = 16;
-  px(ctx, x - pillW / 2, py - sprite.height - 6, pillW, 12, "#3b2414");
-  px(ctx, x - pillW / 2 + 1, py - sprite.height - 5, pillW - 2, 10, color);
-  drawCrispText(ctx, initial, x, py - sprite.height, { size: 9, color: "#fff8ee" });
+  const label = player.name.slice(0, 4);
+  const tw = Math.max(28, label.length * 10 + 8);
+  px(ctx, x - tw / 2, py + 16, tw, 13, "#3b2414");
+  px(ctx, x - tw / 2 + 1, py + 17, tw - 2, 11, color);
+  drawCrispText(ctx, label, x, py + 22, { size: 9, color: "#fff8ee" });
 
   if (moveTag) {
     const tw = Math.min(132, moveTag.length * 10 + 12);
@@ -338,6 +347,8 @@ export function PixelBoard({
   const camRef = useRef<Cam>({ x: BOARD / 2, y: BOARD / 2, zoom: 0.5 });
   const townRef = useRef<TownCache | null>(null);
   const hopsRef = useRef<Record<string, HopState>>({});
+  const floatsRef = useRef<{ id: string; playerId: string; amount: number; born: number; tileId?: number }[]>([]);
+  const lastActionId = useRef("");
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef({ active: false, moved: false, lx: 0, ly: 0, pinch: 0 });
   const followRef = useRef(false);
@@ -486,7 +497,7 @@ export function PixelBoard({
           const title = tileBoardLabel(def);
           const size = Math.max(8, Math.min(11, Math.round(TILE * cam.zoom * 0.32)));
           const owner = rt.ownerId ? view.players.find((p) => p.id === rt.ownerId) : null;
-          const ownerColor = owner ? PLAYER_COLORS[owner.seat] ?? "#ff6b6b" : undefined;
+          const ownerColor = owner ? owner.color || playerColorOf(owner.seat) : undefined;
           const boxW = Math.max(22, Math.round(TILE * cam.zoom * 0.92));
           const boxH = owner || def.price ? 20 : 14;
           ctx.fillStyle = "rgba(253,243,220,0.94)";
@@ -497,7 +508,7 @@ export function PixelBoard({
           }
           drawCrispText(ctx, title, screen.x, screen.y - (owner || def.price ? 3 : 0), { size, maxWidth: boxW - 2 });
           if (owner) {
-            const mark = `${owner.name.slice(0, 1)}${rt.level > 0 ? buildingTypeIcon(rt.propertyType) + starLabel(rt.level) : "旗"}`;
+            const mark = `${avatarEmojiOf(owner.avatar)}${rt.level > 0 ? buildingTypeIcon(rt.propertyType) + starLabel(rt.level) : "旗"}`;
             drawCrispText(ctx, mark, screen.x, screen.y + 6, {
               size: Math.max(8, size - 1),
               color: ownerColor ?? "#8d5524",
@@ -620,6 +631,32 @@ export function PixelBoard({
           moving ? moveTag : undefined,
           t,
         );
+      }
+
+      if (view.lastAction && view.lastAction.id !== lastActionId.current) {
+        lastActionId.current = view.lastAction.id;
+        floatsRef.current = view.lastAction.deltas
+          .filter((d) => d.amount !== 0)
+          .map((d, i) => ({
+            id: `${view.lastAction!.id}-${i}`,
+            playerId: d.playerId,
+            amount: d.amount,
+            born: now,
+            tileId: d.tileId,
+          }));
+      }
+      floatsRef.current = floatsRef.current.filter((f) => now - f.born < 1800);
+      for (const f of floatsRef.current) {
+        const owner = view.players.find((pl) => pl.id === f.playerId);
+        const tileId = f.tileId ?? owner?.position ?? 0;
+        const c = tileCenter(tileId);
+        const age = (now - f.born) / 1800;
+        const label = `${f.amount > 0 ? "+" : "-"}¥${Math.abs(f.amount).toLocaleString("zh-CN")}`;
+        drawCrispText(ctx, label, c.x, c.y - 28 - age * 22, {
+          size: 12,
+          color: f.amount >= 0 ? "#1f8a3a" : "#c44536",
+          weight: "800",
+        });
       }
 
       ctx.restore();

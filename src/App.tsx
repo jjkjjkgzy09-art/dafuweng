@@ -241,6 +241,7 @@ export default function App() {
         onEndTurn={() => emit("endTurn")}
         onUpgrade={(tileId, propertyType?: PropertyKind) => emit("upgrade", { tileId, propertyType })}
         onSkipBuild={() => emit("skipBuild")}
+        onSkipUpgrade={() => emit("skipUpgrade")}
         onUseCard={(card: CardId, opts) => emit("useCard", { card, ...opts })}
         onBuyCard={() => emit("buyCard")}
         onStock={(symbol: StockSymbol, shares, side, leverage) => emit("stock", { symbol, shares, side, leverage })}

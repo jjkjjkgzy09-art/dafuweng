@@ -1,4 +1,4 @@
-import { AVATARS } from "../../shared/constants";
+import { AVATARS, playerColorOf } from "../../shared/constants";
 import type { AvatarId, ClientGameView } from "../../shared/types";
 
 export function Lobby({
@@ -125,7 +125,9 @@ export function RoomLobby({
               <div key={i} className={`seat ${p ? "filled" : ""}`} data-testid={`seat-${i}`}>
                 {p ? (
                   <>
-                    <div className="seat-avatar">{AVATARS.find((a) => a.id === p.avatar)?.emoji}</div>
+                    <div className="seat-avatar avatar-badge" style={{ background: p.color || playerColorOf(p.seat) }}>
+                      {AVATARS.find((a) => a.id === p.avatar)?.emoji}
+                    </div>
                     <div>
                       <b>
                         {p.name}

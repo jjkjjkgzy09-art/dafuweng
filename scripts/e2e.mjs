@@ -193,7 +193,7 @@ try {
 
   let built = false;
   for (let step = 0; step < 120 && !built; step++) {
-    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count())
+    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count())
       ? a
       : b;
     if (await page.getByTestId("buy-city").count()) {
@@ -233,6 +233,11 @@ try {
       await page.getByTestId("confirm-build").click();
       built = true;
       break;
+    }
+    if (await page.getByTestId("skip-upgrade").count()) {
+      await page.getByTestId("skip-upgrade").click();
+      await page.waitForTimeout(200);
+      continue;
     }
     if (await page.getByTestId("lottery-prompt-skip").count()) {
       await page.getByTestId("lottery-prompt-skip").click();

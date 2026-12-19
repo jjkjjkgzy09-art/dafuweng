@@ -129,7 +129,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
 }
 
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
-.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt {
+.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt {
   pointer-events: auto;
 }
 .sr-only {
@@ -216,6 +216,60 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
   box-shadow: var(--shadow);
   font-size: 12px;
 }
+.player-chip-name { display: flex; gap: 6px; align-items: center; }
+.avatar-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 2px solid #3b2414;
+  font-style: normal;
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 0 0 2px #fff8ee;
+}
+.avatar-badge.tiny { width: 18px; height: 18px; font-size: 11px; margin-right: 4px; }
+.turn-hint { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.live-broadcast {
+  position: absolute;
+  top: calc(92px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 20px));
+  z-index: 56;
+  background: #fff4c8;
+  border: 3px solid var(--wood);
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: grid;
+  gap: 4px;
+  text-align: center;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.live-broadcast b { font-size: 13px; }
+.live-broadcast span, .live-broadcast small { font-size: 12px; line-height: 1.35; }
+.settle-modal {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  z-index: 80;
+  width: min(420px, calc(100% - 24px));
+  background: var(--parchment);
+  border: 4px solid var(--wood);
+  border-radius: 6px;
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+  box-shadow: inset 0 2px 0 var(--gold), var(--shadow);
+}
+.settle-modal ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; }
+.settle-modal li { display: flex; gap: 6px; align-items: center; }
+.lotto-picks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.lotto-picks button { min-height: 36px; padding: 6px; }
+.upgrade-home-prompt { display: grid; gap: 8px; text-align: center; font-size: 13px; }
 .player-chip.active { outline: 3px solid #c44536; }
 .player-chip.dead { opacity: 0.5; }
 .turn-hint {
@@ -626,10 +680,6 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
   margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .type-grid.compact { grid-template-columns: 1fr; max-height: none; }
 .asset-block { display: grid; gap: 6px; background: #fff8ee; border: 2px solid var(--wood-mid); border-radius: 4px; padding: 8px; }
@@ -705,13 +755,13 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
     min-height: 32px;
     font-size: 11px;
   }
-  .banner {
-    top: calc(82px + var(--safe-top));
+  .banner, .live-broadcast {
+    top: calc(108px + var(--safe-top));
     padding: 6px 8px;
     font-size: 11px;
   }
-  .hud.rail-open .banner {
-    top: calc(128px + var(--safe-top));
+  .hud.rail-open .banner, .hud.rail-open .live-broadcast {
+    top: calc(148px + var(--safe-top));
   }
   .hud.rail-open .player-rail {
     z-index: 43;

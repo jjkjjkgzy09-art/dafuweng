@@ -13,6 +13,7 @@ import {
   actionPayJail,
   actionRoll,
   actionSkipBuild,
+  actionSkipUpgrade,
   actionStock,
   actionUpgrade,
   actionUseCard,
@@ -197,6 +198,8 @@ export class RoomManager {
         return actionUpgrade(s, playerId, Number(payload.tileId), payload.propertyType as PropertyKind | undefined);
       case "skipBuild":
         return actionSkipBuild(s, playerId);
+      case "skipUpgrade":
+        return actionSkipUpgrade(s, playerId);
       case "useCard":
         return actionUseCard(s, playerId, payload.card as CardId, {
           targetId: payload.targetId as string | undefined,
