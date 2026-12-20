@@ -17,17 +17,20 @@ import {
   actionSkipBuild,
   actionSkipUpgrade,
   actionStock,
+  actionStockConfirm,
   actionUpgrade,
   actionUseCard,
   addChat,
   createLobbyState,
   currentPlayer,
   makePlayer,
+  isStockMarketOpen,
   snapshot,
   startGame,
+  timeoutStockMarket,
 } from "./game";
 import type { PropertyKind } from "../shared/types";
-import { autoHumanTimeout, runAiTurn } from "./ai";
+import { autoHumanTimeout, runAiStockMarket, runAiTurn } from "./ai";
 import type { CardId, StockSymbol } from "../shared/types";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -226,6 +229,8 @@ export class RoomManager {
           payload.side as "buy" | "sell",
           Boolean(payload.leverage),
         );
+      case "stockConfirm":
+        return actionStockConfirm(s, playerId);
       case "lottery":
         return actionLottery(s, playerId, payload.number === undefined ? undefined : Number(payload.number));
       case "lotterySkip":
@@ -260,6 +265,25 @@ export class RoomManager {
     room.aiTimer = null;
     room.turnTimer = null;
     if (room.state.phase !== "playing") return;
+    if (isStockMarketOpen(room.state)) {
+      const botsPending = room.state.players.some(
+        (p) => p.isBot && !p.bankrupt && !room.state.stockMarket?.confirmations[p.id],
+      );
+      if (botsPending) {
+        room.aiTimer = setTimeout(() => {
+          const acted = runAiStockMarket(room.state);
+          if (acted) this.broadcast(room);
+          this.schedule(room);
+        }, AI_DELAY_MS);
+      }
+      const timeoutAt = room.state.stockMarket?.timeoutAt ?? Date.now();
+      const waitMs = Math.max(25, timeoutAt - Date.now());
+      room.turnTimer = setTimeout(() => {
+        if (timeoutStockMarket(room.state)) this.broadcast(room);
+        this.schedule(room);
+      }, waitMs);
+      return;
+    }
     const cur = currentPlayer(room.state);
     if (!cur) return;
     const needsAi = cur.isBot || !cur.connected;

@@ -155,7 +155,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 }
 
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
-.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt, .hud .confirm-sheet {
+.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt, .hud .confirm-sheet, .hud .stock-market-banner {
   pointer-events: auto;
 }
 .sr-only {
@@ -650,6 +650,43 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 }
 .sheet-hint { margin: 0; font-size: 12px; opacity: 0.8; }
 .stock-row { display: grid; gap: 4px; background: #fff8ee; border: 2px solid var(--wood-mid); border-radius: 4px; padding: 8px; }
+.stock-market-banner {
+  position: absolute;
+  top: calc(168px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(720px, calc(100% - 24px));
+  z-index: 57;
+  background: #fff4c8;
+  border: 3px solid var(--wood);
+  border-radius: 4px;
+  padding: 8px 12px;
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+.stock-market-banner .row { justify-content: center; }
+.stock-market-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  font-size: 12px;
+}
+.stock-market-status i {
+  font-style: normal;
+  background: #fff8ee;
+  border: 2px solid var(--wood-mid);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.stock-market-status i.confirmed { background: #d8f3dc; }
+.stock-market-status i.waiting { background: #ffe8cc; }
+.stock-market-status i.dead { opacity: 0.6; }
+.stock-market-panel-progress { font-size: 13px; font-weight: 700; }
+.stock-confirm-row { justify-content: center; }
+.stock-row button:disabled, .stock-confirm-row button:disabled { opacity: 0.45; cursor: not-allowed; }
 .up { color: #c44536; font-weight: 700; }
 .down { color: #2f6e38; font-weight: 700; }
 .chat-log { max-height: 220px; overflow: auto; display: grid; gap: 4px; font-size: 13px; }
@@ -960,7 +997,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     min-height: 32px;
     font-size: 11px;
   }
-  .banner, .live-broadcast {
+  .banner, .live-broadcast, .stock-market-banner {
     top: calc(108px + var(--safe-top));
     padding: 6px 8px;
     font-size: 11px;

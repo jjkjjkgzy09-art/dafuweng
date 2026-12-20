@@ -198,7 +198,7 @@ try {
 
   let built = false;
   for (let step = 0; step < 120 && !built; step++) {
-    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count())
+    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count()) || (await a.getByTestId("stock-market-banner").count())
       ? a
       : b;
     if (await page.getByTestId("rail-transfer-stay").count()) {
@@ -257,6 +257,17 @@ try {
       await page.waitForTimeout(200);
       continue;
     }
+    if (await a.getByTestId("stock-market-banner").count() || await b.getByTestId("stock-market-banner").count()) {
+      for (const trader of [a, b]) {
+        if (await trader.getByTestId("stock-panel-confirm-skip").count()) {
+          await trader.getByTestId("stock-panel-confirm-skip").click();
+        } else if (await trader.getByTestId("stock-confirm-skip").count()) {
+          await trader.getByTestId("stock-confirm-skip").click();
+        }
+      }
+      await a.waitForTimeout(400);
+      continue;
+    }
     if (await page.getByTestId("stock-panel").count()) {
       await page.getByTestId("close-panel").click();
       await page.waitForTimeout(200);
@@ -282,8 +293,15 @@ try {
   await a.getByTestId("open-stock").click();
   await a.getByTestId("stock-panel").waitFor();
   const stockPanelText = await a.getByTestId("stock-panel").innerText();
-  if (!stockPanelText.includes("踩中棋盘上的「📈股市」格即可触发行情涨跌并买卖") && !stockPanelText.includes("可以立刻买卖")) {
+  if (
+    !stockPanelText.includes("全球股市未开盘，当前仅可查看价格、持仓与盈亏") &&
+    !stockPanelText.includes("全球股市已开盘")
+  ) {
     throw new Error(`stock panel missing trade-state hint: ${stockPanelText}`);
+  }
+  const buyDisabled = await a.getByTestId("buy-PANDA").isDisabled();
+  if (await a.getByTestId("stock-trade-closed").count() && !buyDisabled) {
+    throw new Error("view-only stock menu must disable buy buttons");
   }
   const stockBox = (await a.getByTestId("buy-PANDA").count())
     ? await a.getByTestId("buy-PANDA").boundingBox()

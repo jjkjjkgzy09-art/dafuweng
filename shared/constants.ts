@@ -47,6 +47,7 @@ export const MARKET_CARD_PRICE = 600;
 export const STARTING_CARDS = 0;
 export const MAX_BUILDING_LEVEL = 4;
 export const TURN_TIMEOUT_MS = 45000;
+export const STOCK_MARKET_TIMEOUT_MS = 60000;
 export const AI_DELAY_MS = 850;
 export const HOP_MS_PER_TILE = 160;
 export const HOP_SETTLE_MS = 150;

@@ -324,6 +324,7 @@ export default function App() {
         onUseCard={(card: CardId, opts) => emit("useCard", { card, ...opts })}
         onBuyCard={() => emit("buyCard")}
         onStock={(symbol: StockSymbol, shares, side, leverage) => emit("stock", { symbol, shares, side, leverage })}
+        onStockConfirm={() => emit("stockConfirm")}
         onLottery={(n) => emit("lottery", n === undefined ? {} : { number: n })}
         onLotterySkip={() => emit("lotterySkip")}
         onMortgage={(tileId, on) => emit("mortgage", { tileId, on })}

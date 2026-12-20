@@ -13,6 +13,11 @@ import {
   lotterySalesOpen,
   playerColorOf,
 } from "../../shared/constants";
+import {
+  isStockMarketTrading,
+  playerConfirmedStockMarket,
+  stockMarketConfirmProgress,
+} from "../../shared/stocks";
 import { MarketIndexChart, StockSparkline, formatYuanPnl, pnlPct } from "./StockCharts";
 import { PixelAvatar } from "./PixelAvatar";
 import { CARDS } from "../../shared/cards";
@@ -28,11 +33,11 @@ const SPECIAL_PROMPTS: Partial<
   Record<TileKind, { title: string; text: string; cta: string; panel: Panel; hint: string }>
 > = {
   stock: {
-    title: "踩中 📈股市",
-    text: "行情已经涨跌一轮。现在可以买卖股票，也能试试 3 倍杠杆。",
+    title: "全球股市开盘",
+    text: "行情已经涨跌一轮。所有未破产玩家都可以同步买卖，确认后才会继续回合。",
     cta: "进入股市交易",
     panel: "stock",
-    hint: "踩中📈股市！行情已波动，可立刻买卖",
+    hint: "全球股市开盘！请买卖或确认本轮交易",
   },
   lottery: {
     title: "踩中超级彩票站",
@@ -217,6 +222,7 @@ export function GameHud({
   onUseCard,
   onBuyCard,
   onStock,
+  onStockConfirm,
   onLottery,
   onLotterySkip,
   onMortgage,
@@ -249,6 +255,7 @@ export function GameHud({
   onUseCard: (card: CardId, opts: { targetId?: string; tileId?: number; dice?: number; equalizeAll?: boolean }) => void;
   onBuyCard: () => void;
   onStock: (symbol: StockSymbol, shares: number, side: "buy" | "sell", leverage: boolean) => void;
+  onStockConfirm: () => void;
   onLottery: (n?: number) => void;
   onLotterySkip: () => void;
   onMortgage: (tileId: number, on: boolean) => void;
@@ -281,6 +288,7 @@ export function GameHud({
   const [chatTab, setChatTab] = useState<"chat" | "history">("chat");
   const [inspectId, setInspectId] = useState(youId);
   const [stockAutoKey, setStockAutoKey] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const inspectPlayer = state.players.find((p) => p.id === inspectId) ?? me;
   const viewingSelf = !inspectPlayer || inspectPlayer.id === youId;
   const myCities = useMemo(
@@ -330,10 +338,16 @@ export function GameHud({
       state.turnPhase !== "awaitBuy" &&
       state.turnPhase !== "awaitBuild" &&
       state.turnPhase !== "awaitUpgrade" &&
-      state.turnPhase !== "awaitRailTransfer",
+      state.turnPhase !== "awaitRailTransfer" &&
+      state.turnPhase !== "awaitStockMarket",
   );
   const lotteryRule = `逢第 3/6/9… 轮开放购买，3 轮后开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
-  const canTradeNow = Boolean(me && tileById(me.position).kind === "stock");
+  const stockMarket = state.stockMarket;
+  const stockTradingOpen = isStockMarketTrading(stockMarket);
+  const stockConfirmed = playerConfirmedStockMarket(stockMarket, me);
+  const stockProgress = stockMarketConfirmProgress(stockMarket, state.players);
+  const stockRemainSec = stockMarket ? Math.max(0, Math.ceil((stockMarket.timeoutAt - nowMs) / 1000)) : 0;
+  const canTradeNow = Boolean(me && !me.bankrupt && stockTradingOpen && !stockConfirmed);
   const canBuyMarketCard = Boolean(
     myTurn &&
       me &&
@@ -357,21 +371,25 @@ export function GameHud({
   }, [state.turnPhase]);
 
   useEffect(() => {
+    if (!stockTradingOpen) return;
+    setNowMs(Date.now());
+    const t = window.setInterval(() => setNowMs(Date.now()), 250);
+    return () => window.clearInterval(t);
+  }, [stockTradingOpen, stockMarket?.openedAt]);
+
+  useEffect(() => {
     if (!youId) return;
     setInspectId((cur) => (state.players.some((p) => p.id === cur) ? cur : youId));
   }, [youId, state.players]);
 
   useEffect(() => {
-    if (!myTurn || !me || diceFx || landingHold) return;
-    if (state.lastMove?.playerId !== youId) return;
-    if (tileById(me.position).kind !== "stock") return;
-    if (state.turnPhase !== "postRoll") return;
-    const key = `${state.lastMove.to}-${state.round}-${state.turnIndex}-${state.lastMove.playerId}`;
+    if (!stockTradingOpen || diceFx || landingHold) return;
+    const key = `market-${stockMarket?.openedAt ?? 0}-${stockMarket?.triggerPlayerId ?? ""}`;
     if (stockAutoKey === key) return;
     setStockAutoKey(key);
     setPromptDismissed(promptKey);
-    setPanel("stock");
-  }, [myTurn, me, diceFx, landingHold, state.lastMove, state.round, state.turnIndex, state.turnPhase, youId, stockAutoKey, promptKey]);
+    if (!me?.bankrupt) setPanel("stock");
+  }, [stockTradingOpen, diceFx, landingHold, stockMarket?.openedAt, stockMarket?.triggerPlayerId, stockAutoKey, promptKey, me?.bankrupt]);
 
   useEffect(() => {
     setBannerHidden(false);
@@ -389,6 +407,9 @@ export function GameHud({
 
   const turnHint = (() => {
     if (state.phase === "ended") return `冠军：${state.players.find((p) => p.id === state.winnerId)?.name ?? "—"}`;
+    if (stockTradingOpen) {
+      return `全球股市交易中：${stockProgress.confirmed}/${stockProgress.total} 位玩家已确认 · 剩余 ${stockRemainSec}s`;
+    }
     if (!myTurn) return `等待 ${cur?.name ?? "对手"} 行动`;
     if ((me?.jailTurns ?? 0) > 0 && state.turnPhase === "preRoll") return "你在监狱：点「摇骰子出狱」，掷出双倍即可离开";
     if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
@@ -586,7 +607,7 @@ export function GameHud({
         ) : (
           <>
             当前回合：<b>{cur?.name}</b>
-            {myTurn ? " · 轮到你啦" : " · 等待中"}
+            {stockTradingOpen ? " · 全球股市交易中" : myTurn ? " · 轮到你啦" : " · 等待中"}
             {state.dice ? ` · 骰子 ${state.dice[0]}${state.dice[1] ? `+${state.dice[1]}` : ""}` : ""}
           </>
         )}
@@ -600,6 +621,45 @@ export function GameHud({
         ) : null}
         {turnHint}
       </div>
+
+      {stockTradingOpen && stockMarket ? (
+        <div className="stock-market-banner" data-testid="stock-market-banner">
+          <b>📈 全球股市交易中</b>
+          <span data-testid="stock-confirm-progress">
+            {stockProgress.confirmed}/{stockProgress.total} 位玩家已确认
+          </span>
+          <span data-testid="stock-market-countdown">剩余 {stockRemainSec}s</span>
+          <div className="stock-market-status" data-testid="stock-market-status">
+            {state.players.map((p) => (
+              <i
+                key={p.id}
+                className={p.bankrupt ? "dead" : stockMarket.confirmations[p.id] ? "confirmed" : "waiting"}
+                data-testid={`stock-confirm-${p.seat}`}
+              >
+                {p.name}
+                {p.bankrupt ? " · 破产" : stockMarket.confirmations[p.id] ? " · 已确认" : " · 等待确认"}
+              </i>
+            ))}
+          </div>
+          <div className="row">
+            <button data-testid="stock-market-open-panel" onClick={() => openDrawer("stock")}>
+              打开股市
+            </button>
+            {me && !me.bankrupt && !stockConfirmed ? (
+              <>
+                <button className="primary" data-testid="stock-confirm-done" onClick={onStockConfirm}>
+                  完成交易
+                </button>
+                <button data-testid="stock-confirm-skip" onClick={onStockConfirm}>
+                  本轮不交易
+                </button>
+              </>
+            ) : (
+              <small>{me?.bankrupt ? "破产玩家无需确认" : "已确认，等待其他玩家"}</small>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <div className="camera-controls" data-testid="camera-controls">
         <button data-testid="fit-board" onClick={() => onCamera("fit")}>
@@ -993,7 +1053,7 @@ export function GameHud({
       ) : null}
 
       {panel === "stock" ? (
-        <Sheet title={canTradeNow ? "📈 股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"} testId="stock-panel" wide onClose={closeDrawer}>
+        <Sheet title={canTradeNow ? "📈 全球股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"} testId="stock-panel" wide onClose={closeDrawer}>
           <div className="stock-god-bar" data-testid="stock-god-bar">
             {state.stockGodId ? (
               <>
@@ -1005,16 +1065,22 @@ export function GameHud({
             )}
           </div>
           <MarketIndexChart history={state.marketHistory ?? [1000]} />
-          {canTradeNow ? (
+          {stockTradingOpen ? (
             <p className="sheet-hint" data-testid="stock-trade-open">
-              你正站在「📈股市」格，本轮行情已刷新，可以立刻买卖。
+              全球股市已开盘：所有未破产玩家都可买卖或使用 3 倍杠杆。完成后请确认。
+              {stockConfirmed ? " 你已确认本轮交易。" : ""}
             </p>
           ) : (
             <p className="lottery-closed" data-testid="stock-trade-closed">
-              踩中棋盘上的「📈股市」格即可触发行情涨跌并买卖
+              全球股市未开盘，当前仅可查看价格、持仓与盈亏。任意玩家踩中「📈股市」格后才会开放买卖。
             </p>
           )}
-          {canTradeNow ? (
+          {stockTradingOpen ? (
+            <div className="stock-market-panel-progress" data-testid="stock-panel-progress">
+              {stockProgress.confirmed}/{stockProgress.total} 位玩家已确认 · 剩余 {stockRemainSec}s
+            </div>
+          ) : null}
+          {canTradeNow || stockTradingOpen ? (
             <label>
               手数
               <input
@@ -1022,6 +1088,7 @@ export function GameHud({
                 type="number"
                 min={1}
                 value={shares}
+                disabled={!canTradeNow}
                 onChange={(e) => setShares(Number(e.target.value))}
               />
             </label>
@@ -1067,21 +1134,57 @@ export function GameHud({
                     <small>杠杆 0 股</small>
                   )}
                 </div>
-                {canTradeNow ? (
-                  <div className="row">
-                    <button data-testid={`buy-${s.symbol}`} onClick={() => onStock(s.symbol, shares, "buy", false)}>
-                      买入
-                    </button>
-                    <button data-testid={`lev-${s.symbol}`} onClick={() => onStock(s.symbol, shares, "buy", true)}>
-                      3x买
-                    </button>
-                    <button onClick={() => onStock(s.symbol, shares, "sell", false)}>卖出</button>
-                    <button onClick={() => onStock(s.symbol, shares, "sell", true)}>平杠杆</button>
-                  </div>
-                ) : null}
+                <div className="row">
+                  <button
+                    data-testid={`buy-${s.symbol}`}
+                    disabled={!canTradeNow}
+                    onClick={() => onStock(s.symbol, shares, "buy", false)}
+                  >
+                    买入
+                  </button>
+                  <button
+                    data-testid={`lev-${s.symbol}`}
+                    disabled={!canTradeNow}
+                    onClick={() => onStock(s.symbol, shares, "buy", true)}
+                  >
+                    3x买
+                  </button>
+                  <button
+                    data-testid={`sell-${s.symbol}`}
+                    disabled={!canTradeNow}
+                    onClick={() => onStock(s.symbol, shares, "sell", false)}
+                  >
+                    卖出
+                  </button>
+                  <button
+                    data-testid={`cover-${s.symbol}`}
+                    disabled={!canTradeNow}
+                    onClick={() => onStock(s.symbol, shares, "sell", true)}
+                  >
+                    平杠杆
+                  </button>
+                </div>
               </div>
             );
           })}
+          {stockTradingOpen && me && !me.bankrupt ? (
+            <div className="row stock-confirm-row">
+              {stockConfirmed ? (
+                <p className="sheet-hint" data-testid="stock-already-confirmed">
+                  已确认，等待其他玩家（{stockProgress.confirmed}/{stockProgress.total}）
+                </p>
+              ) : (
+                <>
+                  <button className="primary" data-testid="stock-panel-confirm-done" onClick={onStockConfirm}>
+                    完成交易
+                  </button>
+                  <button data-testid="stock-panel-confirm-skip" onClick={onStockConfirm}>
+                    本轮不交易
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
         </Sheet>
       ) : null}
 
