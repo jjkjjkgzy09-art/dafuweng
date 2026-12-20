@@ -33,6 +33,7 @@ import {
   actionCommerceSelect,
   actionEndGame,
   actionEndTurn,
+  actionLoan,
   actionLottery,
   actionMortgage,
   actionRailTransfer,
@@ -60,6 +61,17 @@ import {
 } from "../server/game.ts";
 import { runAiStockMarket } from "../server/ai.ts";
 import { stockMarketConfirmProgress } from "../shared/stocks.ts";
+import {
+  BROADCAST_MS,
+  CHANCE_CARD_MS,
+  TOAST_MS,
+  dequeueHead,
+  enqueueUnique,
+  policyForAction,
+  policyForToast,
+  queueCountLabel,
+  requiresManualConfirm,
+} from "../shared/notifications.ts";
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -81,6 +93,37 @@ assert(LOTTERY_WIN_COUNT / (LOTTERY_MAX - LOTTERY_MIN + 1) === 0.4, "win rate mu
 assert(lotterySalesOpen(3) && lotterySalesOpen(6) && lotterySalesOpen(99), "rounds 3/6/9 must sell lottery tickets");
 assert(!lotterySalesOpen(1) && !lotterySalesOpen(2) && !lotterySalesOpen(4) && !lotterySalesOpen(5), "non-multiple-of-3 rounds must close lottery sales");
 assert(GLOBAL_EVENT_CARDS.length === 6, "global event deck must have 6 cards");
+assert(TOAST_MS === 5000, `normal toast duration must be 5000ms, got ${TOAST_MS}`);
+assert(BROADCAST_MS === 6000, `action broadcast duration must be 6000ms, got ${BROADCAST_MS}`);
+assert(CHANCE_CARD_MS === 6000, `chance card duration must be 6000ms, got ${CHANCE_CARD_MS}`);
+assert(policyForToast().durationMs === 5000 && policyForToast().dismiss === "auto", "toast policy must auto-dismiss at 5000ms");
+assert(queueCountLabel(true, 2) === "1/3", "queue count must show 1/3 when two notices wait behind the active one");
+assert(queueCountLabel(true, 0) === null, "single notice must hide the queue count");
+{
+  const seen = new Set();
+  let q = enqueueUnique([], [{ id: "a" }, { id: "b" }, { id: "a" }, { id: "c" }], seen);
+  assert(q.map((x) => x.id).join(",") === "a,b,c", `FIFO enqueue must keep order and drop duplicates, got ${q.map((x) => x.id)}`);
+  q = enqueueUnique(q, [{ id: "b" }, { id: "d" }], seen);
+  assert(q.map((x) => x.id).join(",") === "a,b,c,d", `reconnect/sync must not replay seen ids, got ${q.map((x) => x.id)}`);
+  const first = dequeueHead(q);
+  assert(first.head?.id === "a" && first.rest.map((x) => x.id).join(",") === "b,c,d", "dequeue must advance FIFO");
+}
+{
+  const cardDraw = { fx: "cardDraw", title: "抽中机会卡", text: "查税卡", kind: "card", eventName: null };
+  const cardUse = { fx: "cardUse", title: "发动机会卡", text: "查税卡", kind: "card", eventName: null };
+  const land = { fx: null, title: "过路费结算", text: "支付过路费", kind: "rent", eventName: null };
+  const globalEv = { fx: "globalEvent", title: "全服大事件", text: "楼市暴涨", kind: "event", eventName: "楼市暴涨" };
+  const lottery = { fx: "lotteryDraw", title: "超级彩票开奖", text: "开出 1、2、3、4", kind: "lottery", eventName: null };
+  const commerce = { fx: "commerceEvent", title: "商业风云 · 商业补贴", text: "获得补贴", kind: "event", eventName: "商业补贴" };
+  const forced = { fx: null, title: "帅哥秘书的谗言 · 强制卖出", text: "强制卖出股票", kind: "event", eventName: null };
+  assert(policyForAction(cardDraw).durationMs === 6000 && policyForAction(cardDraw).dismiss === "auto", "chance card draw must last 6000ms");
+  assert(policyForAction(cardUse).durationMs === 6000 && policyForAction(cardUse).dismiss === "auto", "chance card use must last 6000ms");
+  assert(policyForAction(land).durationMs === 6000 && policyForAction(land).surface === "broadcast", "player action broadcast must last 6000ms");
+  assert(requiresManualConfirm(globalEv) && policyForAction(globalEv).dismiss === "manual" && policyForAction(globalEv).durationMs === null, "global event must wait for manual confirm");
+  assert(requiresManualConfirm(lottery) && policyForAction(lottery).dismiss === "manual", "lottery draw must wait for manual confirm");
+  assert(requiresManualConfirm(commerce) && policyForAction(commerce).dismiss === "manual", "commerce event must wait for manual confirm");
+  assert(requiresManualConfirm(forced) && policyForAction(forced).surface === "overlay", "secretary forced-sell notice must wait for manual confirm");
+}
 
 const newCities = {
   威海: "加收 ¥420 + 每级 ¥160；35% 概率触发 1.5 倍海鲜大餐暴击",
@@ -1054,5 +1097,93 @@ const couponCash = couponP.cash;
 assert(actionUpgrade(couponState, couponP.id, 1) === null, "coupon discounted upgrade should succeed");
 assert(couponP.cash === couponCash - Math.round(couponBase * 0.5), "命运奇遇装修优惠券 must half the next upgrade");
 assert(couponP.commerce.upgradeDiscount === false, "coupon discount must consume after upgrade");
+
+const noticeState = startSix("NTC1");
+const noticePlayer = noticeState.players[0];
+assert(rollExact(noticeState, noticePlayer, 9, 1, 1) === null, "roll onto global event tile should succeed");
+assert(noticePlayer.position === 11, `expected swan tile 11, got ${noticePlayer.position}`);
+assert(noticeState.event, "landing on swan must apply a global event");
+assert(noticeState.actionFeed.some((a) => a.fx === "globalEvent"), "global event must enter operation history");
+assert(noticeState.turnPhase !== "awaitNotice" && noticeState.pending?.type !== "notice", "reading a global event must not create a server wait state");
+assert(["postRoll", "awaitBuy", "awaitBuild", "awaitUpgrade", "awaitRailTransfer", "awaitStockMarket", "awaitCommerceSelect"].includes(noticeState.turnPhase), `global event must leave a normal turn/decision phase, got ${noticeState.turnPhase}`);
+const noticeTurnBefore = noticeState.turnIndex;
+const noticePhaseBefore = noticeState.turnPhase;
+if (noticeState.turnPhase === "postRoll") {
+  assert(actionEndTurn(noticeState, noticePlayer.id) === null, "turn must continue without any client confirm of the global event overlay");
+  assert(noticeState.turnIndex !== noticeTurnBefore || noticeState.round !== 1, "ending turn after global event must advance play");
+} else {
+  assert(noticePhaseBefore !== "preRoll", "global event landing must resolve immediately on the server");
+}
+
+const lotNotice = startSix("NTC2");
+for (let i = 0; i < 12; i++) {
+  lotNotice.turnIndex = i % 6;
+  lotNotice.turnPhase = "postRoll";
+  lotNotice.pending = null;
+  lotNotice.stockMarket = null;
+  assert(actionEndTurn(lotNotice, lotNotice.players[i % 6].id) === null, `lottery notice loop end turn ${i}`);
+}
+assert(lotNotice.round === 3, `expected round 3, got ${lotNotice.round}`);
+assert(lotNotice.actionFeed.some((a) => a.fx === "lotteryDraw"), "lottery draw must enter operation history");
+assert(lotNotice.pending === null || lotNotice.pending.type !== "notice", "lottery draw reading must not block the server");
+assert(lotNotice.turnPhase === "preRoll" || lotNotice.stockMarket, `after lottery draw the next turn must start, got ${lotNotice.turnPhase}`);
+
+const comNotice = startSix("NTC3");
+const comNoticeP = comNotice.players[0];
+assert(applyCommerceEventById(comNotice, comNoticeP.id, "subsidy", 6) === "done", "commerce subsidy should apply");
+assert(comNotice.actionFeed.some((a) => a.fx === "commerceEvent" && String(a.title).includes("商业补贴")), "commerce event must enter history with commerce fx");
+assert(comNotice.turnPhase === "preRoll", "commerce reading notice must not change server turn phase by itself");
+
+const forceNotice = startSix("NTC4");
+const forceP = forceNotice.players[0];
+forceP.stocks.PANDA.shares = 20;
+forceP.stocks.PANDA.spotAvgCost = 40;
+assert(applyCommerceEventById(forceNotice, forceP.id, "secretary", 1) === "done", "secretary pending should register");
+assert(forceNotice.actionFeed.some((a) => String(a.title).includes("帅哥秘书的谗言")), "secretary reveal must enter history");
+openGlobalStockMarket(forceNotice, forceNotice.players[1]);
+assert(forceNotice.actionFeed.some((a) => String(a.title).includes("强制卖出") && a.fx === "commerceEvent"), "forced sell must enter history as a commerce notice");
+assert(forceNotice.stockMarket?.step === "trading", "forced sell notice must not stall stock trading");
+assert(forceNotice.turnPhase === "awaitStockMarket", "stock market must still wait for player trading decisions");
+
+const railNotice = startSix("NTC5");
+const railNoticeP = railNotice.players[0];
+railNotice.tiles[4].ownerId = railNoticeP.id;
+assert(rollExact(railNotice, railNoticeP, 0, 2, 2) === null, "roll onto owned rail");
+assert(railNotice.turnPhase === "awaitRailTransfer", "owned rail must wait for transfer decision");
+assert(actionRailTransfer(railNotice, railNoticeP.id, null) === null, "stay transfer should succeed");
+assert(railNotice.actionFeed.some((a) => String(a.title).includes("留在当前车站") || String(a.text).includes("留在")), "rail stay must enter history");
+
+const stockNotice = startSix("NTC6");
+const stockTile = TILES.find((t) => t.kind === "stock");
+assert(stockTile, "board must include a stock tile");
+const stockFrom = (stockTile.id - 2 + 60) % 60;
+assert(rollExact(stockNotice, stockNotice.players[0], stockFrom, 1, 1) === null, "roll onto stock tile");
+assert(stockNotice.players[0].position === stockTile.id, `expected stock tile ${stockTile.id}, got ${stockNotice.players[0].position}`);
+assert(stockNotice.actionFeed.some((a) => String(a.title).includes("全球股市开盘")), "stock market session open must enter history");
+assert(stockNotice.turnPhase === "awaitStockMarket", "stock session must wait for trading decisions");
+for (const p of stockNotice.players) {
+  if (!p.bankrupt) assert(actionStockConfirm(stockNotice, p.id) === null, `${p.name} confirm stock`);
+}
+assert(stockNotice.stockMarket === null, "stock session must close after confirms");
+assert(stockNotice.actionFeed.some((a) => String(a.title).includes("全球股市收盘")), "stock market session close must enter history");
+
+const cashNotice = startSix("NTC7");
+const cashP = cashNotice.players[0];
+giveCity(cashNotice, cashP, 1, 0, "residential");
+assert(actionMortgage(cashNotice, cashP.id, 1, true) === null, "mortgage should succeed");
+assert(cashNotice.actionFeed.some((a) => String(a.title).includes("抵押房产")), "mortgage cash transfer must enter history");
+assert(actionLoan(cashNotice, cashP.id, 1000, false) === null, "loan should succeed");
+assert(cashNotice.actionFeed.some((a) => String(a.title).includes("借入高利贷")), "loan cash transfer must enter history");
+cashP.cards = ["tax"];
+cashNotice.turnIndex = 0;
+cashNotice.turnPhase = "preRoll";
+cashNotice.players[1].cash = 20000;
+assert(actionUseCard(cashNotice, cashP.id, "tax", { targetId: cashNotice.players[1].id }) === null, "tax card should succeed");
+assert(cashNotice.actionFeed.some((a) => a.fx === "cardUse" || String(a.title).includes("查税")), "card play must enter history");
+
+const startNotice = startSix("NTC8");
+const startP = startNotice.players[0];
+assert(rollExact(startNotice, startP, 58, 1, 2) === null, "roll past start");
+assert(startNotice.actionFeed.some((a) => String(a.title).includes("经过起点")), "passing start salary must enter history");
 
 console.log("VERIFY RULES OK");

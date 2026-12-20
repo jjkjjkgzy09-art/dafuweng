@@ -15,6 +15,7 @@ import {
 } from "./net";
 import { PixelBoard, type CameraCommand } from "./scene/PixelBoard";
 import { DICE_FX_MS, HOP_SETTLE_MS } from "../shared/constants";
+import { TOAST_MS, enqueueUnique } from "../shared/notifications";
 import { copyText, wechatInviteText } from "./share";
 import { SpecialEffectOverlay } from "./components/SpecialEffectOverlay";
 import { GameHud } from "./ui/GameHud";
@@ -28,6 +29,10 @@ export default function App() {
   const [code, setCode] = useState(() => roomCodeFromUrl());
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const toastQueueRef = useRef<{ id: string; text: string }[]>([]);
+  const toastSeenRef = useRef<Set<string>>(new Set());
+  const toastTimerRef = useRef<number | null>(null);
+  const toastActiveRef = useRef("");
   const [state, setState] = useState<ClientGameView | null>(null);
   const [muted, setMutedState] = useState(false);
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
@@ -98,8 +103,7 @@ export default function App() {
       if (s.banner?.tone === "bankrupt") sfx.boom();
     });
     socket.on("toast", (msg: string) => {
-      setToast(msg);
-      setTimeout(() => setToast(""), 2200);
+      enqueueToast(msg);
     });
 
     const tryReconnect = () => {
@@ -124,13 +128,41 @@ export default function App() {
     socket.on("connect", tryReconnect);
 
     return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       socket.disconnect();
     };
   }, []);
 
+  const armToastTimer = () => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      const next = toastQueueRef.current.shift();
+      if (next) {
+        toastActiveRef.current = next.text;
+        setToast(next.text);
+        armToastTimer();
+        return;
+      }
+      toastActiveRef.current = "";
+      setToast("");
+    }, TOAST_MS);
+  };
+
+  const enqueueToast = (msg: string) => {
+    const text = String(msg ?? "").trim();
+    if (!text) return;
+    const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${text}`;
+    if (!toastActiveRef.current) {
+      toastActiveRef.current = text;
+      setToast(text);
+      armToastTimer();
+      return;
+    }
+    toastQueueRef.current = enqueueUnique(toastQueueRef.current, [{ id, text }], toastSeenRef.current);
+  };
+
   const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 2200);
+    enqueueToast(msg);
   };
 
   const emit = (event: string, payload?: unknown) => {
@@ -238,7 +270,7 @@ export default function App() {
   }, [landingHold, state?.lastMove, moveKey]);
 
   const lobbyToast = toast ? (
-    <div className="toast global-toast" data-testid="toast">
+    <div className="toast global-toast" data-testid="toast" data-notice-duration={TOAST_MS} data-notice-dismiss="auto">
       {toast}
     </div>
   ) : null;

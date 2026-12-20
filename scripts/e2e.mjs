@@ -25,6 +25,35 @@ async function waitText(page, text, timeout = 20000) {
   await page.getByText(text, { exact: false }).first().waitFor({ timeout });
 }
 
+async function dismissNotices(page) {
+  for (let i = 0; i < 10; i++) {
+    const confirm = page.getByTestId("fx-confirm");
+    if (await confirm.count()) {
+      await confirm.click({ force: true });
+      await page.waitForTimeout(220);
+      continue;
+    }
+    const overlay = page.getByTestId("special-fx-overlay");
+    if (await overlay.count()) {
+      const mode = await overlay.getAttribute("data-notice-dismiss");
+      if (mode === "manual") {
+        await page.waitForTimeout(180);
+        continue;
+      }
+      await overlay.click({ position: { x: 40, y: 40 }, force: true });
+      await page.waitForTimeout(220);
+      continue;
+    }
+    const broadcast = page.getByTestId("live-broadcast");
+    if (await broadcast.count()) {
+      await broadcast.click({ force: true });
+      await page.waitForTimeout(180);
+      continue;
+    }
+    return;
+  }
+}
+
 const browser = await chromium.launch({
   executablePath: "/usr/local/bin/google-chrome",
   headless: true,
@@ -83,6 +112,101 @@ try {
   await a.getByTestId("game-root").waitFor({ timeout: 15000 });
   await b.getByTestId("game-root").waitFor({ timeout: 15000 });
   await a.waitForTimeout(1500);
+  await dismissNotices(a);
+  await dismissNotices(b);
+
+  const durations = await a.evaluate(() => window.__noticeDurations);
+  if (!durations || durations.toast !== 5000 || durations.broadcast !== 6000 || durations.chanceCard !== 6000) {
+    throw new Error(`notice durations mismatch: ${JSON.stringify(durations)}`);
+  }
+
+  await a.evaluate(() => {
+    window.__previewBroadcast?.({ id: "e2e-b1", title: "播报一", text: "第一条行动播报" });
+    window.__previewBroadcast?.({ id: "e2e-b2", title: "播报二", text: "第二条行动播报" });
+    window.__previewFx?.({ fx: "globalEvent", eventId: "boom", eventName: "楼市暴涨", fxText: "楼市暴涨！全服过路费临时翻倍" });
+  });
+  await a.getByTestId("live-broadcast").waitFor({ timeout: 4000 });
+  const firstBroadcast = await a.getByTestId("live-broadcast").innerText();
+  if (!firstBroadcast.includes("播报一")) throw new Error(`FIFO must show first broadcast, got ${firstBroadcast}`);
+  const queueLabel = await a.getByTestId("notice-queue-count").innerText();
+  if (queueLabel.trim() !== "1/3") throw new Error(`queue count expected 1/3, got ${queueLabel}`);
+  const broadcastDuration = await a.getByTestId("live-broadcast").getAttribute("data-notice-duration");
+  if (broadcastDuration !== "6000") throw new Error(`broadcast duration attr ${broadcastDuration}`);
+  await a.getByTestId("live-broadcast").click();
+  await a.getByText("播报二", { exact: false }).first().waitFor({ timeout: 3000 });
+  const secondBroadcast = await a.getByTestId("live-broadcast").innerText();
+  if (!secondBroadcast.includes("播报二")) throw new Error(`FIFO must show second broadcast, got ${secondBroadcast}`);
+  await a.getByTestId("live-broadcast").click();
+  await a.getByTestId("fx-global-event").waitFor({ timeout: 4000 });
+  await a.getByTestId("fx-global-revealed").waitFor({ timeout: 3000 });
+  await a.waitForTimeout(4600);
+  if (!(await a.getByTestId("fx-global-event").count())) {
+    throw new Error("global event overlay auto-dismissed before manual confirm");
+  }
+  if (!(await a.getByTestId("fx-confirm").count()) || !(await a.getByTestId("fx-close").count())) {
+    throw new Error("global event overlay missing 知道了 / ✕");
+  }
+  const overlayMode = await a.getByTestId("special-fx-overlay").getAttribute("data-notice-dismiss");
+  if (overlayMode !== "manual") throw new Error(`global event must be manual, got ${overlayMode}`);
+
+  const turnBefore = await b.getByTestId("turn-hint").innerText();
+  if (await b.getByTestId("roll-dice").count()) {
+    await b.getByTestId("roll-dice").click();
+    await b.waitForTimeout(900);
+  } else if (await a.getByTestId("roll-dice").count()) {
+    const hint = await a.getByTestId("turn-hint").innerText();
+    if (!hint.includes("等待") && (await a.getByTestId("end-turn").count()) === 0) {
+      // current player can still act while another client keeps a reading overlay open
+    }
+  }
+  await a.getByTestId("fx-confirm").click();
+  await a.getByTestId("special-fx-overlay").waitFor({ state: "hidden", timeout: 3000 });
+  void turnBefore;
+
+  await a.evaluate(() => {
+    window.__previewFx?.({
+      fx: "lotteryDraw",
+      lotteryRound: 3,
+      winningNumbers: [1, 3, 5, 7],
+      jackpot: 3600,
+      lotteryWinners: [],
+      fxTitle: "🎟️ 第 3 轮彩票开奖",
+      fxText: "无人中奖，奖池滚存",
+    });
+  });
+  await a.getByTestId("fx-lottery-draw").waitFor({ timeout: 4000 });
+  await a.waitForTimeout(3800);
+  if (!(await a.getByTestId("fx-lottery-draw").count())) throw new Error("lottery draw overlay auto-dismissed");
+  await a.getByTestId("fx-close").click();
+  await a.getByTestId("special-fx-overlay").waitFor({ state: "hidden", timeout: 3000 });
+
+  await a.evaluate(() => {
+    window.__previewFx?.({
+      fx: "commerceEvent",
+      eventName: "商业补贴",
+      fxTitle: "商业风云 · 商业补贴",
+      fxText: "立即获得 ¥800。",
+    });
+  });
+  await a.getByTestId("fx-commerce-event").waitFor({ timeout: 4000 });
+  await a.waitForTimeout(3800);
+  if (!(await a.getByTestId("fx-commerce-event").count())) throw new Error("commerce overlay auto-dismissed");
+  await a.getByTestId("fx-confirm").click();
+  await a.getByTestId("special-fx-overlay").waitFor({ state: "hidden", timeout: 3000 });
+
+  await a.evaluate(() => {
+    window.__previewFx?.({
+      fx: "cardDraw",
+      cardId: "tax",
+      cardName: "查税卡",
+      cardIcon: "🧾",
+      cardDesc: "举报对手，强制其上交 25% 现金。",
+    });
+  });
+  await a.getByTestId("fx-card-draw").waitFor({ timeout: 4000 });
+  const cardDuration = await a.getByTestId("special-fx-overlay").getAttribute("data-notice-duration");
+  if (cardDuration !== "6000") throw new Error(`chance card duration attr ${cardDuration}`);
+  await dismissNotices(a);
 
   const cities = await a.getByTestId("board-city-list").innerText();
   for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "多伦多", "东京", "纽约", "墨尔本"]) {
@@ -114,6 +238,7 @@ try {
     throw new Error(`mobile reconnect failed: ${body.slice(0, 400)}\n${err}`);
   }
   await m.waitForTimeout(1400);
+  await dismissNotices(m);
   await shot(m, "mobile_3d_board_390x844.png");
   await m.getByTestId("open-cards").click();
   await m.getByTestId("cards-panel").waitFor();
@@ -201,6 +326,8 @@ try {
     const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count()) || (await a.getByTestId("commerce-select-prompt").count()) || (await a.getByTestId("stock-market-banner").count())
       ? a
       : b;
+    await dismissNotices(a);
+    await dismissNotices(b);
     if (await page.getByTestId("rail-transfer-stay").count()) {
       await page.getByTestId("rail-transfer-stay").click();
       await page.waitForTimeout(300);

@@ -60,9 +60,33 @@ try {
   };
 
   const dismissFx = async () => {
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
+      const confirm = page.getByTestId("fx-confirm");
+      if (await confirm.count()) {
+        await confirm.click({ force: true });
+        try {
+          await page.getByTestId("special-fx-overlay").waitFor({ state: "hidden", timeout: 1800 });
+          return;
+        } catch {
+          await page.waitForTimeout(180);
+          continue;
+        }
+      }
       const overlay = page.getByTestId("special-fx-overlay");
-      if (!(await overlay.count())) return;
+      if (!(await overlay.count())) {
+        const broadcast = page.getByTestId("live-broadcast");
+        if (await broadcast.count()) {
+          await broadcast.click({ force: true });
+          await page.waitForTimeout(180);
+          continue;
+        }
+        return;
+      }
+      const mode = await overlay.getAttribute("data-notice-dismiss");
+      if (mode === "manual") {
+        await page.waitForTimeout(200);
+        continue;
+      }
       await overlay.click({ position: { x: 195, y: 420 }, force: true });
       try {
         await overlay.waitFor({ state: "hidden", timeout: 1800 });
