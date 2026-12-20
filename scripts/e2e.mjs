@@ -68,8 +68,37 @@ try {
   attach(a, "A");
   attach(b, "B");
 
+  const ctxLobbyM = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  });
+  const lobbyM = await ctxLobbyM.newPage();
+  attach(lobbyM, "LOBBY-M");
+  await lobbyM.goto(BASE, { waitUntil: "networkidle" });
+  await lobbyM.getByTestId("lobby-home").waitFor();
+  await lobbyM.getByTestId("random-nickname").waitFor();
+  const nickBox = await lobbyM.getByTestId("nickname-input").boundingBox();
+  const randBox = await lobbyM.getByTestId("random-nickname").boundingBox();
+  if (!nickBox || !randBox) throw new Error("mobile lobby missing nickname input or random button");
+  if (randBox.x < nickBox.x + nickBox.width - 2) {
+    throw new Error(`random nickname button must sit beside the input, input=${JSON.stringify(nickBox)} button=${JSON.stringify(randBox)}`);
+  }
+  if (randBox.x + randBox.width > 390 + 1) throw new Error("random nickname button overflows mobile viewport");
+  const beforeNick = await lobbyM.getByTestId("nickname-input").inputValue();
+  await lobbyM.getByTestId("random-nickname").click();
+  const afterNick = await lobbyM.getByTestId("nickname-input").inputValue();
+  if (!afterNick || afterNick === beforeNick) throw new Error(`random nickname must change, before=${beforeNick} after=${afterNick}`);
+  await lobbyM.getByTestId("random-nickname").click();
+  const afterNick2 = await lobbyM.getByTestId("nickname-input").inputValue();
+  if (afterNick2 === afterNick) throw new Error("random nickname must rotate to a new name");
+  await shot(lobbyM, "mobile_lobby_random_nickname_390x844.png");
+  await ctxLobbyM.close();
+
   await a.goto(BASE, { waitUntil: "networkidle" });
   await a.getByTestId("lobby-home").waitFor();
+  await a.getByTestId("random-nickname").waitFor();
   const viewport = await a.locator('meta[name="viewport"]').getAttribute("content");
   if (!viewport?.includes("viewport-fit=cover") || !viewport.includes("user-scalable=no")) {
     throw new Error(`viewport meta incomplete: ${viewport}`);
@@ -88,8 +117,15 @@ try {
   console.log("room", code);
 
   await b.goto(`${BASE}/?room=${code}`, { waitUntil: "networkidle" });
-  await b.getByTestId("nickname-input").fill("破产边缘人");
+  await b.getByTestId("nickname-input").fill("暴富小能手");
   await b.getByTestId("avatar-fox").click();
+  await b.getByTestId("join-room").click();
+  await b.getByTestId("lobby-error").waitFor({ timeout: 8000 });
+  const dupError = await b.getByTestId("lobby-error").innerText();
+  if (!dupError.includes("已被房间内其他玩家使用")) {
+    throw new Error(`duplicate nickname must be rejected, got ${dupError}`);
+  }
+  await b.getByTestId("nickname-input").fill("破产边缘人");
   await b.getByTestId("join-room").click();
   await b.getByTestId("room-lobby").waitFor();
 
@@ -213,10 +249,26 @@ try {
   await dismissNotices(a);
 
   const cities = await a.getByTestId("board-city-list").innerText();
-  for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "多伦多", "东京", "纽约", "墨尔本"]) {
-    if (!cities.includes(city)) throw new Error(`3D board missing city ${city}`);
+  for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "天津", "青岛", "昆明"]) {
+    if (!cities.includes(city)) throw new Error(`phase-1 board missing city ${city}`);
     console.log("found city", city);
   }
+  for (const city of ["北京", "上海", "深圳", "成都", "纽约", "东京", "多伦多", "墨尔本", "台北", "武汉", "三亚"]) {
+    if (cities.includes(city)) throw new Error(`phase-1 board must hide locked city ${city}`);
+  }
+  await a.getByTestId("open-cards").click();
+  await a.getByTestId("cards-panel").waitFor();
+  const cardSelect = a.getByTestId("card-tile");
+  if (await cardSelect.count()) {
+    const options = await cardSelect.locator("option").allInnerTexts();
+    if (options.some((text) => text.includes("北京") || text.includes("纽约"))) {
+      throw new Error(`phase-1 card target picker must hide locked cities: ${options.join(" | ")}`);
+    }
+  } else {
+    const buyCard = a.getByTestId("buy-card");
+    if (!(await buyCard.count())) throw new Error("cards panel missing");
+  }
+  await a.getByTestId("close-panel").click();
   const htmlLabels = await a.locator(".tile-label, .pawn-tag, .sig-tag, .die-face").count();
   if (htmlLabels) throw new Error(`floating DOM labels still present: ${htmlLabels}`);
   await a.getByTestId("copy-wechat-room").waitFor();
@@ -285,8 +337,30 @@ try {
   await m.getByTestId("history-panel").waitFor();
   await m.getByTestId("close-panel").click();
   await m.getByTestId("history-panel").waitFor({ state: "hidden" });
-  await m.getByTestId("open-stock").click();
+  const mobileStockBtn = m.getByTestId("open-stock");
+  const mobileStockBtnText = (await mobileStockBtn.innerText()).replace(/\s+/g, "");
+  if (mobileStockBtnText.includes("\n") || mobileStockBtnText.length > 6) {
+    throw new Error(`mobile stock dock button must stay compact, got ${JSON.stringify(mobileStockBtnText)}`);
+  }
+  const mobileStockBtnBox = await mobileStockBtn.boundingBox();
+  const mobileCardsBtnBox = await m.getByTestId("open-cards").boundingBox();
+  if (mobileStockBtnBox && mobileCardsBtnBox && mobileStockBtnBox.height > mobileCardsBtnBox.height + 6) {
+    throw new Error(`mobile stock dock button wrapped: stock=${JSON.stringify(mobileStockBtnBox)} cards=${JSON.stringify(mobileCardsBtnBox)}`);
+  }
+  await mobileStockBtn.click();
   await m.getByTestId("stock-panel").waitFor();
+  const mobileStockPanelText = await m.getByTestId("stock-panel").innerText();
+  if (
+    !mobileStockPanelText.includes("全球股市将于第 51 轮开市") &&
+    !mobileStockPanelText.includes("全球股市未开盘，当前仅可查看价格、持仓与盈亏") &&
+    !mobileStockPanelText.includes("全球股市已开盘")
+  ) {
+    throw new Error(`mobile stock panel missing lock/trade-state hint: ${mobileStockPanelText}`);
+  }
+  if (await m.getByTestId("stock-trade-locked").count()) {
+    const lockedBuyDisabled = await m.getByTestId("buy-PANDA").isDisabled();
+    if (!lockedBuyDisabled) throw new Error("locked stock modal must keep trade controls inactive");
+  }
   const stockClose = await m.getByTestId("close-panel").boundingBox();
   if (stockClose) {
     const top = await m.evaluate(({ x, y }) => {
@@ -310,6 +384,45 @@ try {
   }
   await shot(m, "mobile_cards_sheet_390x844.png");
   await m.getByTestId("close-panel").click();
+  await m.getByTestId("cards-panel").waitFor({ state: "hidden" });
+  await m.getByTestId("open-bank").click();
+  await m.getByTestId("bank-panel").waitFor();
+  await m.getByTestId("take-loan").click();
+  await m.getByTestId("cash-flow-badge").waitFor({ timeout: 5000 });
+  const mobileBadge = await m.getByTestId("cash-flow-badge").first().innerText();
+  if (!mobileBadge.includes("银行贷款") && !mobileBadge.includes("+¥")) {
+    throw new Error(`mobile cash-flow badge missing loan income: ${mobileBadge}`);
+  }
+  const mobileFxLayout = await m.evaluate(() => {
+    const box = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    return {
+      badge: box("[data-testid=cash-flow-badge]"),
+      channel: box("[data-testid=world-channel]"),
+    };
+  });
+  if (mobileFxLayout.badge && mobileFxLayout.channel) {
+    const badge = mobileFxLayout.badge;
+    const channel = mobileFxLayout.channel;
+    if (badge.left < channel.right && badge.right > channel.left && badge.top < channel.bottom && badge.bottom > channel.top) {
+      throw new Error(`mobile cash badge overlaps world channel: ${JSON.stringify(mobileFxLayout)}`);
+    }
+  }
+  const bankClose = await m.getByTestId("close-panel").boundingBox();
+  if (bankClose) {
+    const top = await m.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return el?.closest("[data-testid]")?.getAttribute("data-testid") ?? el?.className ?? "";
+    }, { x: bankClose.x + bankClose.width / 2, y: bankClose.y + bankClose.height / 2 });
+    if (!String(top).includes("close-panel")) throw new Error(`mobile cash FX blocked bank close by ${top}`);
+  }
+  await shot(m, "mobile_cashflow_fx_390x844.png");
+  await m.getByTestId("close-panel").click();
+  await m.getByTestId("bank-panel").waitFor({ state: "hidden" });
   await ctxM.close();
 
   // Use a sabotage card on first human pre-roll if possible
@@ -401,6 +514,19 @@ try {
       await shot(page, "buy_city_prompt.png");
       const buyText = await page.getByTestId("buy-prompt").innerText();
       await page.getByTestId("buy-city").click();
+      await page.waitForTimeout(400);
+      const cashBadge = page.getByTestId("cash-flow-badge");
+      if (await cashBadge.count()) {
+        const badgeText = await cashBadge.first().innerText();
+        if (!badgeText.includes("买地") && !badgeText.includes("-¥") && !badgeText.includes("+¥")) {
+          throw new Error(`cash-flow badge missing buy/rent label: ${badgeText}`);
+        }
+        const badgeBox = await cashBadge.first().boundingBox();
+        const channelBox = await page.getByTestId("world-channel").boundingBox();
+        if (badgeBox && channelBox && badgeBox.top < channelBox.bottom && badgeBox.bottom > channelBox.top && badgeBox.left < channelBox.right && badgeBox.right > channelBox.left) {
+          throw new Error("cash-flow badge overlaps the 3-line world channel");
+        }
+      }
       if (buyText.includes("站")) {
         await page.waitForTimeout(400);
         if (await page.getByTestId("rail-transfer-stay").count()) {
@@ -492,13 +618,14 @@ try {
   await a.getByTestId("stock-panel").waitFor();
   const stockPanelText = await a.getByTestId("stock-panel").innerText();
   if (
+    !stockPanelText.includes("全球股市将于第 51 轮开市") &&
     !stockPanelText.includes("全球股市未开盘，当前仅可查看价格、持仓与盈亏") &&
     !stockPanelText.includes("全球股市已开盘")
   ) {
     throw new Error(`stock panel missing trade-state hint: ${stockPanelText}`);
   }
   const buyDisabled = await a.getByTestId("buy-PANDA").isDisabled();
-  if (await a.getByTestId("stock-trade-closed").count() && !buyDisabled) {
+  if ((await a.getByTestId("stock-trade-closed").count() || await a.getByTestId("stock-trade-locked").count()) && !buyDisabled) {
     throw new Error("view-only stock menu must disable buy buttons");
   }
   const stockBox = (await a.getByTestId("buy-PANDA").count())
@@ -524,6 +651,10 @@ try {
     throw new Error(`reconnect failed: ${body.slice(0, 400)}\n${err}`);
   }
   console.log("reconnect ok");
+  const citiesAfterReconnect = await a.getByTestId("board-city-list").innerText();
+  if (!citiesAfterReconnect.includes("天津") || citiesAfterReconnect.includes("北京") || citiesAfterReconnect.includes("纽约")) {
+    throw new Error(`reconnect must keep phase-1 active cities, got ${citiesAfterReconnect}`);
+  }
 
   const serious = errors.filter((e) => !e.includes("SwiftShader") && !e.includes("WebGL") && !e.includes("GPU stall"));
   if (serious.length) {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatWorldChannelLine, shouldQueueNotice } from "../../shared/notifications";
 import type { ActionEvent, BannerState, ClientGameView } from "../../shared/types";
+import { CashText } from "./CashText";
 
 export const WORLD_CHANNEL_PREVIEW_EVENT = "dafuweng-world-preview";
 
@@ -77,7 +78,9 @@ export function WorldChannel({
       seen.add(state.lastAction.id);
     }
     if (state.banner && !seen.has(state.banner.id)) {
-      feed.push(lineFromBanner(state.banner));
+      const banner = lineFromBanner(state.banner);
+      // The server can send the same announcement as a banner and an action.
+      if (feed.at(-1)?.text !== banner.text) feed.push(banner);
     }
     for (const preview of previews) {
       if (!seen.has(preview.id)) feed.push(preview);
@@ -109,7 +112,7 @@ export function WorldChannel({
                 data-testid="world-channel-line"
                 data-world-rank={rank}
               >
-                {line.text}
+                <CashText text={line.text} />
               </span>
             );
           })

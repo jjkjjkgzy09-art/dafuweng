@@ -93,13 +93,23 @@ export function requiresManualConfirm(
 ): boolean {
   if (!action) return false;
   if (action.fx === "globalEvent" || action.fx === "lotteryDraw" || action.fx === "commerceEvent") return true;
+  if (isMapExpansionNotice(action)) return true;
   return isCommerceNotice(action);
+}
+
+export function isMapExpansionNotice(
+  action: Pick<ActionEvent, "title" | "text" | "eventName"> | null | undefined,
+): boolean {
+  if (!action) return false;
+  const blob = `${action.title ?? ""} ${action.text ?? ""} ${action.eventName ?? ""}`;
+  return blob.includes("第 51 轮开启") && blob.includes("地图扩展至 60 格");
 }
 
 export function overlayFxOf(
   action: Pick<ActionEvent, "fx" | "title" | "text" | "eventName">,
 ): SpecialFxKind | null {
   if (action.fx) return action.fx;
+  if (isMapExpansionNotice(action)) return "commerceEvent";
   if (isCommerceNotice(action)) return "commerceEvent";
   return null;
 }
@@ -141,10 +151,30 @@ export function formatWorldChannelLine(
       .map((delta) => {
         const who = players?.find((player) => player.id === delta.playerId);
         const sign = delta.amount > 0 ? "+" : "-";
-        return `${who?.name ?? "?"} ${sign}¥${Math.abs(delta.amount).toLocaleString("zh-CN")}`;
+        const reason = delta.reason ? ` ${delta.reason}` : "";
+        const dest = delta.counterpartyName
+          ? delta.amount > 0
+            ? ` · 来自${delta.counterpartyName}`
+            : ` → ${delta.counterpartyName}`
+          : "";
+        const detail = delta.detail ? ` · ${delta.detail}` : "";
+        return `${who?.name ?? "?"} ${sign}¥${Math.abs(delta.amount).toLocaleString("zh-CN")}${reason}${detail}${dest}`;
       })
       .join(" · ");
     if (extra) line = `${line} ${extra}`.trim();
+  } else if (action.deltas?.length) {
+    const missingParty = action.deltas.some(
+      (delta) => delta.counterpartyName && !(text || title).includes(delta.counterpartyName),
+    );
+    if (missingParty) {
+      const extra = action.deltas
+        .filter((delta) => delta.counterpartyName)
+        .map((delta) =>
+          delta.amount > 0 ? `来自${delta.counterpartyName}` : `付给${delta.counterpartyName}`,
+        )
+        .join(" · ");
+      if (extra && !line.includes(extra)) line = `${line} ${extra}`.trim();
+    }
   }
   return line.replace(/\s+/g, " ").trim();
 }

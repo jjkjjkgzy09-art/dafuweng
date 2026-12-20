@@ -1,4 +1,4 @@
-import { ROUTE, WORLD_HEIGHT as H, WORLD_WIDTH as W } from "./layout";
+import { type TourLayout, WORLD_HEIGHT as H, WORLD_WIDTH as W } from "./layout";
 import { makeCanvas, mulberry32, px } from "./pixels";
 
 export const TOUR_SKY = "#86ad73";
@@ -6,11 +6,12 @@ type Ctx = CanvasRenderingContext2D;
 const PAD = 256;
 
 // Bake once per scene, never redraw the landscape while the camera moves.
-function road(ctx: Ctx) {
+function road(ctx: Ctx, layout: TourLayout) {
+  const route = layout.ids.map(layout.tileCenter);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.beginPath();
-  ROUTE.forEach(({ x, y }, i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  route.forEach(({ x, y }, i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
   ctx.closePath();
   for (const [width, color] of [
     [78, "#43362766"], [70, "#886048"], [65, "#d1a271"],
@@ -21,8 +22,8 @@ function road(ctx: Ctx) {
     ctx.stroke();
   }
   const random = mulberry32(1220);
-  ROUTE.forEach((a, i) => {
-    const b = ROUTE[(i + 1) % ROUTE.length]!;
+  route.forEach((a, i) => {
+    const b = route[(i + 1) % route.length]!;
     ctx.save();
     ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
     ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
@@ -39,12 +40,12 @@ function road(ctx: Ctx) {
   });
 }
 
-export function buildTourTown(): HTMLCanvasElement {
+export function buildTourTown(layout: TourLayout): HTMLCanvasElement {
   const { canvas, ctx } = makeCanvas((W + 2 * PAD) / 1.6, (H + 2 * PAD) / 1.6);
   ctx.scale(1 / 1.6, 1 / 1.6);
   ctx.translate(PAD, PAD);
   px(ctx, -PAD, -PAD, W + 2 * PAD, H + 2 * PAD, TOUR_SKY);
-  road(ctx);
+  road(ctx, layout);
   const img = new Image();
   img.onload = () => {
     // Mirror the outer strip to bleed into the safe area on narrow phones.
@@ -55,7 +56,7 @@ export function buildTourTown(): HTMLCanvasElement {
       ctx.drawImage(img, 0, 0, W, H);
       ctx.restore();
     }
-    road(ctx);
+    road(ctx, layout);
   };
   img.onerror = () => { img.onerror = null; img.src = "/assets/city-bg.webp"; };
   img.src = "/assets/town-tour.webp";

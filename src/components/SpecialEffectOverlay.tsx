@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { avatarEmojiOf, playerColorOf } from "../../shared/constants";
+import { PHASE2_CITY_IDS, TILES } from "../../shared/board";
+import { avatarEmojiOf, playerColorOf, STAGE_TWO_UNLOCK_ROUND } from "../../shared/constants";
 import { GLOBAL_EVENT_CARDS, globalEventById } from "../../shared/events";
 import {
   NOTICE_DURATIONS,
@@ -520,9 +521,24 @@ export function SpecialEffectOverlay({
 
       {fx === "commerceEvent" ? (
         <div className="fx-commerce-stage" data-testid="fx-commerce-event">
-          <div className="fx-top-badge fx-badge-gold">💼 商业风云</div>
-          <strong>{action.fxTitle ?? action.title}</strong>
-          <p>{action.fxText ?? action.text}</p>
+          {action.eventName === "地图扩展" ? (
+            <div className="tour-opening" data-testid="map-expansion">
+              <b>第 {STAGE_TWO_UNLOCK_ROUND} 轮</b>
+              <div className="opening-skyline" aria-hidden="true">
+                {["residential_lv2", "nightmarket_lv4", "resort_lv3"].map((sprite) => (
+                  <img key={sprite} src={`/assets/sprites/buildings/${sprite}.png`} alt="" />
+                ))}
+              </div>
+              <strong>{PHASE2_CITY_IDS.length} 座新城开放了！</strong>
+              <p>地图扩展至 {TILES.length} 格，全球股市开市。</p>
+            </div>
+          ) : (
+            <>
+              <div className="fx-top-badge fx-badge-gold">💼 商业风云</div>
+              <strong>{action.fxTitle ?? action.title}</strong>
+              <p>{action.fxText ?? action.text}</p>
+            </>
+          )}
           {confirmBar}
         </div>
       ) : null}

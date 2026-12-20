@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import { TILES } from "../../shared/board";
-import { HOP_MS_PER_TILE, playerColorOf } from "../../shared/constants";
+import { TILES, activeTileIdsOf } from "../../shared/board";
+import { HOP_MS_PER_TILE, playerColorOf, STOCK_MARKET_UNLOCK_ROUND } from "../../shared/constants";
 import { signatureOf } from "../../shared/properties";
 import type { ClientGameView, PlayerState, TileRuntime } from "../../shared/types";
 import { sfx } from "../audio";
@@ -8,7 +8,6 @@ import {
   WORLD_WIDTH,
   WORLD_HEIGHT,
   createTourLayout,
-  fullTour,
   type TourLayout,
 } from "./pixel/layout";
 import { loadPixelAssets } from "./pixel/assets";
@@ -16,7 +15,6 @@ import { getBuildingSprite, getOwnedPlotSprite, getTypeBadgeSprite, makeFlagSpri
 import { drawCrispText, drawSprite, drawSpriteFit, ensurePixelFont, px } from "./pixel/pixels";
 import { getAvatarPortraitSprite, getAvatarSprite, getIcon, specialIconName } from "./pixel/sprites";
 import {
-
   drawMortgageHatch,
   drawOwnerWash,
   stoneFillOf,
@@ -26,6 +24,7 @@ import { buildTourTown, drawTourTown, TOUR_SKY } from "./pixel/tourTown";
 export type CameraCommand = { type: "fit" | "me" | "turn" | "in" | "out"; nonce: number };
 
 interface Cam {
+  dockInset?: number;
   x: number;
   y: number;
   zoom: number;
@@ -59,22 +58,22 @@ function clamp(v: number, a: number, b: number) {
   return Math.max(a, Math.min(b, v));
 }
 
-function viewInsets(vw: number, vh: number) {
+function viewInsets(vw: number, vh: number, dockInset = 284) {
   const mobile = vw < 720 || vh > vw * 1.15;
   return mobile
-    ? { top: 120, bottom: 284, left: 4, right: 4 }
+    ? { top: 120, bottom: Math.max(284, Math.min(dockInset, vh - 250)), left: 4, right: 4 }
     : { top: 78, bottom: 188, left: 188, right: 78 };
 }
 
-function fitZoom(vw: number, vh: number) {
-  const ins = viewInsets(vw, vh);
+function fitZoom(vw: number, vh: number, dockInset?: number) {
+  const ins = viewInsets(vw, vh, dockInset);
   const availW = Math.max(120, vw - ins.left - ins.right);
   const availH = Math.max(120, vh - ins.top - ins.bottom);
   return Math.max(0.08, Math.min(availW / WORLD_WIDTH, availH / WORLD_HEIGHT));
 }
 
-function visibleCenter(vw: number, vh: number) {
-  const ins = viewInsets(vw, vh);
+function visibleCenter(vw: number, vh: number, dockInset?: number) {
+  const ins = viewInsets(vw, vh, dockInset);
   return {
     x: ins.left + (vw - ins.left - ins.right) / 2,
     y: ins.top + (vh - ins.top - ins.bottom) / 2,
@@ -82,23 +81,25 @@ function visibleCenter(vw: number, vh: number) {
 }
 
 function focusWorld(cam: Cam, wx: number, wy: number, vw: number, vh: number) {
-  const c = visibleCenter(vw, vh);
+  const c = visibleCenter(vw, vh, cam.dockInset);
   cam.x = wx - (c.x - vw / 2) / cam.zoom;
   cam.y = wy - (c.y - vh / 2) / cam.zoom;
 }
 
 function fitCamera(cam: Cam, vw: number, vh: number) {
-  cam.zoom = fitZoom(vw, vh);
+  cam.zoom = fitZoom(vw, vh, cam.dockInset);
   focusWorld(cam, WORLD_WIDTH / 2, WORLD_HEIGHT / 2, vw, vh);
 }
 
 function clampCam(cam: Cam, vw: number, vh: number) {
-  const minZ = fitZoom(vw, vh);
+  const minZ = fitZoom(vw, vh, cam.dockInset);
   cam.zoom = clamp(cam.zoom, minZ, 3.2);
-  const center = visibleCenter(vw, vh);
+  const center = visibleCenter(vw, vh, cam.dockInset);
   const cx = (center.x - vw/2) / cam.zoom, cy = (center.y - vh/2) / cam.zoom;
   const halfW = Math.min(WORLD_WIDTH / 2, Math.max(0, vw / (2 * cam.zoom) - 128));
-  const halfH = Math.min(WORLD_HEIGHT / 2, Math.max(0, (vh / 2 + Math.abs(center.y - vh/2)) / cam.zoom - 200));
+  const ins = viewInsets(vw, vh, cam.dockInset);
+  const visibleHeight = Math.max(0, vh - ins.top - ins.bottom);
+  const halfH = Math.min(WORLD_HEIGHT / 2, Math.max(0, visibleHeight / (2 * cam.zoom) - 96));
   cam.x = clamp(cam.x + cx, halfW, WORLD_WIDTH - halfW) - cx;
   cam.y = clamp(cam.y + cy, halfH, WORLD_HEIGHT - halfH) - cy;
 }
@@ -301,7 +302,7 @@ function drawDynamicTextLayer(layout: TourLayout, ctx: CanvasRenderingContext2D,
   if (zoom < DETAIL_ZOOM) return;
   for (const i of layout.ids) {
     const def = TILES[i]!, r = layout.tileRect(i);
-    const title = shortName(def);
+    const title = def.kind === "stock" && state.round < STOCK_MARKET_UNLOCK_ROUND ? "股市休市" : shortName(def);
     const owner = ownerOf(state, state.tiles[i]!);
     const bg = ownerColorOf(owner) || "#fff3d7";
     ctx.fillStyle = bg;
@@ -340,7 +341,7 @@ function drawZoomedOutLabels(layout: TourLayout, ctx: CanvasRenderingContext2D, 
   }
 }
 
-function drawTrapFocusLayer(layout: TourLayout,
+function drawTrapFocusLayer(layout: TourLayout, zoom: number,
   ctx: CanvasRenderingContext2D,
   state: ClientGameView,
   selected: number | null,
@@ -368,6 +369,7 @@ function drawTrapFocusLayer(layout: TourLayout,
     ctx.strokeRect(fr.x + 1, fr.y + 1, fr.w - 2, fr.h - 2);
     ctx.fillStyle = `rgba(255, 244, 200, ${0.18 + pulse * 0.18})`;
     ctx.fillRect(fr.x + 2, fr.y + 2, fr.w - 4, fr.h - 4);
+    if (zoom >= DETAIL_ZOOM) return; // Close-up already names the plot.
     const call = TILES[focusId]!.name;
     const cw = Math.max(54, call.length * 14 + 12);
     px(ctx, fr.x + fr.w / 2 - cw / 2, fr.y - 18, cw, 16, "#3b2414");
@@ -499,25 +501,39 @@ function drawFloatLayer(layout: TourLayout,
   floats: { id: string; playerId: string; amount: number; born: number; tileId?: number; tag?: string }[],
   now: number,
 ) {
+  const rows = new Map<number, number>();
   for (const f of floats) {
     const owner = state.players.find((pl) => pl.id === f.playerId);
     const tileId = f.tileId ?? owner?.position ?? 0;
+    if (!layout.has(tileId)) continue;
     const c = layout.tileCenter(tileId);
-    const age = (now - f.born) / 1800;
+    const age = (now - f.born) / 2200;
+    const row = rows.get(tileId) ?? 0;
+    rows.set(tileId, row + 1);
+    const floatY = c.y - 62 - row * 36 - age * 16;
     const label = `${f.amount > 0 ? "+" : "-"}¥${Math.abs(f.amount).toLocaleString("zh-CN")}`;
     if (f.tag) {
-      drawCrispText(ctx, f.tag, c.x, c.y - 44 - age * 22, {
+      drawCrispText(ctx, f.tag, c.x, floatY - 16, {
         size: 11,
-        color: "#c44536",
+        color: "#fff8ee",
         weight: "800",
+        stroke: "#1a1008",
+        strokeWidth: 4,
       });
     }
-    drawCrispText(ctx, label, c.x, c.y - 28 - age * 22, {
-      size: 12,
-      color: f.amount >= 0 ? "#1f8a3a" : "#c44536",
+    drawCrispText(ctx, label, c.x, floatY, {
+      size: 15,
+      color: f.amount >= 0 ? "#3dff7a" : "#ff6b5a",
       weight: "800",
+      stroke: "#1a1008",
+      strokeWidth: 4,
     });
   }
+}
+
+function moveKeyOf(view: ClientGameView) {
+  const m = view.lastMove;
+  return m ? `${m.playerId}-${m.from}-${m.to}-${view.round}-${m.path.join(",")}` : "";
 }
 
 export function PixelBoard({
@@ -528,7 +544,6 @@ export function PixelBoard({
   holdHop = false,
   holdFloats = false,
   cameraCmd,
-  activeTileIds,
   onHopBusy,
 }: {
   state: ClientGameView;
@@ -538,10 +553,12 @@ export function PixelBoard({
   holdHop?: boolean;
   holdFloats?: boolean;
   cameraCmd?: CameraCommand | null;
-  activeTileIds?: readonly number[];
   onHopBusy?: (busy: boolean) => void;
 }) {
-  const layout = useMemo(() => activeTileIds ? createTourLayout(activeTileIds) : fullTour, [activeTileIds]);
+  // Snapshots may contain a new array on every broadcast, even when the
+  // route is identical. Only change geometry when its ordered IDs change.
+  const routeKey = activeTileIdsOf(state).join(",");
+  const layout = useMemo(() => createTourLayout(routeKey.split(",").map(Number)), [routeKey]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -550,10 +567,12 @@ export function PixelBoard({
   const hopsRef = useRef<Record<string, HopState>>({});
   const floatsRef = useRef<{ id: string; playerId: string; amount: number; born: number; tileId?: number; tag?: string }[]>([]);
   const lastActionId = useRef("");
+  const seenCashRef = useRef<Set<string> | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef({ active: false, moved: false, lx: 0, ly: 0, pinch: 0 });
   const followRef = useRef<false | "me" | "turn">(false);
   const openingRef = useRef(!state.lastMove && state.round <= 1);
+  const initialMove = useRef(moveKeyOf(state));
   const lastCmd = useRef(0);
   const stateRef = useRef(state);
   const selectedRef = useRef(selectedTile);
@@ -574,8 +593,11 @@ export function PixelBoard({
   useEffect(() => {
     void ensurePixelFont();
     void loadPixelAssets();
-    townRef.current = buildTourTown();
   }, []);
+
+  useEffect(() => {
+    townRef.current = buildTourTown(layout);
+  }, [layout]);
 
   useEffect(() => {
     if (!state.dice) return;
@@ -599,7 +621,7 @@ export function PixelBoard({
       const me = cameraCmd.type === "turn" ? state.players[state.turnIndex] : state.players.find((p) => p.id === state.youId);
       if (me) {
         const c = layout.tileCenter(me.position);
-        cam.zoom = Math.max(fitZoom(vw, vh) * 2.2, vw < 720 ? 1.18 : 1.08);
+        cam.zoom = Math.max(fitZoom(vw, vh, cam.dockInset) * 2.2, vw < 720 ? 1.18 : 1.08);
         focusWorld(cam, c.x, c.y, vw, vh);
       }
     } else if (cameraCmd.type === "in") {
@@ -638,6 +660,19 @@ export function PixelBoard({
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
 
+    // Rail transfers and multi-choice actions grow the mobile dock. Avoid
+    // putting the active pawn behind it, without resetting a manual pan.
+    const dock = canvas.closest(".game-root")?.querySelector<HTMLElement>(".tour-controls");
+    const dockObserver = new ResizeObserver(() => {
+      if (!dock) return;
+      const cam = camRef.current;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const overview = !followRef.current && Math.abs(cam.zoom - fitZoom(w, h, cam.dockInset)) < .001;
+      cam.dockInset = w <= 720 ? canvas.getBoundingClientRect().bottom - dock.getBoundingClientRect().top + 10 : undefined;
+      if (overview) fitCamera(cam, w, h);
+    });
+    if (dock) dockObserver.observe(dock);
+
     const tick = (now: number) => {
       const layout = layoutRef.current;
       const dt = clamp((now - last) / 1000, 0, .05);
@@ -664,7 +699,9 @@ export function PixelBoard({
         const me = followRef.current === "me" ? view.players.find((p) => p.id === view.youId) : actor;
         if (me) {
           const hop = hopsRef.current[me.id];
-          const c = { ...layout.tileCenter(hop?.pending ? hop.from : me.position) };
+          const freshMove = view.lastMove?.playerId === me.id && view.lastMove.path.length &&
+            hop?.lastKey !== moveKeyOf(view);
+          const c = { ...layout.tileCenter(freshMove ? view.lastMove!.from : hop?.pending ? hop.from : me.position) };
           if (hop?.path?.length) {
             const step = Math.min(hop.path.length - 1, Math.floor(hop.t));
             const a = layout.tileCenter(step ? hop.path[step - 1]! : hop.from);
@@ -672,7 +709,7 @@ export function PixelBoard({
             c.x = lerp(a.x, b.x, hop.t - step);
             c.y = lerp(a.y, b.y, hop.t - step);
           }
-          const target = { x: cam.x, y: cam.y, zoom: cam.zoom };
+          const target = { ...cam };
           focusWorld(target, c.x, c.y, vw, vh);
           cam.x += (target.x - cam.x) * (1 - Math.exp(-dt * (hop?.path ? 12 : 6)));
           cam.y += (target.y - cam.y) * (1 - Math.exp(-dt * (hop?.path ? 12 : 6)));
@@ -694,7 +731,7 @@ export function PixelBoard({
       drawOwnershipLayer(layout, ctx, view);
       drawBuildingLayer(layout, ctx, view);
       drawDynamicTextLayer(layout, ctx, view, cam.zoom);
-      drawTrapFocusLayer(layout, ctx, view, selectedRef.current, t);
+      drawTrapFocusLayer(layout, cam.zoom, ctx, view, selectedRef.current, t);
 
       if (cam.zoom < DETAIL_ZOOM) {
         ctx.restore();
@@ -720,15 +757,13 @@ export function PixelBoard({
             t: 0,
             animPos: p.position,
             hop: 0,
-            lastKey: "",
+            lastKey: initialMove.current,
             landTile: p.position,
             dust: [],
           };
           hopsRef.current[p.id] = hopState;
         }
-        const moveKey = view.lastMove
-          ? `${view.lastMove.playerId}-${view.lastMove.from}-${view.lastMove.to}-${view.round}-${view.lastMove.path.join(",")}`
-          : "";
+        const moveKey = moveKeyOf(view);
         if (view.lastMove && view.lastMove.playerId === p.id && view.lastMove.path.length && hopState.lastKey !== moveKey) {
           hopState.pending = [...view.lastMove.path];
           hopState.from = view.lastMove.from;
@@ -798,7 +833,7 @@ export function PixelBoard({
         if (hopState.path || hopState.pending) anyHopBusy = true;
         drawDust(ctx, hopState.dust);
         if(cam.zoom < .5) {
-          const radius=(count > 1 ? 4 : 11)/cam.zoom;
+          const radius=(count > 1 ? 4 : Math.min(11, 45*cam.zoom))/cam.zoom;
           if (count > 1) {
             const d = pawnStackOffset(slot,count);
             ctx.save();
@@ -847,21 +882,49 @@ export function PixelBoard({
       }
 
 
+      const cashFlows = view.cashFlows ?? [];
+      if (!seenCashRef.current) {
+        seenCashRef.current = new Set(cashFlows.map((flow) => flow.id));
+      } else if (!holdFloatsRef.current) {
+        const spawned: typeof floatsRef.current = [];
+        for (const flow of cashFlows) {
+          if (seenCashRef.current.has(flow.id) || !flow.delta) continue;
+          seenCashRef.current.add(flow.id);
+          spawned.push({
+            id: flow.id,
+            playerId: flow.playerId,
+            amount: flow.delta,
+            born: now,
+            tileId: flow.tileId,
+            tag: flow.reason || undefined,
+          });
+        }
+        if (spawned.length) floatsRef.current = [...floatsRef.current, ...spawned].slice(-16);
+      }
       if (!holdFloatsRef.current && view.lastAction && view.lastAction.id !== lastActionId.current) {
         lastActionId.current = view.lastAction.id;
         const crit = (view.lastAction.text ?? "").includes("夜市暴击");
-        floatsRef.current = view.lastAction.deltas
-          .filter((d) => d.amount !== 0)
-          .map((d, i) => ({
-            id: `${view.lastAction!.id}-${i}`,
-            playerId: d.playerId,
-            amount: d.amount,
-            born: now,
-            tileId: d.tileId,
-            tag: crit ? "🎆 夜市暴击 ×2.8！" : undefined,
-          }));
+        if (crit) {
+          floatsRef.current = floatsRef.current.map((f) =>
+            f.playerId === view.lastAction?.actorId || f.playerId === view.lastAction?.targetId
+              ? { ...f, tag: "🎆 夜市暴击 ×2.8！" }
+              : f,
+          );
+        }
+        if (!(view.cashFlows ?? []).length) {
+          floatsRef.current = view.lastAction.deltas
+            .filter((d) => d.amount !== 0)
+            .map((d, i) => ({
+              id: `${view.lastAction!.id}-${i}`,
+              playerId: d.playerId,
+              amount: d.amount,
+              born: now,
+              tileId: d.tileId,
+              tag: crit ? "🎆 夜市暴击 ×2.8！" : d.reason,
+            }));
+        }
       }
-      floatsRef.current = floatsRef.current.filter((f) => now - f.born < 1800);
+      floatsRef.current = floatsRef.current.filter((f) => now - f.born < 2200);
       drawFloatLayer(layout, ctx, view, floatsRef.current, now);
 
       ctx.restore();
@@ -872,6 +935,7 @@ export function PixelBoard({
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      dockObserver.disconnect();
     };
   }, []);
 
@@ -1009,6 +1073,9 @@ export function PixelBoard({
     <canvas
       ref={canvasRef}
       data-testid="pixel-board"
+      data-active-tiles={routeKey}
+      data-map-phase={state.mapPhase}
+      aria-label={`第 ${state.round} 轮，环游小镇 ${layout.ids.length} 格`}
       style={{
         display: "block",
         width: "100%",

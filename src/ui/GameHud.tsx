@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   LOTTERY_DRAW_EVERY,
   LOTTERY_MAX,
@@ -10,8 +10,10 @@ import {
   TAUNTS,
   avatarEmojiOf,
   contrastInkOf,
+  isStockMarketUnlocked,
   lotterySalesOpen,
   playerColorOf,
+  stockMarketLockedHint,
 } from "../../shared/constants";
 import {
   isStockMarketTrading,
@@ -21,15 +23,16 @@ import {
 import { MarketIndexChart, StockSparkline, formatYuanPnl, pnlPct } from "./StockCharts";
 import { PixelAvatar } from "./PixelAvatar";
 import { CARDS } from "../../shared/cards";
-import { TILES, tileById } from "../../shared/board";
+import { TILES, activeTileIdsOf, isTileIdActive, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
 import { currentRailToll, railTollRuleText, railTransferRuleText } from "../../shared/rails";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll, nightmarketRuleText } from "../../shared/tolls";
 import { applyCommerceTollAdjustments, commerceBuffBadges, discountedUpgradeCost } from "../../shared/commerce";
-import { cashDeltasAlreadyInText } from "../../shared/notifications";
-import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
+import { formatCashFlowBadge, formatCashFlowHistoryLine } from "../../shared/cashflow";
+import type { ActionEvent, CardId, CashFlowEvent, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
 import { WorldChannel } from "./WorldChannel";
+import { CashText } from "./CashText";
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
 
 const SPECIAL_PROMPTS: Partial<
@@ -89,11 +92,6 @@ function actionInvolvesPlayer(action: ActionEvent, playerId: string): boolean {
   return false;
 }
 
-function formatDelta(amount: number): string {
-  const sign = amount > 0 ? "+" : "-";
-  return `${sign}¥${Math.abs(amount).toLocaleString("zh-CN")}`;
-}
-
 function ActionHistoryPanel({
   state,
   filterId,
@@ -148,15 +146,22 @@ function ActionHistoryPanel({
                   ) : null}
                   {action.title}
                 </b>
-                <span>{action.text}</span>
-                {action.deltas.length && !cashDeltasAlreadyInText(action.text, action.deltas) ? (
-                  <small>
-                    {action.deltas
-                      .map((d) => {
-                        const who = state.players.find((p) => p.id === d.playerId);
-                        return `${who ? avatarEmojiOf(who.avatar) : ""}${who?.name ?? "?"} ${formatDelta(d.amount)}`;
-                      })
-                      .join(" · ")}
+                <span>
+                  <CashText text={action.text} />
+                </span>
+                {action.deltas.length ? (
+                  <small className="history-cash-line">
+                    {action.deltas.map((d, index) => {
+                      const who = state.players.find((p) => p.id === d.playerId);
+                      const line = formatCashFlowHistoryLine(d, who?.name ?? "?");
+                      return (
+                        <span key={`${action.id}-d-${index}`} className={d.amount >= 0 ? "cash-in" : "cash-out"}>
+                          {who ? avatarEmojiOf(who.avatar) : ""}
+                          {line}
+                          {index < action.deltas.length - 1 ? " · " : ""}
+                        </span>
+                      );
+                    })}
                   </small>
                 ) : null}
               </article>
@@ -297,21 +302,38 @@ export function GameHud({
   const [inspectId, setInspectId] = useState(youId);
   const [stockAutoKey, setStockAutoKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [cashBadges, setCashBadges] = useState<(CashFlowEvent & { born: number })[]>([]);
+  const [cashPulse, setCashPulse] = useState<"in" | "out" | null>(null);
+  const seenCashRef = useRef<Set<string> | null>(null);
+  const cashPulseTimer = useRef<number | null>(null);
   const inspectPlayer = state.players.find((p) => p.id === inspectId) ?? me;
   const viewingSelf = !inspectPlayer || inspectPlayer.id === youId;
+  const activeIds = useMemo(() => activeTileIdsOf(state), [state.activeTileIds, state.round]);
   const myCities = useMemo(
-    () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
-    [state.tiles, youId],
+    () => TILES.filter((t) => activeIds.includes(t.id) && state.tiles[t.id]?.ownerId === youId),
+    [state.tiles, youId, activeIds],
   );
   const inspectCities = useMemo(
-    () => TILES.filter((t) => inspectPlayer && state.tiles[t.id]?.ownerId === inspectPlayer.id),
-    [state.tiles, inspectPlayer],
+    () => TILES.filter((t) => activeIds.includes(t.id) && inspectPlayer && state.tiles[t.id]?.ownerId === inspectPlayer.id),
+    [state.tiles, inspectPlayer, activeIds],
   );
   const buildTileId = state.pending?.type === "build" ? state.pending.tileId : null;
   const gate = upgradeGate(myTurn, Boolean(state.upgradedThisTurn));
   const landed = me ? tileById(me.position) : null;
   const promptKey = me && state.lastMove?.playerId === youId ? `${state.lastMove.to}-${state.round}-${state.turnIndex}` : null;
-  const special = myTurn && landed ? SPECIAL_PROMPTS[landed.kind] : undefined;
+  const stockUnlocked = isStockMarketUnlocked(state.round);
+  const special =
+    myTurn && landed
+      ? landed.kind === "stock" && !stockUnlocked
+        ? {
+            title: "股市尚未开市",
+            text: stockMarketLockedHint(state.round),
+            cta: "查看股市",
+            panel: "stock" as Panel,
+            hint: stockMarketLockedHint(state.round),
+          }
+        : SPECIAL_PROMPTS[landed.kind]
+      : undefined;
   const showSpecialPrompt = Boolean(special && promptKey && promptDismissed !== promptKey && panel === "none" && !diceFx && !landingHold);
   const openDrawer = (next: Panel) => {
     if (promptKey) setPromptDismissed(promptKey);
@@ -385,6 +407,38 @@ export function GameHud({
   useEffect(() => {
     setPromptDismissed(null);
   }, [state.turnIndex, state.round]);
+
+  useEffect(() => {
+    const flows = state.cashFlows ?? [];
+    if (!seenCashRef.current) {
+      seenCashRef.current = new Set(flows.map((flow) => flow.id));
+      return;
+    }
+    const incoming = flows.filter((flow) => flow.playerId === youId && !seenCashRef.current!.has(flow.id) && flow.delta);
+    for (const flow of flows) seenCashRef.current.add(flow.id);
+    if (!incoming.length) return;
+    const born = Date.now();
+    setCashBadges((cur) => [...cur, ...incoming.map((flow) => ({ ...flow, born }))].slice(-6));
+    const last = incoming[incoming.length - 1]!;
+    setCashPulse(last.delta >= 0 ? "in" : "out");
+    if (cashPulseTimer.current) window.clearTimeout(cashPulseTimer.current);
+    cashPulseTimer.current = window.setTimeout(() => setCashPulse(null), 720);
+  }, [state.cashFlows, youId]);
+
+  useEffect(() => {
+    if (!cashBadges.length) return;
+    const t = window.setTimeout(() => {
+      const now = Date.now();
+      setCashBadges((cur) => cur.filter((badge) => now - badge.born < 2600));
+    }, 280);
+    return () => window.clearTimeout(t);
+  }, [cashBadges]);
+
+  useEffect(() => {
+    return () => {
+      if (cashPulseTimer.current) window.clearTimeout(cashPulseTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitBuild" || state.turnPhase === "awaitRailTransfer" || state.turnPhase === "awaitCommerceSelect") {
@@ -468,7 +522,7 @@ export function GameHud({
       data-blocking-ui={blockingUi ? "true" : "false"}
     >
       <div className="sr-only" data-testid="board-city-list">
-        {TILES.filter((t) => t.kind === "city")
+        {TILES.filter((t) => t.kind === "city" && isTileIdActive(state, t.id))
           .map((t) => t.name)
           .join(" ")}
       </div>
@@ -478,7 +532,7 @@ export function GameHud({
           第 {state.round}/{MAX_ROUNDS} 轮
         </span>
         <span className="asset-sep">|</span>
-        <span data-testid="asset-cash">
+        <span data-testid="asset-cash" className={`asset-cash ${cashPulse ? `pulse-${cashPulse}` : ""}`}>
           现金 <b>¥{(me?.cash ?? 0).toLocaleString("zh-CN")}</b>
         </span>
         <span className="asset-sep">|</span>
@@ -499,6 +553,26 @@ export function GameHud({
         ) : null}
         <span className="sr-only">{ownedNames.join(" ")} 股票 {stockValue}</span>
       </div>
+      {cashBadges.length ? (
+        <div className="cash-flow-stack" data-testid="cash-flow-stack" aria-live="polite">
+          {cashBadges.map((badge, index) => (
+            <div
+              key={badge.id}
+              className={`cash-flow-badge ${badge.delta >= 0 ? "in" : "out"}`}
+              data-testid="cash-flow-badge"
+              data-cash-tone={badge.delta >= 0 ? "in" : "out"}
+              style={{ ["--cash-stack" as string]: String(index) }}
+            >
+              {formatCashFlowBadge({
+                amount: badge.delta,
+                reason: badge.reason,
+                detail: badge.detail,
+                counterpartyName: badge.counterpartyName,
+              })}
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {state.event ? (
         <button
@@ -853,7 +927,7 @@ export function GameHud({
             机会卡 {me?.cards.length ?? 0}
           </button>
           <button data-testid="open-stock" onClick={() => (panel === "stock" ? closeDrawer() : openDrawer("stock"))}>
-            股市
+            {stockUnlocked ? "股市" : "🔒股市"}
           </button>
           <button data-testid="open-bank" onClick={() => (panel === "bank" ? closeDrawer() : openDrawer("bank"))}>
             银行
@@ -1048,7 +1122,7 @@ export function GameHud({
                 onChange={(e) => onSelectTile(Number(e.target.value))}
               >
                 <option value="">请选择</option>
-                {TILES.map((t) => (
+                {TILES.filter((t) => isTileIdActive(state, t.id)).map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.id} · {t.name}
                   </option>
@@ -1081,7 +1155,13 @@ export function GameHud({
 
       {panel === "stock" ? (
         <Sheet
-          title={canTradeNow ? "📈 全球股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"}
+          title={
+            canTradeNow
+              ? "📈 全球股市交易 · 可 3 倍杠杆"
+              : stockUnlocked
+                ? "📈 股市行情 · 只读"
+                : "📈 股市行情 · 未开市"
+          }
           testId="stock-panel"
           extraClass="stock-sheet"
           wide
@@ -1118,7 +1198,11 @@ export function GameHud({
             )}
           </div>
           <MarketIndexChart history={state.marketHistory ?? [1000]} />
-          {stockTradingOpen ? (
+          {!stockUnlocked ? (
+            <p className="lottery-closed" data-testid="stock-trade-locked">
+              {stockMarketLockedHint(state.round)}
+            </p>
+          ) : stockTradingOpen ? (
             <p className="sheet-hint" data-testid="stock-trade-open">
               全球股市已开盘：所有未破产玩家都可买卖或使用 3 倍杠杆。完成后请确认。
               {stockConfirmed ? " 你已确认本轮交易。" : ""}
@@ -1548,7 +1632,7 @@ export function GameHud({
         </div>
       ) : null}
 
-      {selectedTile !== null ? (
+      {selectedTile !== null && isTileIdActive(state, selectedTile) ? (
         <div className="tile-inspect tile-card" data-testid="tile-inspect">
           {(() => {
             const info = explainTile(selectedTile);

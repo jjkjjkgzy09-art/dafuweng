@@ -1,12 +1,18 @@
 // Run with node --import tsx scripts/verify-tour.mjs
 import assert from "node:assert/strict";
-import { TILES } from "../shared/board.ts";
+import { TILES, activeTileIdsForRound, advanceActiveTileId, PHASE2_CITY_IDS } from "../shared/board.ts";
 import { createTourLayout, TILE, WORLD_WIDTH, WORLD_HEIGHT } from "../src/scene/pixel/layout.ts";
 
-const lateSample = new Set(TILES.filter(t => t.kind === "city")
-  .sort((a,b) => b.price - a.price || a.id - b.id).slice(0, 15).map(t => t.id));
-const all = TILES.map(t => t.id);
-for (const ids of [all.filter(i => !lateSample.has(i)), all]) {
+const first = activeTileIdsForRound(50);
+const all = activeTileIdsForRound(51);
+assert.deepEqual(activeTileIdsForRound(1), first);
+assert.deepEqual(activeTileIdsForRound(100), all);
+assert.deepEqual(all.filter(id => !first.includes(id)), PHASE2_CITY_IDS);
+assert.equal(advanceActiveTileId(first, 0, 2), 3);
+assert.equal(advanceActiveTileId(all, 0, 2), 2);
+assert.equal(advanceActiveTileId(first, 58, 1), 0);
+assert.equal(advanceActiveTileId(all, 58, 1), 59);
+for (const ids of [first, all]) {
   const layout = createTourLayout(ids);
   assert.equal(ids.length, ids === all ? 60 : 45);
   assert.equal(ids.filter(i => TILES[i].kind === "city").length, ids.length - 25);
