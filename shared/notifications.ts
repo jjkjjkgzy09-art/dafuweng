@@ -29,6 +29,54 @@ export interface NoticeQueueItem {
   id: string;
 }
 
+/** Keep the live queue short so rapid AI turns cannot pile up stale banners. */
+export const NOTICE_QUEUE_MAX = 4;
+
+const TRIVIAL_TITLES = new Set([
+  "踩中空地",
+  "踩中空枢纽",
+  "回到自家地",
+  "放弃购买",
+  "暂不盖楼",
+  "暂不升级",
+  "留在当前车站",
+]);
+
+export function isTrivialBroadcast(
+  action: Pick<ActionEvent, "fx" | "title" | "text" | "kind" | "eventName" | "amount" | "deltas"> | null | undefined,
+): boolean {
+  if (!action) return false;
+  if (overlayFxOf(action)) return false;
+  const title = String(action.title ?? "");
+  const text = String(action.text ?? "");
+  if (TRIVIAL_TITLES.has(title)) return true;
+  if (title.includes("踩中空地") || title.includes("踩中空枢纽")) return true;
+  if (text.includes("踩中空地") && text.includes("买下")) return true;
+  if (text.includes("路过医院") || text.includes("只是看看热闹")) return true;
+  if (text.includes("路过监狱") && text.includes("参观")) return true;
+  if (text.includes("来到超级彩票站")) return true;
+  if (action.kind === "land" && (text.includes("回到自己的") || text.includes("无需支付过路费"))) return true;
+  return false;
+}
+
+export function shouldQueueNotice(
+  action: Pick<ActionEvent, "fx" | "title" | "text" | "kind" | "eventName" | "amount" | "deltas"> | null | undefined,
+): boolean {
+  if (!action) return false;
+  return !isTrivialBroadcast(action);
+}
+
+export function capNoticeQueue<T extends NoticeQueueItem & { surface?: string }>(queue: T[], max = NOTICE_QUEUE_MAX): T[] {
+  if (queue.length <= max) return queue;
+  const overlays = queue.filter((item) => item.surface === "overlay");
+  const broadcasts = queue.filter((item) => item.surface !== "overlay");
+  const overlayKeep = overlays.slice(-max);
+  const room = Math.max(0, max - overlayKeep.length);
+  const broadcastKeep = room ? broadcasts.slice(-room) : [];
+  const keep = new Set([...overlayKeep, ...broadcastKeep].map((item) => item.id));
+  return queue.filter((item) => keep.has(item.id));
+}
+
 const COMMERCE_MARKERS = ["商业风云", "帅哥秘书的谗言", "网红探店"];
 
 export function isCommerceNotice(
@@ -104,4 +152,22 @@ export function queueCountLabel(hasActive: boolean, queuedCount: number): string
 
 export function isImmediateNotice(action: Pick<ActionEvent, "fx" | "cardMode">): boolean {
   return action.fx === "cardUse" || action.cardMode === "use" || action.fx === "lotteryDraw";
+}
+
+function yuanAmountPattern(amount: number): RegExp {
+  const n = Math.abs(Math.round(amount));
+  const plain = String(n);
+  const grouped = n.toLocaleString("zh-CN").replace(/,/g, ",?");
+  return new RegExp(`¥\\s*(?:${grouped}|${plain})`);
+}
+
+/** True when the sentence already names every cash delta, so a second ±¥ line would repeat it. */
+export function cashDeltasAlreadyInText(
+  text: string | null | undefined,
+  deltas: { amount: number }[] | null | undefined,
+): boolean {
+  if (!deltas?.length) return true;
+  const blob = String(text ?? "");
+  if (!blob.includes("¥")) return false;
+  return deltas.every((delta) => yuanAmountPattern(delta.amount).test(blob));
 }
