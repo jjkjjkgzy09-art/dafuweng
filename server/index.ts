@@ -113,6 +113,7 @@ io.on("connection", (socket) => {
     "roll",
     "buy",
     "skipBuy",
+    "railTransfer",
     "upgrade",
     "skipBuild",
     "skipUpgrade",

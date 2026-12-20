@@ -23,6 +23,7 @@ const SPECIAL_FILL: Partial<Record<TileKind, string>> = {
   market: "#e6d8c6",
   tax: "#f4d6ce",
   lottery: "#f8ebbe",
+  commerce: "#f6e4c4",
   rail: "#eadff4",
 };
 

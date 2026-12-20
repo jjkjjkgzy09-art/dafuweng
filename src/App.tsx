@@ -316,6 +316,7 @@ export default function App() {
           emit("buy");
         }}
         onSkipBuy={() => emit("skipBuy")}
+        onRailTransfer={(tileId) => emit("railTransfer", tileId === null ? {} : { tileId })}
         onEndTurn={() => emit("endTurn")}
         onUpgrade={(tileId, propertyType?: PropertyKind) => emit("upgrade", { tileId, propertyType })}
         onSkipBuild={() => emit("skipBuild")}

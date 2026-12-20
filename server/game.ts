@@ -54,6 +54,7 @@ import {
 } from "../shared/stocks";
 import { PROPERTY_TYPES, buildCost, propertyCurrentValue, propertyLabel, signatureOf } from "../shared/properties";
 import { computeCityToll } from "../shared/tolls";
+import { otherRailIds, railActiveCount, railTollForOwner, tileAssetPrice } from "../shared/rails";
 import type {
   ActionEvent,
   ActionKind,
@@ -143,6 +144,8 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     upgradedThisTurn: false,
     blackMarketLandedThisTurn: false,
     blackMarketBuyLeft: 0,
+    railTransferUsedThisTurn: false,
+    railLandedByMove: false,
     focusTileId: null,
     focusTileAt: 0,
     stockGodId: null,
@@ -465,7 +468,7 @@ function alive(state: GameState): PlayerState[] {
 }
 
 function railCount(state: GameState, ownerId: string): number {
-  return RAIL_IDS.filter((id) => state.tiles[id]!.ownerId === ownerId && !state.tiles[id]!.mortgaged).length;
+  return railActiveCount(state, ownerId);
 }
 
 export function cityToll(state: GameState, tileId: number): number {
@@ -473,10 +476,44 @@ export function cityToll(state: GameState, tileId: number): number {
 }
 
 export function railToll(state: GameState, ownerId: string): number {
-  const n = railCount(state, ownerId);
-  let toll = 400 * Math.max(1, n) * n;
-  if (state.event?.id === "travel") toll *= 2;
-  return toll;
+  return railTollForOwner(state, ownerId);
+}
+
+function assetBasePrice(tileId: number): number {
+  const def = tileById(tileId);
+  return tileAssetPrice(def.kind, def.price);
+}
+
+function resetRailTransferFlags(state: GameState) {
+  state.railTransferUsedThisTurn = false;
+  state.railLandedByMove = false;
+}
+
+function playerCanTakeRailTransfer(p: PlayerState): boolean {
+  return !p.bankrupt && p.jailTurns <= 0 && p.hospitalTurns <= 0;
+}
+
+function maybeOfferRailTransfer(state: GameState, p: PlayerState): boolean {
+  if (state.phase !== "playing") return false;
+  if (state.railTransferUsedThisTurn || !state.railLandedByMove) return false;
+  if (!playerCanTakeRailTransfer(p)) return false;
+  if (tileById(p.position).kind !== "rail") return false;
+  const destinations = otherRailIds(p.position);
+  if (destinations.length === 0) return false;
+  state.pending = { type: "railTransfer", fromTileId: p.position, destinations };
+  state.turnPhase = "awaitRailTransfer";
+  log(state, `${p.name} 可选择留在 ${tileById(p.position).name}，或换乘前往另外两座高铁站。`);
+  return true;
+}
+
+function finishTurnAfterLanding(state: GameState, p: PlayerState) {
+  if (maybeOfferRailTransfer(state, p)) {
+    refreshNetWorth(state);
+    return;
+  }
+  state.pending = null;
+  state.turnPhase = "postRoll";
+  refreshNetWorth(state);
 }
 
 function stockValue(state: GameState, p: PlayerState): number {
@@ -497,7 +534,7 @@ function propertyValue(state: GameState, p: PlayerState): number {
   for (const def of TILES) {
     const rt = state.tiles[def.id]!;
     if (rt.ownerId !== p.id) continue;
-    const base = def.price ?? (def.kind === "rail" ? 2000 : 0);
+    const base = tileAssetPrice(def.kind, def.price);
     if (rt.mortgaged) v += Math.round(base * MORTGAGE_RATIO);
     else v += base + rt.level * 900;
   }
@@ -670,7 +707,7 @@ function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
     if (p.cash >= need) break;
     if (!rt.mortgaged && (t.price || t.kind === "rail")) {
       rt.mortgaged = true;
-      const base = t.price ?? 2000;
+      const base = tileAssetPrice(t.kind, t.price);
       const recovered = Math.round(base * MORTGAGE_RATIO);
       credit(p, recovered);
       const text = `资金不足，自动抵押了 ${t.name} 回笼 ${yuan(recovered)}`;
@@ -703,7 +740,7 @@ function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
     const rt = state.tiles[t.id]!;
     if (p.cash >= need) break;
     if (rt.ownerId === p.id) {
-      const base = t.price ?? 2000;
+      const base = tileAssetPrice(t.kind, t.price);
       const recovered = Math.round(base * (rt.mortgaged ? 0.2 : 0.6));
       credit(p, recovered);
       rt.ownerId = null;
@@ -1106,6 +1143,7 @@ function advanceTurn(state: GameState) {
   state.lastMove = null;
   state.upgradedThisTurn = false;
   resetBlackMarketBuy(state);
+  resetRailTransferFlags(state);
   if (wrapped) {
     if (state.round >= MAX_ROUNDS) {
       finishByNetWorth(state, `第 ${MAX_ROUNDS} 轮全部行动完毕。`);
@@ -1143,6 +1181,7 @@ function beginTurn(state: GameState) {
   if (!p || state.phase !== "playing") return;
   state.upgradedThisTurn = false;
   resetBlackMarketBuy(state);
+  resetRailTransferFlags(state);
   maybeAutoSkipLottery(state, p);
   if (p.hospitalTurns > 0) {
     p.hospitalTurns -= 1;
@@ -1264,6 +1303,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   const pos = p.position;
   const def = tileById(pos);
   const rt = state.tiles[pos]!;
+  if (fromMove && def.kind === "rail") state.railLandedByMove = true;
   focusTile(state, pos);
   let kind: ActionKind = "land";
   let title = `${actorLabel(p)} 踩中 ${def.name}`;
@@ -1386,10 +1426,11 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       break;
     }
     case "rail": {
+      const price = assetBasePrice(pos);
       if (!rt.ownerId) {
-        state.pending = { type: "buy", tileId: pos, price: 2200 };
+        state.pending = { type: "buy", tileId: pos, price };
         state.turnPhase = "awaitBuy";
-        log(state, `${p.name} 抵达 ${def.name}，可以 2,200 元买下高铁枢纽。`);
+        log(state, `${p.name} 抵达 ${def.name}，可以 ${money(price)} 买下高铁枢纽。`);
         noteAction(state, {
           kind: "land",
           actorId: p.id,
@@ -1400,24 +1441,47 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
           tileName: def.name,
           cardId: null,
           cardName: null,
-          amount: 2200,
+          amount: price,
           title: "踩中空枢纽",
-          text: `${actorLabel(p)} 抵达 ${def.name}，可以 ¥2,200 买下高铁枢纽。`,
+          text: `${actorLabel(p)} 抵达 ${def.name}，可以 ${yuan(price)} 买下高铁枢纽。`,
         });
         refreshNetWorth(state);
         return;
       }
       if (rt.ownerId !== p.id) {
         const owner = playerById(state, rt.ownerId)!;
-        const toll = railToll(state, owner.id);
-        const travelNote = state.event?.id === "travel" ? "（含黄金周出行潮 ×2）" : "";
-        charge(state, p, toll, `乘坐 ${owner.name} 的高铁（拥有 ${railCount(state, owner.id)} 座枢纽）${travelNote}`, owner);
-        kind = "rent";
-        targetId = owner.id;
-        targetName = owner.name;
-        amount = toll;
-        title = travelNote ? "高铁过路费 · 黄金周×2" : "高铁过路费";
-        text = `${actorLabel(p)} 乘坐 ${actorLabel(owner)} 的高铁（${railCount(state, owner.id)} 座枢纽），过路费 ${yuan(toll)}${travelNote} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}`;
+        if (rt.mortgaged) {
+          text = `${actorLabel(p)} 抵达 ${actorLabel(owner)} 已抵押的 ${def.name}，无需支付过路费。`;
+          log(state, `${p.name} 抵达已抵押的 ${def.name}，过路费 ¥0。`);
+        } else {
+          const toll = railToll(state, owner.id);
+          const travelNote = state.event?.id === "travel" ? "（含黄金周出行潮 ×2）" : "";
+          const paid = charge(state, p, toll, `乘坐 ${owner.name} 的高铁（拥有 ${railCount(state, owner.id)} 座枢纽）${travelNote}`, owner);
+          kind = "rent";
+          targetId = owner.id;
+          targetName = owner.name;
+          amount = toll;
+          title = travelNote ? "高铁过路费 · 黄金周×2" : "高铁过路费";
+          text = `${actorLabel(p)} 乘坐 ${actorLabel(owner)} 的高铁（${railCount(state, owner.id)} 座枢纽），过路费 ${yuan(toll)}${travelNote} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}`;
+          if (!paid) {
+            noteAction(state, {
+              kind,
+              actorId: p.id,
+              actorName: p.name,
+              targetId,
+              targetName,
+              tileId: pos,
+              tileName: def.name,
+              cardId: null,
+              cardName: null,
+              amount,
+              title: "高铁过路费不足 · 破产",
+              text: `${actorLabel(p)} 踩中 ${actorLabel(owner)} 的 ${def.name}，应付 ${yuan(toll)}，现金不足破产。`,
+            });
+            refreshNetWorth(state);
+            return;
+          }
+        }
       } else {
         text = `${actorLabel(p)} 回到自己的 ${def.name}。`;
       }
@@ -1451,6 +1515,16 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       text = lotterySalesOpen(state.round)
         ? `${actorLabel(p)} 来到超级彩票站。逢第 3/6/9… 轮开放购买 · 1~10 选号 · 3 轮后开4个号 · 40%中奖率。当前奖池 ${yuan(state.lottery.jackpot)}。`
         : `${actorLabel(p)} 来到超级彩票站。逢第 3/6/9… 轮开放购买，3 轮后开奖 · 40%中奖率。当前奖池 ${yuan(state.lottery.jackpot)}。`;
+      break;
+    case "commerce":
+      log(state, `${p.name} 踩中商业风云。即将掷个人事件骰：1–3 商业危机，4–6 商业机遇。`);
+      banner(state, {
+        title: "商业风云",
+        text: `${p.name} 踩中商业风云。个人事件骰：1–3 商业危机 / 4–6 商业机遇。本阶段先记录通知。`,
+        tone: "event",
+      });
+      title = "商业风云";
+      text = `${actorLabel(p)} 踩中商业风云。即将掷个人事件骰：1–3 商业危机，4–6 商业机遇。本阶段先通知，不卡住回合。`;
       break;
     case "market":
       drawnCards = giveCard(p, 1);
@@ -1539,9 +1613,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
     refreshNetWorth(state);
     return;
   }
-  state.pending = null;
-  state.turnPhase = "postRoll";
-  refreshNetWorth(state);
+  finishTurnAfterLanding(state, p);
 }
 
 export function startGame(state: GameState): string | null {
@@ -1553,6 +1625,7 @@ export function startGame(state: GameState): string | null {
   state.winnerId = null;
   state.upgradedThisTurn = false;
   resetBlackMarketBuy(state);
+  resetRailTransferFlags(state);
   for (const p of state.players) {
     p.cash = STARTING_CASH;
     p.position = 0;
@@ -1699,9 +1772,7 @@ export function actionBuy(state: GameState, playerId: string, accept: boolean): 
   } else {
     log(state, `${p.name} 放弃购买 ${def.name}。`);
   }
-  state.pending = null;
-  state.turnPhase = "postRoll";
-  refreshNetWorth(state);
+  finishTurnAfterLanding(state, p);
   return null;
 }
 
@@ -1724,7 +1795,9 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.upgradedThisTurn) return "本回合已经升级过 1 次，下回合再升哦";
-  if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitPay") return "请先完成当前决定";
+  if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitPay" || state.turnPhase === "awaitRailTransfer") {
+    return "请先完成当前决定";
+  }
   const def = tileById(tileId);
   const rt = state.tiles[tileId];
   if (!rt || def.kind !== "city") return "只能升级城市";
@@ -1779,6 +1852,63 @@ export function actionSkipUpgrade(state: GameState, playerId: string): string | 
   log(state, `${p.name} 暂不升级 ${tileById(p.position).name}。`);
   state.pending = null;
   state.turnPhase = "postRoll";
+  return null;
+}
+
+export function actionRailTransfer(state: GameState, playerId: string, destTileId: number | null): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "awaitRailTransfer" || !state.pending || state.pending.type !== "railTransfer") {
+    return "现在不能换乘";
+  }
+  if (state.railTransferUsedThisTurn) return "本回合已经换乘过";
+  const fromTileId = state.pending.fromTileId;
+  if (p.position !== fromTileId) return "只能从当前高铁站换乘";
+  if (destTileId === null || destTileId === fromTileId) {
+    log(state, `${p.name} 留在 ${tileById(fromTileId).name}。`);
+    noteAction(state, {
+      kind: "land",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId: fromTileId,
+      tileName: tileById(fromTileId).name,
+      cardId: null,
+      cardName: null,
+      amount: 0,
+      title: "留在当前车站",
+      text: `${actorLabel(p)} 选择留在 ${tileById(fromTileId).name}。`,
+    });
+    state.pending = null;
+    state.turnPhase = "postRoll";
+    refreshNetWorth(state);
+    return null;
+  }
+  if (!state.pending.destinations.includes(destTileId) || tileById(destTileId).kind !== "rail") {
+    return "只能换乘到另外两座高铁站";
+  }
+  state.railTransferUsedThisTurn = true;
+  state.railLandedByMove = false;
+  const from = p.position;
+  p.position = destTileId;
+  state.lastMove = { playerId: p.id, from, to: destTileId, path: [destTileId] };
+  log(state, `${p.name} 乘坐高铁从 ${tileById(from).name} 直达 ${tileById(destTileId).name}，不经过中间格，也不领取起点薪水。`);
+  noteAction(state, {
+    kind: "land",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId: destTileId,
+    tileName: tileById(destTileId).name,
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title: "高铁换乘",
+    text: `${actorLabel(p)} 从 ${tileById(from).name} 换乘直达 ${tileById(destTileId).name}。`,
+  });
+  resolveLanding(state, p, false);
   return null;
 }
 
@@ -1899,7 +2029,7 @@ export function actionUseCard(
     const rt = state.tiles[tileId]!;
     if (td.kind !== "city" && td.kind !== "rail") return "只能征收地产";
     if (!rt.ownerId || rt.ownerId === p.id) return "请选择对手的地产";
-    const price = propertyCurrentValue(td.name, td.price ?? 2200, rt.level, rt.propertyType);
+    const price = propertyCurrentValue(td.name, tileAssetPrice(td.kind, td.price), rt.level, rt.propertyType);
     if (p.cash < price) return "现金不足，无法征地";
     const owner = playerById(state, rt.ownerId)!;
     consume();
@@ -2249,7 +2379,7 @@ export function actionMortgage(state: GameState, playerId: string, tileId: numbe
   const def = tileById(tileId);
   const rt = state.tiles[tileId];
   if (!rt || rt.ownerId !== p.id) return "这不是你的地";
-  const base = def.price ?? 2200;
+  const base = tileAssetPrice(def.kind, def.price);
   if (on) {
     if (rt.mortgaged) return "已经抵押";
     if (rt.level > 0) return "请先卖掉建筑";
@@ -2302,6 +2432,7 @@ export function actionEndTurn(state: GameState, playerId: string): string | null
   if (typeof p === "string") return p;
   if (state.turnPhase === "awaitBuy") return "请先决定是否买地";
   if (state.turnPhase === "awaitBuild") return "请先选择房产类型或暂不建造";
+  if (state.turnPhase === "awaitRailTransfer") return "请先决定是否换乘高铁";
   if (state.turnPhase === "awaitUpgrade") {
     state.pending = null;
     state.turnPhase = "postRoll";

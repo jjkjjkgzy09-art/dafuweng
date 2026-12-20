@@ -12,6 +12,7 @@ import {
   actionLotterySkip,
   actionMortgage,
   actionPayJail,
+  actionRailTransfer,
   actionRoll,
   actionSkipBuild,
   actionSkipUpgrade,
@@ -195,6 +196,12 @@ export class RoomManager {
         return actionBuy(s, playerId, true);
       case "skipBuy":
         return actionBuy(s, playerId, false);
+      case "railTransfer":
+        return actionRailTransfer(
+          s,
+          playerId,
+          payload.tileId === undefined || payload.tileId === null ? null : Number(payload.tileId),
+        );
       case "upgrade":
         return actionUpgrade(s, playerId, Number(payload.tileId), payload.propertyType as PropertyKind | undefined);
       case "skipBuild":

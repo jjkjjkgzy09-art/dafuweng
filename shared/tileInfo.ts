@@ -10,6 +10,7 @@ import {
   TAX_TILE_RATE,
 } from "./constants";
 import { PROPERTY_TYPES, signatureOf } from "./properties";
+import { RAIL_PRICE, railTollRuleText, railTransferRuleText } from "./rails";
 import type { TileDef, TileKind } from "./types";
 
 const KIND_ICON: Record<TileKind, string> = {
@@ -20,6 +21,7 @@ const KIND_ICON: Record<TileKind, string> = {
   swan: "⚡",
   stock: "📈",
   lottery: "🎟️",
+  commerce: "💼",
   market: "🛒",
   tax: "🏛️",
   hospital: "🏥",
@@ -35,6 +37,7 @@ const KIND_CATEGORY: Record<TileKind, string> = {
   swan: "全服大事件",
   stock: "A股交易所",
   lottery: "超级彩票站",
+  commerce: "商业风云",
   market: "黑市道具店",
   tax: "税务局",
   hospital: "医院",
@@ -60,7 +63,9 @@ export function tileRuleText(def: TileDef): string {
       return `空地可买下。买地后可选 ${types}。踩中别人的城要付过路费；只有回到自家同一块地才能升级。城市限定：${sig ? `${sig.icon}${sig.name} — ${sig.desc}` : "该城有独家招牌建筑。"}`;
     }
     case "rail":
-      return `${def.name}是高铁枢纽。空枢纽可花 ¥2,200 买下。踩中别人的枢纽要付过路费：对方拥有的枢纽越多，过路费越高。黄金周出行潮时枢纽过路费翻倍。买下后也可作为快速换乘点理解：枢纽连成网，走遍全国更方便收租。`;
+      return `${def.name}是高铁枢纽。空枢纽可花 ¥${RAIL_PRICE.toLocaleString("zh-CN")} 买下。${railTollRuleText()}${railTransferRuleText()}`;
+    case "commerce":
+      return "踩中商业风云后，即将掷出个人事件骰：1–3 为商业危机，4–6 为商业机遇。本阶段先记录并通知，不会卡住回合。完整 12 事件池将在后续阶段实装。彩票仍按每 3 轮开奖，不依赖棋盘彩票格。";
     case "chance":
       return "踩中命运奇遇会随机触发：摸到机会卡、捡到红包、破财、被送回起点领薪，或连抽两张卡。";
     case "swan":
