@@ -2,10 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import type { AvatarId, CardId, ClientGameView, PropertyKind, StockSymbol } from "../shared/types";
 import { sfx, setMuted, unlockAudio } from "./audio";
-import { createRoom, createSocket, joinRoom, loadSession, reconnectSession, saveSession } from "./net";
+import {
+  createRoom,
+  createSocket,
+  joinRoom,
+  leaveRoom,
+  loadSession,
+  reconnectSession,
+  roomCodeFromUrl,
+  saveSession,
+  clearSavedSession,
+} from "./net";
 import { PixelBoard, type CameraCommand } from "./scene/PixelBoard";
 import { DICE_FX_MS } from "../shared/constants";
 import { copyText, wechatInviteText } from "./share";
+import { SpecialEffectOverlay } from "./components/SpecialEffectOverlay";
 import { GameHud } from "./ui/GameHud";
 import { Lobby, RoomLobby } from "./ui/Lobby";
 
@@ -14,7 +25,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("暴富小能手");
   const [avatar, setAvatar] = useState<AvatarId>("panda");
-  const [code, setCode] = useState(() => new URLSearchParams(location.search).get("room")?.toUpperCase() ?? "");
+  const [code, setCode] = useState(() => roomCodeFromUrl());
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [state, setState] = useState<ClientGameView | null>(null);
@@ -25,6 +36,7 @@ export default function App() {
   const [diceFx, setDiceFx] = useState<{ a: number; b: number; total: number } | null>(null);
   const [holdHop, setHoldHop] = useState(false);
   const diceKeyRef = useRef("");
+  const ignoreRoomStateRef = useRef(false);
 
   const youId = state?.youId ?? "";
 
@@ -61,6 +73,7 @@ export default function App() {
     socketRef.current = socket;
     socket.on("connect", () => setReady(true));
     socket.on("state", (s: ClientGameView) => {
+      if (ignoreRoomStateRef.current) return;
       setState(s);
       const last = s.chat[s.chat.length - 1];
       if (last && (last.kind === "taunt" || last.kind === "chat") && last.playerId !== "system") {
@@ -82,10 +95,18 @@ export default function App() {
       setTimeout(() => setToast(""), 2200);
     });
 
-    const session = loadSession();
     const tryReconnect = () => {
+      if (ignoreRoomStateRef.current) return;
+      const session = loadSession();
       if (!session) return;
+      const urlRoom = roomCodeFromUrl();
+      if (urlRoom && session.roomCode.toUpperCase() !== urlRoom) {
+        clearSavedSession();
+        setCode(urlRoom);
+        return;
+      }
       void reconnectSession(socket, session.token).then((res) => {
+        if (ignoreRoomStateRef.current) return;
         if (res.ok && res.state && res.session) {
           saveSession(res.session);
           setState(res.state);
@@ -119,6 +140,7 @@ export default function App() {
       setError(res.error ?? "创建失败");
       return;
     }
+    ignoreRoomStateRef.current = false;
     saveSession(res.session);
     setState(res.state);
     setError("");
@@ -132,9 +154,29 @@ export default function App() {
       setError(res.error ?? "加入失败");
       return;
     }
+    ignoreRoomStateRef.current = false;
     saveSession(res.session);
     setState(res.state);
     setError("");
+  };
+
+  const exitToLobby = async () => {
+    ignoreRoomStateRef.current = true;
+    saveSession(null);
+    setState(null);
+    setCode("");
+    setSelectedTile(null);
+    setCameraCmd(null);
+    setDiceFx(null);
+    setHoldHop(false);
+    setError("");
+    if (socketRef.current) {
+      try {
+        await leaveRoom(socketRef.current);
+      } catch {
+        /* ignore */
+      }
+    }
   };
 
   const copyWechatInvite = async (roomCode?: string) => {
@@ -201,6 +243,7 @@ export default function App() {
           onRemoveBot={(id) => emit("removeBot", { botId: id })}
           onStart={() => emit("startGame")}
           onCopy={() => void copyWechatInvite(state.roomCode)}
+          onLeave={() => void exitToLobby()}
         />
         {lobbyToast}
       </>
@@ -219,6 +262,7 @@ export default function App() {
           cameraCmd={cameraCmd}
         />
       </div>
+      <SpecialEffectOverlay state={state} />
       <GameHud
         state={state}
         youId={youId}
@@ -254,6 +298,8 @@ export default function App() {
         onTaunt={(text) => emit("taunt", { text })}
         onSelectTile={(id) => setSelectedTile(id)}
         onCopyWechat={() => void copyWechatInvite(state.roomCode)}
+        onEndGame={() => emit("endGame")}
+        onLeaveRoom={() => void exitToLobby()}
       />
     </div>
   );

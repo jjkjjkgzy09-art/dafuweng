@@ -10,6 +10,10 @@ export const PARKING_TILE = 24;
 export const PARKING_FEE = 1000;
 export const LOTTERY_TICKET_PRICE = 200;
 export const LOTTERY_DRAW_EVERY = 2;
+
+export function lotterySalesOpen(round: number): boolean {
+  return round % 2 === 1;
+}
 export const LOTTERY_BASE_JACKPOT = 3000;
 export const LOTTERY_MIN = 1;
 export const LOTTERY_MAX = 10;

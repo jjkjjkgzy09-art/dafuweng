@@ -5,6 +5,7 @@ import { AI_DELAY_MS, HOP_MS_PER_TILE, TURN_TIMEOUT_MS } from "../shared/constan
 import {
   actionBuy,
   actionBuyCard,
+  actionEndGame,
   actionEndTurn,
   actionLoan,
   actionLottery,
@@ -230,6 +231,8 @@ export class RoomManager {
         return actionPayJail(s, playerId);
       case "endTurn":
         return actionEndTurn(s, playerId);
+      case "endGame":
+        return actionEndGame(s, playerId);
       case "chat":
         addChat(s, playerId, String(payload.text ?? ""), "chat");
         return null;
@@ -271,6 +274,36 @@ export class RoomManager {
         this.schedule(room);
       }, TURN_TIMEOUT_MS);
     }
+  }
+
+  leave(room: Room, playerId: string) {
+    const player = room.state.players.find((p) => p.id === playerId);
+    if (!player) return;
+    for (const [token, session] of [...room.sessions.entries()]) {
+      if (session.playerId === playerId) {
+        room.sessions.delete(token);
+        this.tokenIndex.delete(token);
+      }
+    }
+    for (const [socketId, pid] of [...room.sockets.entries()]) {
+      if (pid === playerId) room.sockets.delete(socketId);
+    }
+    if (room.state.phase === "lobby") {
+      room.state.players = room.state.players.filter((p) => p.id !== playerId);
+      if (room.state.hostId === playerId) {
+        const nextHost = room.state.players.find((p) => !p.isBot) ?? room.state.players[0];
+        if (nextHost) {
+          room.state.hostId = nextHost.id;
+          nextHost.isHost = true;
+        }
+      }
+      if (!room.state.players.some((p) => !p.isBot)) {
+        this.rooms.delete(room.code);
+      }
+      return;
+    }
+    player.connected = false;
+    player.isBot = true;
   }
 
   view(room: Room): GameState {

@@ -91,6 +91,7 @@ export function RoomLobby({
   onRemoveBot,
   onStart,
   onCopy,
+  onLeave,
 }: {
   state: ClientGameView;
   youId: string;
@@ -98,6 +99,7 @@ export function RoomLobby({
   onRemoveBot: (id: string) => void;
   onStart: () => void;
   onCopy: () => void;
+  onLeave: () => void;
 }) {
   const me = state.players.find((p) => p.id === youId);
   const isHost = state.hostId === youId;
@@ -166,6 +168,9 @@ export function RoomLobby({
         ) : (
           <p>等待房主开始… 你是 {me?.name}</p>
         )}
+        <button data-testid="leave-room" onClick={onLeave}>
+          退出回到大厅
+        </button>
       </div>
     </div>
   );

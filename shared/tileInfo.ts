@@ -64,11 +64,11 @@ export function tileRuleText(def: TileDef): string {
     case "chance":
       return "踩中命运奇遇会随机触发：摸到机会卡、捡到红包、破财、被送回起点领薪，或连抽两张卡。";
     case "swan":
-      return "踩中⚡全服大事件会立刻触发全场冲击：可能被盗刷扣钱、住院、建筑被台风掀掉一层、送进监狱，或引发局部股灾。全服大事件格对所有玩家生效同一套规则。";
+      return "踩中⚡全服大事件会立刻抽出一张全服事件卡：楼市暴涨、严查豪门、股灾熔断、全民消费券、政策大礼包或黄金周出行潮。效果对全场生效。";
     case "stock":
       return "踩中 A股交易所后，可以买卖股票，也可以尝试 3 倍杠杆。杠杆赚钱快，爆仓也快。";
     case "lottery":
-      return `超级彩票站。1~10 选 1 个号，每轮可花 ¥${LOTTERY_TICKET_PRICE} 买一张。每 ${LOTTERY_DRAW_EVERY} 轮开 4 个中奖号，中奖率 40%。多张中奖均分奖池，无人中奖则奖池滚存。`;
+      return `超级彩票站。单轮（第 1、3、5… 轮）可花 ¥${LOTTERY_TICKET_PRICE} 买 1 张，1~10 选号。双轮为开奖轮，暂停售票，开出 ${LOTTERY_DRAW_EVERY} 轮周期内的 4 个中奖号，中奖率 40%。多张中奖均分奖池，无人中奖则奖池滚存。`;
     case "market":
       return "踩中黑市道具店会顺手摸到一张机会卡，还可以再花 ¥600 抽一张。机会卡要在自己掷骰前使用。";
     case "tax":

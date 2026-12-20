@@ -4,6 +4,7 @@ export interface CardDef {
   id: CardId;
   name: string;
   desc: string;
+  icon: string;
   needsTarget: boolean;
   needsTile: boolean;
   needsDice: boolean;
@@ -14,6 +15,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "roadblock",
     name: "路障卡",
     desc: "在前方格子放置路障，经过者强制停步。",
+    icon: "🚧",
     needsTarget: false,
     needsTile: true,
     needsDice: false,
@@ -22,6 +24,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "bomb",
     name: "地雷/炸弹卡",
     desc: "埋雷！踩中炸进医院 2 回合，并爆出金币。",
+    icon: "💣",
     needsTarget: false,
     needsTile: true,
     needsDice: false,
@@ -30,6 +33,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "equalize",
     name: "均贫卡",
     desc: "选中对手或全场，强行平分现金。首富瞬间破防！",
+    icon: "⚖️",
     needsTarget: true,
     needsTile: false,
     needsDice: false,
@@ -38,6 +42,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "forcebuy",
     name: "强买卡",
     desc: "以原价强行抢购对手的一块城市地产。",
+    icon: "🏠",
     needsTarget: false,
     needsTile: true,
     needsDice: false,
@@ -46,6 +51,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "demolish",
     name: "拆迁卡",
     desc: "直接炸掉对手一座高楼，建筑降一级。",
+    icon: "💥",
     needsTarget: false,
     needsTile: true,
     needsDice: false,
@@ -54,6 +60,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "tax",
     name: "查税卡",
     desc: "举报对手，强制其上交 25% 现金。",
+    icon: "🧾",
     needsTarget: true,
     needsTile: false,
     needsDice: false,
@@ -62,6 +69,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "remote",
     name: "遥控骰子",
     desc: "自选 1–6 点，精准落点！",
+    icon: "🎲",
     needsTarget: false,
     needsTile: false,
     needsDice: true,
@@ -70,6 +78,7 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "stay",
     name: "停留卡",
     desc: "让目标下回合原地再触发一次当前格。",
+    icon: "📌",
     needsTarget: true,
     needsTile: false,
     needsDice: false,
@@ -78,11 +87,22 @@ export const CARDS: Record<CardId, CardDef> = {
     id: "scapegoat",
     name: "嫁祸卡",
     desc: "将下一次负面效果或住院转嫁给指定对手。",
+    icon: "🐐",
     needsTarget: true,
     needsTile: false,
     needsDice: false,
   },
 };
+
+export function cardIconOf(cardId: CardId | null | undefined): string | null {
+  if (!cardId) return null;
+  return CARDS[cardId]?.icon ?? "🃏";
+}
+
+export function cardDescOf(cardId: CardId | null | undefined): string | null {
+  if (!cardId) return null;
+  return CARDS[cardId]?.desc ?? null;
+}
 
 export const CARD_IDS = Object.keys(CARDS) as CardId[];
 

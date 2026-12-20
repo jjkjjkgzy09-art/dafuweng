@@ -16,6 +16,7 @@ import {
   LOTTERY_MIN,
   LOTTERY_TICKET_PRICE,
   LOTTERY_WIN_COUNT,
+  lotterySalesOpen,
   MARKET_CARD_PRICE,
   MAX_BUILDING_LEVEL,
   MAX_ROUNDS,
@@ -33,7 +34,8 @@ import {
   UNMORTGAGE_INTEREST,
 } from "../shared/constants";
 import { RAIL_IDS, TILES, regionTiles, tileById } from "../shared/board";
-import { CARDS, randomCard } from "../shared/cards";
+import { CARDS, cardDescOf, cardIconOf, randomCard } from "../shared/cards";
+import { GLOBAL_EVENT_CARDS } from "../shared/events";
 import { emptyHoldings, initialStocks } from "../shared/stocks";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../shared/properties";
 import { computeCityToll } from "../shared/tolls";
@@ -49,6 +51,7 @@ import type {
   LogEntry,
   PlayerState,
   PropertyKind,
+  SpecialFxKind,
   StockSymbol,
   TileRuntime,
 } from "../shared/types";
@@ -83,15 +86,6 @@ function pick<T>(arr: T[]): T {
 function money(n: number): string {
   return `${Math.round(n).toLocaleString("zh-CN")} 元`;
 }
-
-const GLOBAL_EVENTS = [
-  { id: "boom", name: "楼市暴涨", text: "地标过路费翻倍！踩一次可能直接破产。", rounds: 2 },
-  { id: "richtax", name: "严查豪门", text: "首富立刻补税 30% 现金！", rounds: 0 },
-  { id: "crash", name: "股灾熔断", text: "全市场暴跌，杠杆玩家小心爆仓！", rounds: 1 },
-  { id: "coupon", name: "全民消费券", text: "每位玩家领取 1,200 元消费券。", rounds: 0 },
-  { id: "policy", name: "政策大礼包", text: "每位玩家随机获得一张道具卡。", rounds: 0 },
-  { id: "travel", name: "黄金周出行潮", text: "高铁枢纽过路费本轮翻倍。", rounds: 1 },
-];
 
 export function createLobbyState(roomCode: string, hostId: string): GameState {
   return {
@@ -188,16 +182,134 @@ function takeDeltas(state: GameState): CashDelta[] {
 
 function noteAction(
   state: GameState,
-  partial: Omit<ActionEvent, "id" | "at" | "deltas"> & { deltas?: CashDelta[] },
+  partial: Omit<
+    ActionEvent,
+    "id" | "at" | "deltas" | "cardIcon" | "cardDesc" | "fx" | "fxTitle" | "fxText" | "eventId" | "eventName"
+  > & {
+    deltas?: CashDelta[];
+    cardIcon?: string | null;
+    cardDesc?: string | null;
+    fx?: SpecialFxKind | null;
+    fxTitle?: string | null;
+    fxText?: string | null;
+    eventId?: string | null;
+    eventName?: string | null;
+  },
 ) {
+  const cardId = partial.cardId ?? null;
   const event: ActionEvent = {
     ...partial,
+    cardId,
+    cardName: partial.cardName ?? (cardId ? CARDS[cardId].name : null),
+    cardIcon: partial.cardIcon ?? cardIconOf(cardId),
+    cardDesc: partial.cardDesc ?? cardDescOf(cardId),
+    fx: partial.fx ?? null,
+    fxTitle: partial.fxTitle ?? null,
+    fxText: partial.fxText ?? null,
+    eventId: partial.eventId ?? null,
+    eventName: partial.eventName ?? null,
     id: uid("act"),
     at: Date.now(),
     deltas: partial.deltas ?? takeDeltas(state),
   };
   state.lastAction = event;
   state.actionFeed = [...state.actionFeed.slice(-24), event];
+}
+
+function noteCardDraw(state: GameState, p: PlayerState, cardId: CardId, source: string) {
+  const def = CARDS[cardId];
+  noteAction(state, {
+    kind: "card",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId: p.position,
+    tileName: tileById(p.position).name,
+    cardId,
+    cardName: def.name,
+    cardIcon: def.icon,
+    cardDesc: def.desc,
+    amount: 0,
+    title: `${p.name} 抽中机会卡`,
+    text: `${actorLabel(p)} ${source}「${def.icon}${def.name}」：${def.desc}`,
+    fx: "cardDraw",
+    fxTitle: `${def.icon} ${def.name}`,
+    fxText: def.desc,
+    deltas: [],
+  });
+}
+
+function noteBlackMarket(state: GameState, p: PlayerState) {
+  noteAction(state, {
+    kind: "land",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId: p.position,
+    tileName: tileById(p.position).name,
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title: "地下黑市",
+    text: `${actorLabel(p)} 踏入黑市道具店，暗影交易开启。`,
+    fx: "blackmarket",
+    fxTitle: "🕶️ 地下黑市 · 暗影交易开启",
+    fxText: `${p.name} 踏入黑市，可继续花 600 元抽卡。`,
+    deltas: [],
+  });
+}
+
+function noteJail(state: GameState, p: PlayerState, reason: string) {
+  noteAction(state, {
+    kind: "event",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId: JAIL_TILE,
+    tileName: "监狱",
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title: "锒铛入狱",
+    text: `${actorLabel(p)} ${reason}，需掷出双数出狱。`,
+    fx: "jail",
+    fxTitle: "⛓️ 锒铛入狱！",
+    fxText: `${p.name} ${reason}。需掷出双数出狱。`,
+    deltas: [],
+  });
+}
+
+function noteGlobalEvent(
+  state: GameState,
+  p: PlayerState | null,
+  title: string,
+  text: string,
+  tileId: number | null,
+  eventId: string,
+  eventName: string,
+) {
+  noteAction(state, {
+    kind: "event",
+    actorId: p?.id ?? "system",
+    actorName: p?.name ?? "系统",
+    targetId: null,
+    targetName: null,
+    tileId,
+    tileName: tileId !== null ? tileById(tileId).name : "全服大事件",
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title,
+    text,
+    fx: "globalEvent",
+    fxTitle: title,
+    fxText: text,
+    eventId,
+    eventName,
+  });
 }
 
 function actorLabel(p: PlayerState): string {
@@ -228,7 +340,7 @@ function markLotteryPrompted(p: PlayerState, round: number) {
 
 function maybeAutoSkipLottery(state: GameState, p: PlayerState) {
   if (p.lotteryPromptedRound === state.round) return;
-  if (p.cash < LOTTERY_TICKET_PRICE) markLotteryPrompted(p, state.round);
+  if (!lotterySalesOpen(state.round)) markLotteryPrompted(p, state.round);
 }
 
 function chatSys(state: GameState, text: string) {
@@ -426,7 +538,7 @@ export function drawLotteryNumbers(): number[] {
   return picked.sort((a, b) => a - b);
 }
 
-function finishByNetWorth(state: GameState, reason: string) {
+function finishByNetWorth(state: GameState, reason: string, title = "第 100 轮强制结算") {
   refreshNetWorth(state);
   const ranked = [...state.players].sort((a, b) => {
     if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
@@ -440,8 +552,8 @@ function finishByNetWorth(state: GameState, reason: string) {
   const board = ranked
     .map((p, i) => `${i + 1}. ${p.name} 身家 ${yuan(p.netWorth)}`)
     .join(" · ");
-  banner(state, { title: "第 100 轮强制结算", text: `${reason} 冠军 ${winner?.name ?? "—"}！${board}`, tone: "jackpot" });
-  log(state, `第 ${MAX_ROUNDS} 轮结束，按身家结算：${board}`);
+  banner(state, { title, text: `${reason} 冠军 ${winner?.name ?? "—"}！${board}`, tone: "jackpot" });
+  log(state, `${title}，按身家结算：${board}`);
   noteAction(state, {
     kind: "event",
     actorId: winner?.id ?? "system",
@@ -453,9 +565,27 @@ function finishByNetWorth(state: GameState, reason: string) {
     cardId: null,
     cardName: null,
     amount: winner?.netWorth ?? 0,
-    title: "第 100 轮强制结算",
+    title,
     text: board,
   });
+}
+
+export function canEndGame(state: GameState, playerId: string): boolean {
+  if (state.phase !== "playing") return false;
+  const player = playerById(state, playerId);
+  if (!player || player.isBot) return false;
+  if (playerId === state.hostId) return true;
+  const humans = state.players.filter((p) => !p.isBot);
+  return humans.length <= 1;
+}
+
+export function actionEndGame(state: GameState, playerId: string): string | null {
+  if (state.phase === "ended") return "对局已经结束";
+  if (state.phase !== "playing") return "对局尚未开始";
+  if (!canEndGame(state, playerId)) return "只有房主或单人局可以提前结算";
+  const actor = playerById(state, playerId);
+  finishByNetWorth(state, `${actor?.name ?? "玩家"} 提前结束本局。`, "提前结算");
+  return null;
 }
 
 function sendHospital(state: GameState, p: PlayerState, why: string) {
@@ -476,8 +606,14 @@ function sendHospital(state: GameState, p: PlayerState, why: string) {
   log(state, `${p.name} ${why}，住院 ${HOSPITAL_TURNS} 回合。`);
 }
 
-function giveCard(p: PlayerState, n = 1) {
-  for (let i = 0; i < n; i++) p.cards.push(randomCard());
+function giveCard(p: PlayerState, n = 1): CardId[] {
+  const drawn: CardId[] = [];
+  for (let i = 0; i < n; i++) {
+    const card = randomCard();
+    p.cards.push(card);
+    drawn.push(card);
+  }
+  return drawn;
 }
 
 function tickStocks(state: GameState, crash = false) {
@@ -591,12 +727,13 @@ function drawLottery(state: GameState) {
   state.lottery.nextDrawRound = state.round + LOTTERY_DRAW_EVERY;
 }
 
-function applyGlobalEvent(state: GameState) {
-  const ev = pick(GLOBAL_EVENTS);
+function applyGlobalEvent(state: GameState, actor?: PlayerState | null, tileId: number | null = null) {
+  const ev = pick(GLOBAL_EVENT_CARDS);
   state.event = { id: ev.id, name: ev.name, text: ev.text, roundsLeft: ev.rounds };
   banner(state, { title: `全服头条 · ${ev.name}`, text: ev.text, tone: "event" });
   log(state, `全服大事件：${ev.name} — ${ev.text}`);
   chatSys(state, `📰 ${ev.name}：${ev.text}`);
+  resetDeltas(state);
   if (ev.id === "boom") state.landmarkTollMult = 2;
   if (ev.id === "richtax") {
     const rich = [...alive(state)].sort((a, b) => b.cash - a.cash)[0];
@@ -609,6 +746,15 @@ function applyGlobalEvent(state: GameState) {
   if (ev.id === "policy") {
     for (const p of alive(state)) giveCard(p, 1);
   }
+  noteGlobalEvent(
+    state,
+    actor ?? currentPlayer(state) ?? null,
+    `⚠️ 全服大事件触发！${ev.name}`,
+    ev.impact,
+    tileId,
+    ev.id,
+    ev.name,
+  );
 }
 
 function advanceTurn(state: GameState) {
@@ -645,7 +791,7 @@ function advanceTurn(state: GameState) {
         }
       }
     }
-    if (state.round >= state.lottery.nextDrawRound) drawLottery(state);
+    if (state.round % 2 === 0) drawLottery(state);
     if (state.event) {
       state.event.roundsLeft -= 1;
       if (state.event.roundsLeft <= 0) {
@@ -716,57 +862,37 @@ function moveAlong(state: GameState, p: PlayerState, steps: number): { path: num
   return { path, stoppedByBlock };
 }
 
-function resolveChance(state: GameState, p: PlayerState) {
+function resolveChance(state: GameState, p: PlayerState): CardId[] {
   const roll = Math.random();
   if (roll < 0.28) {
-    giveCard(p, 1);
-    log(state, `${p.name} 奇遇摸到一张道具卡：${CARDS[p.cards[p.cards.length - 1]!].name}。`);
-  } else if (roll < 0.48) {
+    const drawn = giveCard(p, 1);
+    log(state, `${p.name} 奇遇摸到一张道具卡：${CARDS[drawn[0]!].name}。`);
+    return drawn;
+  }
+  if (roll < 0.48) {
     const gain = randInt(600, 1800);
     credit(p, gain, state);
     log(state, `${p.name} 捡到红包 ${money(gain)}。`);
-  } else if (roll < 0.62) {
+    return [];
+  }
+  if (roll < 0.62) {
     charge(state, p, randInt(400, 1200), "奇遇破财", null);
-  } else if (roll < 0.74) {
+    return [];
+  }
+  if (roll < 0.74) {
     p.position = 0;
     credit(p, PASS_START_SALARY, state);
     log(state, `${p.name} 被奇遇送回起点并领薪。`);
-  } else if (roll < 0.86) {
-    giveCard(p, 2);
+    return [];
+  }
+  if (roll < 0.86) {
+    const drawn = giveCard(p, 2);
     log(state, `${p.name} 奇遇连抽两张道具卡！`);
-  } else {
-    log(state, `${p.name} 抽到优惠券，下次升级半价（本回合立即获得 500 元）。`);
-    credit(p, 500, state);
+    return drawn;
   }
-}
-
-function resolveSwan(state: GameState, p: PlayerState) {
-  const roll = Math.random();
-  if (roll < 0.25) {
-    charge(state, p, Math.max(800, p.cash * 0.15), "遭遇全服大事件：账户被盗刷", null);
-  } else if (roll < 0.45) {
-    sendHospital(state, p, "全服大事件飞来横祸");
-  } else if (roll < 0.65) {
-    const owned = TILES.filter((t) => state.tiles[t.id]!.ownerId === p.id && state.tiles[t.id]!.level > 0);
-    if (owned.length) {
-      const t = pick(owned);
-      state.tiles[t.id]!.level -= 1;
-      if (state.tiles[t.id]!.level <= 0) state.tiles[t.id]!.propertyType = null;
-      log(state, `全服大事件：${p.name} 的 ${t.name} 被台风掀掉一层！`);
-      focusTile(state, t.id);
-    } else {
-      charge(state, p, 1000, "全服大事件罚款", null);
-    }
-  } else if (roll < 0.8) {
-    p.jailTurns = JAIL_TURNS;
-    p.position = JAIL_TILE;
-    log(state, `${p.name} 被全服大事件送进监狱，需摇骰子出狱。`);
-    focusTile(state, JAIL_TILE);
-  } else {
-    tickStocks(state, true);
-    log(state, `全服大事件引发局部股灾！`);
-  }
-  banner(state, { title: "全服大事件", text: `${p.name} 踩中⚡全服大事件格！`, tone: "event" });
+  log(state, `${p.name} 抽到优惠券，下次升级半价（本回合立即获得 500 元）。`);
+  credit(p, 500, state);
+  return [];
 }
 
 function canUpgradeHere(state: GameState, p: PlayerState, tileId: number): boolean {
@@ -811,6 +937,9 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   let targetId: string | null = null;
   let targetName: string | null = null;
   let amount = 0;
+  let drawnCards: CardId[] = [];
+  let landedSwan = false;
+  let landedMarket = false;
 
   if (rt.trap === "bomb") {
     rt.trap = null;
@@ -960,15 +1089,18 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       break;
     }
     case "chance":
-      resolveChance(state, p);
+      drawnCards = resolveChance(state, p);
       title = "命运奇遇";
-      text = `${actorLabel(p)} 踩中命运奇遇，效果已结算。`;
+      text = drawnCards.length
+        ? `${actorLabel(p)} 踩中命运奇遇，抽中 ${drawnCards.map((id) => CARDS[id].name).join("、")}。`
+        : `${actorLabel(p)} 踩中命运奇遇，效果已结算。`;
       break;
     case "swan":
-      resolveSwan(state, p);
+      applyGlobalEvent(state, p, pos);
+      landedSwan = true;
       kind = "event";
-      title = "全服大事件";
-      text = `${actorLabel(p)} 踩中⚡全服大事件格，冲击已结算。`;
+      title = state.event?.name ?? "全服大事件";
+      text = state.event?.text ?? `${actorLabel(p)} 踩中⚡全服大事件格。`;
       break;
     case "stock":
       log(state, `${p.name} 来到 A股交易所，可以交易股票。`);
@@ -976,12 +1108,16 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       break;
     case "lottery":
       log(state, `${p.name} 来到超级彩票站，奖池 ${money(state.lottery.jackpot)}。`);
-      text = `${actorLabel(p)} 来到超级彩票站。1~10 选号 · 每2轮开4个号 · 40%中奖率。当前奖池 ${yuan(state.lottery.jackpot)}。`;
+      text = lotterySalesOpen(state.round)
+        ? `${actorLabel(p)} 来到超级彩票站。单轮可买票 · 1~10 选号 · 双轮开4个号 · 40%中奖率。当前奖池 ${yuan(state.lottery.jackpot)}。`
+        : `${actorLabel(p)} 来到超级彩票站。双轮为开奖轮，暂停售票 · 下个单轮开放购买。当前奖池 ${yuan(state.lottery.jackpot)}。`;
       break;
     case "market":
-      giveCard(p, 1);
-      log(state, `${p.name} 逛黑市，顺手摸到 ${CARDS[p.cards[p.cards.length - 1]!].name}。`);
-      text = `${actorLabel(p)} 逛黑市，摸到「${CARDS[p.cards[p.cards.length - 1]!].name}」。`;
+      drawnCards = giveCard(p, 1);
+      landedMarket = true;
+      log(state, `${p.name} 逛黑市，顺手摸到 ${CARDS[drawnCards[0]!].name}。`);
+      title = "黑市道具店";
+      text = `${actorLabel(p)} 逛黑市，摸到「${CARDS[drawnCards[0]!].name}」。`;
       break;
     case "tax": {
       const tax = Math.max(TAX_TILE_MIN, Math.round(p.cash * TAX_TILE_RATE));
@@ -1034,20 +1170,27 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
     }
   }
   void fromMove;
-  noteAction(state, {
-    kind,
-    actorId: p.id,
-    actorName: p.name,
-    targetId,
-    targetName,
-    tileId: pos,
-    tileName: def.name,
-    cardId: null,
-    cardName: null,
-    amount,
-    title,
-    text,
-  });
+  if (landedMarket) {
+    noteBlackMarket(state, p);
+  } else if (!landedSwan) {
+    noteAction(state, {
+      kind,
+      actorId: p.id,
+      actorName: p.name,
+      targetId,
+      targetName,
+      tileId: pos,
+      tileName: def.name,
+      cardId: drawnCards[0] ?? null,
+      cardName: drawnCards[0] ? CARDS[drawnCards[0]].name : null,
+      amount,
+      title,
+      text,
+    });
+  }
+  for (const cardId of drawnCards) {
+    noteCardDraw(state, p, cardId, landedMarket ? "在黑市摸到" : "抽中");
+  }
   if (def.kind === "city" && canUpgradeHere(state, p, pos)) {
     offerHomeUpgrade(state, p, pos);
     refreshNetWorth(state);
@@ -1165,6 +1308,7 @@ export function actionRoll(state: GameState, playerId: string): string | null {
       p.position = JAIL_TILE;
       log(state, `${p.name} 连续三次双倍，被请去监狱！需摇骰子出狱。`);
       banner(state, { title: "关进监狱", text: `${p.name} 连续三次双倍，关进监狱。摇骰子出狱！`, tone: "event" });
+      noteJail(state, p, "连续三次双倍被关进监狱");
       state.turnPhase = "postRoll";
       refreshNetWorth(state);
       return null;
@@ -1585,8 +1729,12 @@ export function actionBuyCard(state: GameState, playerId: string): string | null
   if (state.turnPhase !== "preRoll" && state.turnPhase !== "postRoll") return "现在不能逛黑市";
   if (p.cash < MARKET_CARD_PRICE) return "现金不足";
   p.cash -= MARKET_CARD_PRICE;
-  giveCard(p, 1);
-  log(state, `${p.name} 在黑市购入 ${CARDS[p.cards[p.cards.length - 1]!].name}。`);
+  const drawn = giveCard(p, 1);
+  const cardId = drawn[0]!;
+  log(state, `${p.name} 在黑市购入 ${CARDS[cardId].name}。`);
+  resetDeltas(state);
+  pushDelta(state, p.id, -MARKET_CARD_PRICE);
+  noteCardDraw(state, p, cardId, "在黑市购入");
   refreshNetWorth(state);
   return null;
 }
@@ -1654,6 +1802,7 @@ export function actionLottery(state: GameState, playerId: string, number?: numbe
   const p = playerById(state, playerId);
   if (!p || p.bankrupt) return "无法购彩";
   if (state.phase !== "playing") return "对局未开始";
+  if (!lotterySalesOpen(state.round)) return "双轮为开奖轮，暂停售票 · 下个单轮开放购买";
   if (p.cash < LOTTERY_TICKET_PRICE) return "现金不足";
   const raw = number === undefined ? randInt(LOTTERY_MIN, LOTTERY_MAX) : Math.floor(number);
   if (raw < LOTTERY_MIN || raw > LOTTERY_MAX) return "请选择 1～10 的号码";

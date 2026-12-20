@@ -73,4 +73,21 @@ export const sfx = {
   click() {
     beep(500, 0.05, "triangle", 0.04);
   },
+  market() {
+    beep(180, 0.16, "sawtooth", 0.05, 90);
+    setTimeout(() => beep(420, 0.12, "square", 0.04), 90);
+  },
+  jail() {
+    beep(90, 0.22, "square", 0.1, 50);
+    setTimeout(() => beep(70, 0.28, "sawtooth", 0.08, 40), 80);
+  },
+  event() {
+    beep(520, 0.08, "square", 0.05);
+    setTimeout(() => beep(360, 0.08, "square", 0.05), 90);
+    setTimeout(() => beep(640, 0.1, "triangle", 0.05), 180);
+  },
+  flash() {
+    beep(880, 0.08, "sine", 0.07, 1400);
+    setTimeout(() => beep(1320, 0.14, "triangle", 0.06), 60);
+  },
 };
