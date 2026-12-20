@@ -1,4 +1,4 @@
-import { TILES, tileById } from "./board";
+import { TILES, isTileIdActive, tileById } from "./board";
 import { isStockMarketUnlocked } from "./constants";
 import type { GameState, PlayerState, StockSymbol, TileRuntime } from "./types";
 
@@ -185,9 +185,9 @@ export function isActiveProperty(rt: TileRuntime | undefined, playerId: string):
 }
 
 export function activePropertiesOf(state: GameState, playerId: string): TileRuntime[] {
-  return TILES.filter((t) => t.kind === "city" && isActiveProperty(state.tiles[t.id], playerId)).map(
-    (t) => state.tiles[t.id]!,
-  );
+  return TILES.filter(
+    (t) => t.kind === "city" && isTileIdActive(state, t.id) && isActiveProperty(state.tiles[t.id], playerId),
+  ).map((t) => state.tiles[t.id]!);
 }
 
 export function activeNightmarketsOf(state: GameState, playerId: string): TileRuntime[] {

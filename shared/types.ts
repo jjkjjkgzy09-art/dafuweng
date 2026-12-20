@@ -102,6 +102,8 @@ export interface TileDef {
   region?: RegionId;
   price?: number;
   color?: string;
+  /** Round when this tile becomes active. Phase-2 cities use 51; others default to 1. */
+  unlockRound?: number;
 }
 
 export interface TileRuntime {
@@ -363,6 +365,9 @@ export interface GameState {
   turnPhase: TurnPhase;
   dice: [number, number] | null;
   lastMove: { playerId: string; from: number; to: number; path: number[] } | null;
+  /** Server-authoritative active tile IDs, sorted ascending. 45 tiles in rounds 1–50, 60 tiles from round 51. */
+  activeTileIds: number[];
+  mapPhase: 1 | 2;
   tiles: TileRuntime[];
   players: PlayerState[];
   stocks: StockState[];

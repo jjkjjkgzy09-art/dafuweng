@@ -249,10 +249,26 @@ try {
   await dismissNotices(a);
 
   const cities = await a.getByTestId("board-city-list").innerText();
-  for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "多伦多", "东京", "纽约", "墨尔本"]) {
-    if (!cities.includes(city)) throw new Error(`3D board missing city ${city}`);
+  for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "天津", "青岛", "昆明"]) {
+    if (!cities.includes(city)) throw new Error(`phase-1 board missing city ${city}`);
     console.log("found city", city);
   }
+  for (const city of ["北京", "上海", "深圳", "成都", "纽约", "东京", "多伦多", "墨尔本", "台北", "武汉", "三亚"]) {
+    if (cities.includes(city)) throw new Error(`phase-1 board must hide locked city ${city}`);
+  }
+  await a.getByTestId("open-cards").click();
+  await a.getByTestId("cards-panel").waitFor();
+  const cardSelect = a.getByTestId("card-tile");
+  if (await cardSelect.count()) {
+    const options = await cardSelect.locator("option").allInnerTexts();
+    if (options.some((text) => text.includes("北京") || text.includes("纽约"))) {
+      throw new Error(`phase-1 card target picker must hide locked cities: ${options.join(" | ")}`);
+    }
+  } else {
+    const buyCard = a.getByTestId("buy-card");
+    if (!(await buyCard.count())) throw new Error("cards panel missing");
+  }
+  await a.getByTestId("close-panel").click();
   const htmlLabels = await a.locator(".tile-label, .pawn-tag, .sig-tag, .die-face").count();
   if (htmlLabels) throw new Error(`floating DOM labels still present: ${htmlLabels}`);
   await a.getByTestId("copy-wechat-room").waitFor();
@@ -635,6 +651,10 @@ try {
     throw new Error(`reconnect failed: ${body.slice(0, 400)}\n${err}`);
   }
   console.log("reconnect ok");
+  const citiesAfterReconnect = await a.getByTestId("board-city-list").innerText();
+  if (!citiesAfterReconnect.includes("天津") || citiesAfterReconnect.includes("北京") || citiesAfterReconnect.includes("纽约")) {
+    throw new Error(`reconnect must keep phase-1 active cities, got ${citiesAfterReconnect}`);
+  }
 
   const serious = errors.filter((e) => !e.includes("SwiftShader") && !e.includes("WebGL") && !e.includes("GPU stall"));
   if (serious.length) {

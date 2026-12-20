@@ -23,7 +23,7 @@ import {
 import { MarketIndexChart, StockSparkline, formatYuanPnl, pnlPct } from "./StockCharts";
 import { PixelAvatar } from "./PixelAvatar";
 import { CARDS } from "../../shared/cards";
-import { TILES, tileById } from "../../shared/board";
+import { TILES, activeTileIdsOf, isTileIdActive, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
 import { currentRailToll, railTollRuleText, railTransferRuleText } from "../../shared/rails";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
@@ -308,13 +308,14 @@ export function GameHud({
   const cashPulseTimer = useRef<number | null>(null);
   const inspectPlayer = state.players.find((p) => p.id === inspectId) ?? me;
   const viewingSelf = !inspectPlayer || inspectPlayer.id === youId;
+  const activeIds = useMemo(() => activeTileIdsOf(state), [state.activeTileIds, state.round]);
   const myCities = useMemo(
-    () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
-    [state.tiles, youId],
+    () => TILES.filter((t) => activeIds.includes(t.id) && state.tiles[t.id]?.ownerId === youId),
+    [state.tiles, youId, activeIds],
   );
   const inspectCities = useMemo(
-    () => TILES.filter((t) => inspectPlayer && state.tiles[t.id]?.ownerId === inspectPlayer.id),
-    [state.tiles, inspectPlayer],
+    () => TILES.filter((t) => activeIds.includes(t.id) && inspectPlayer && state.tiles[t.id]?.ownerId === inspectPlayer.id),
+    [state.tiles, inspectPlayer, activeIds],
   );
   const buildTileId = state.pending?.type === "build" ? state.pending.tileId : null;
   const gate = upgradeGate(myTurn, Boolean(state.upgradedThisTurn));
@@ -521,7 +522,7 @@ export function GameHud({
       data-blocking-ui={blockingUi ? "true" : "false"}
     >
       <div className="sr-only" data-testid="board-city-list">
-        {TILES.filter((t) => t.kind === "city")
+        {TILES.filter((t) => t.kind === "city" && isTileIdActive(state, t.id))
           .map((t) => t.name)
           .join(" ")}
       </div>
@@ -1116,7 +1117,7 @@ export function GameHud({
                 onChange={(e) => onSelectTile(Number(e.target.value))}
               >
                 <option value="">请选择</option>
-                {TILES.map((t) => (
+                {TILES.filter((t) => isTileIdActive(state, t.id)).map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.id} · {t.name}
                   </option>
@@ -1626,7 +1627,7 @@ export function GameHud({
         </div>
       ) : null}
 
-      {selectedTile !== null ? (
+      {selectedTile !== null && isTileIdActive(state, selectedTile) ? (
         <div className="tile-inspect tile-card" data-testid="tile-inspect">
           {(() => {
             const info = explainTile(selectedTile);

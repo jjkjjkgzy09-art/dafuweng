@@ -33,6 +33,7 @@ import {
   STOCK_LEVERAGE,
   STOCK_MARKET_LOCKED_TRADE_MSG,
   STOCK_MARKET_TIMEOUT_MS,
+  MAP_EXPANSION_ANNOUNCEMENT,
   STOCK_MARKET_UNLOCK_ANNOUNCEMENT,
   STOCK_MARKET_UNLOCK_ROUND,
   stockMarketLockedNotice,
@@ -41,7 +42,18 @@ import {
   TURN_TIMEOUT_MS,
   UNMORTGAGE_INTEREST,
 } from "../shared/constants";
-import { RAIL_IDS, TILES, regionTiles, tileById } from "../shared/board";
+import {
+  RAIL_IDS,
+  TILES,
+  activeForwardDistance,
+  activeTileIdsOf,
+  isTileIdActive,
+  nextActiveTileId,
+  regionTiles,
+  activeTileIdsForRound,
+  syncMapPhase,
+  tileById,
+} from "../shared/board";
 import { CARDS, cardDescOf, cardIconOf, randomCard } from "../shared/cards";
 import {
   COMMERCE_BADREVIEW_MULT,
@@ -154,6 +166,8 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     turnPhase: "preRoll",
     dice: null,
     lastMove: null,
+    activeTileIds: activeTileIdsForRound(1),
+    mapPhase: 1,
     tiles: TILES.map((t) => blankTile(t.id)),
     players: [],
     stocks: initialStocks(),
@@ -1097,22 +1111,26 @@ function stockMarketTurnBlockMessage(state: GameState): string | null {
 }
 
 function announceStockMarketUnlock(state: GameState) {
-  const text = STOCK_MARKET_UNLOCK_ANNOUNCEMENT;
+  const text = MAP_EXPANSION_ANNOUNCEMENT || STOCK_MARKET_UNLOCK_ANNOUNCEMENT;
   log(state, text);
-  banner(state, { title: "📈 全球股市正式开市", text, tone: "jackpot" });
+  banner(state, { title: "第 51 轮开启", text, tone: "jackpot" });
   noteAction(state, {
     kind: "event",
     actorId: "system",
-    actorName: "股市",
+    actorName: "系统",
     targetId: null,
     targetName: null,
     tileId: null,
-    tileName: "股市",
+    tileName: "地图扩展",
     cardId: null,
     cardName: null,
     amount: 0,
-    title: "📈 全球股市正式开市",
+    title: "第 51 轮开启",
     text,
+    fx: "commerceEvent",
+    fxTitle: "第 51 轮开启",
+    fxText: text,
+    eventName: "地图扩展",
   });
 }
 
@@ -1610,6 +1628,7 @@ function advanceTurn(state: GameState) {
       return;
     }
     state.round += 1;
+    syncMapPhase(state);
     tickStocks(state, false);
     for (const p of alive(state)) {
       if (p.loan > 0) {
@@ -1675,14 +1694,18 @@ function beginTurn(state: GameState) {
   state.turnPhase = "preRoll";
 }
 
-function moveAlong(state: GameState, p: PlayerState, steps: number): { path: number[]; stoppedByBlock: boolean } {
+export function moveAlong(state: GameState, p: PlayerState, steps: number): { path: number[]; stoppedByBlock: boolean } {
+  syncMapPhase(state);
+  const ids = activeTileIdsOf(state);
   const path: number[] = [];
   let stoppedByBlock = false;
   let pos = p.position;
-  for (let i = 0; i < steps; i++) {
-    pos = (pos + 1) % BOARD_SIZE;
+  const dir: 1 | -1 = steps >= 0 ? 1 : -1;
+  const total = Math.abs(steps);
+  for (let i = 0; i < total; i++) {
+    pos = nextActiveTileId(ids, pos, dir);
     path.push(pos);
-    if (pos === 0) {
+    if (dir > 0 && pos === 0) {
       credit(p, PASS_START_SALARY, state, { reason: "起点工资", tileId: 0 });
       log(state, `${p.name} 经过起点，领取薪水 ${money(PASS_START_SALARY)}。`);
       noteAction(state, {
@@ -1713,6 +1736,12 @@ function moveAlong(state: GameState, p: PlayerState, steps: number): { path: num
   }
   p.position = pos;
   return { path, stoppedByBlock };
+}
+
+function rejectInactiveTile(state: GameState, tileId: number): string | null {
+  if (!Number.isInteger(tileId) || tileId < 0 || tileId >= BOARD_SIZE) return "无效格子";
+  if (!isTileIdActive(state, tileId)) return "该城市尚未解锁，不能作为目标";
+  return null;
 }
 
 function resolveChance(state: GameState, p: PlayerState): CardId[] {
@@ -2316,6 +2345,7 @@ export function startGame(state: GameState): string | null {
   if (state.players.length !== 6) return "需要坐满 6 人才能开始";
   state.phase = "playing";
   state.round = 1;
+  syncMapPhase(state);
   state.turnIndex = 0;
   state.winnerId = null;
   state.upgradedThisTurn = false;
@@ -2384,6 +2414,7 @@ function requireTurn(state: GameState, playerId: string): PlayerState | string {
 }
 
 export function actionRoll(state: GameState, playerId: string): string | null {
+  syncMapPhase(state);
   const blocked = stockMarketTurnBlockMessage(state);
   if (blocked) return blocked;
   const p = requireTurn(state, playerId);
@@ -2436,6 +2467,8 @@ export function actionBuy(state: GameState, playerId: string, accept: boolean): 
   if (typeof p === "string") return p;
   if (state.turnPhase !== "awaitBuy" || !state.pending || state.pending.type !== "buy") return "现在不能购买";
   const { tileId, price } = state.pending;
+  const inactive = rejectInactiveTile(state, tileId);
+  if (inactive) return inactive;
   const def = tileById(tileId);
   if (accept) {
     if (p.cash < price) return "现金不足";
@@ -2674,6 +2707,8 @@ export function actionCommerceSelect(state: GameState, playerId: string, tileId:
     return "现在不用选择商业风云房产";
   }
   if (!state.pending.tileIds.includes(tileId)) return "请选择自己未抵押的房产";
+  const inactiveCommerce = rejectInactiveTile(state, tileId);
+  if (inactiveCommerce) return inactiveCommerce;
   const rt = state.tiles[tileId];
   if (!rt || rt.ownerId !== p.id || rt.mortgaged || tileById(tileId).kind !== "city") {
     return "请选择自己未抵押的房产";
@@ -2697,6 +2732,7 @@ export function actionUseCard(
   card: CardId,
   opts: { targetId?: string; tileId?: number; dice?: number; equalizeAll?: boolean },
 ): string | null {
+  syncMapPhase(state);
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.turnPhase !== "preRoll") return "只能在掷骰前使用道具";
@@ -2710,7 +2746,9 @@ export function actionUseCard(
   if (card === "roadblock" || card === "bomb") {
     const tileId = opts.tileId;
     if (tileId === undefined) return "请选择格子";
-    const dist = (tileId - p.position + BOARD_SIZE) % BOARD_SIZE;
+    const inactive = rejectInactiveTile(state, tileId);
+    if (inactive) return inactive;
+    const dist = activeForwardDistance(activeTileIdsOf(state), p.position, tileId);
     if (dist < 1 || dist > 8) return "只能放在前方 1–8 格";
     const rt = state.tiles[tileId]!;
     if (rt.trap) return "该格已有陷阱";
@@ -2832,6 +2870,8 @@ export function actionUseCard(
   if (card === "forcebuy") {
     const tileId = opts.tileId;
     if (tileId === undefined) return "请选择地产";
+    const inactive = rejectInactiveTile(state, tileId);
+    if (inactive) return inactive;
     const td = tileById(tileId);
     const rt = state.tiles[tileId]!;
     if (td.kind !== "city" && td.kind !== "rail") return "只能征收地产";
@@ -2885,6 +2925,8 @@ export function actionUseCard(
   if (card === "demolish") {
     const tileId = opts.tileId;
     if (tileId === undefined) return "请选择建筑";
+    const inactive = rejectInactiveTile(state, tileId);
+    if (inactive) return inactive;
     const td = tileById(tileId);
     const rt = state.tiles[tileId]!;
     if (!rt.ownerId || rt.ownerId === p.id) return "请选择对手的城市";
@@ -3351,6 +3393,7 @@ export function addChat(state: GameState, playerId: string, text: string, kind: 
 }
 
 export function snapshot(state: GameState): GameState {
+  syncMapPhase(state);
   refreshNetWorth(state);
   return clone(state);
 }

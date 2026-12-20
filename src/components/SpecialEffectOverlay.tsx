@@ -520,7 +520,9 @@ export function SpecialEffectOverlay({
 
       {fx === "commerceEvent" ? (
         <div className="fx-commerce-stage" data-testid="fx-commerce-event">
-          <div className="fx-top-badge fx-badge-gold">💼 商业风云</div>
+          <div className="fx-top-badge fx-badge-gold">
+            {String(action.title ?? "").includes("第 51 轮开启") ? "🗺️ 第 51 轮开启" : "💼 商业风云"}
+          </div>
           <strong>{action.fxTitle ?? action.title}</strong>
           <p>{action.fxText ?? action.text}</p>
           {confirmBar}
