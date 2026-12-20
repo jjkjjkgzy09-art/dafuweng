@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AVATARS, avatarColorOf, contrastInkOf, playerColorOf } from "../../shared/constants";
+import { AVATARS, MAX_PLAYERS, MIN_PLAYERS, avatarColorOf, contrastInkOf, playerColorOf } from "../../shared/constants";
 import { pickRandomNickname } from "../../shared/nicknames";
 import type { AvatarId, ClientGameView } from "../../shared/types";
 import { PixelAvatar } from "./PixelAvatar";
@@ -75,7 +75,7 @@ export function Lobby({
           <PixelAvatar id="panda" className="logo-avatar" title="熊猫团子" />
           <div>
             <h1>暴富还是破产</h1>
-            <p>星露风像素小镇 · 六人实时联机</p>
+            <p>星露风像素小镇 · 2–6 人实时联机</p>
           </div>
         </div>
         <NicknameField name={name} setName={setName} />
@@ -188,7 +188,7 @@ export function RoomLobby({
           {invite}
         </p>
         <div className="seat-grid">
-          {Array.from({ length: 6 }).map((_, i) => {
+          {Array.from({ length: MAX_PLAYERS }).map((_, i) => {
             const p = state.players.find((x) => x.seat === i);
             return (
               <div key={i} className={`seat ${p ? "filled" : ""}`} data-testid={`seat-${i}`}>
@@ -221,17 +221,22 @@ export function RoomLobby({
         <div className="lobby-footer">
           {isHost ? (
             <div className="lobby-actions">
-              <button data-testid="add-bot" onClick={onAddBot} disabled={state.players.length >= 6}>
+              <button data-testid="add-bot" onClick={onAddBot} disabled={state.players.length >= MAX_PLAYERS}>
                 添加电脑玩家
               </button>
               <button
                 className="primary"
                 data-testid="start-game"
                 onClick={onStart}
-                disabled={state.players.length < 6}
+                disabled={state.players.length < MIN_PLAYERS}
               >
                 开始对局
               </button>
+              {state.players.length < MIN_PLAYERS ? (
+                <small data-testid="start-need-players">至少 2 名玩家即可开始，无需补满 6 席</small>
+              ) : (
+                <small data-testid="start-ready-players">当前 {state.players.length} 人，可直接开始</small>
+              )}
             </div>
           ) : (
             <p>等待房主开始… 你是 {me?.name}</p>

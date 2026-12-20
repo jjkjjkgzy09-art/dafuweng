@@ -123,6 +123,7 @@ io.on("connection", (socket) => {
     "buyCard",
     "stock",
     "stockConfirm",
+    "sportsPick",
     "lottery",
     "lotterySkip",
     "mortgage",

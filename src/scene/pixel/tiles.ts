@@ -18,6 +18,7 @@ const SPECIAL_FILL: Partial<Record<TileKind, string>> = {
   rest: "#dcefe6",
   hospital: "#f6ddd8",
   stock: "#f6e0d6",
+  sports: "#d8f3dc",
   chance: "#f8efc8",
   swan: "#eadcc4",
   market: "#e6d8c6",

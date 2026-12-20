@@ -11,15 +11,6 @@ export interface CardDef {
 }
 
 export const CARDS: Record<CardId, CardDef> = {
-  roadblock: {
-    id: "roadblock",
-    name: "路障卡",
-    desc: "在前方格子放置路障，经过者强制停步。",
-    icon: "🚧",
-    needsTarget: false,
-    needsTile: true,
-    needsDice: false,
-  },
   bomb: {
     id: "bomb",
     name: "地雷/炸弹卡",
@@ -49,8 +40,8 @@ export const CARDS: Record<CardId, CardDef> = {
   },
   demolish: {
     id: "demolish",
-    name: "拆迁卡",
-    desc: "直接炸掉对手一座高楼，建筑降一级。",
+    name: "强拆卡",
+    desc: "直接拆除对手一处已建成的房产或车站，建筑降一级。只能选择他人拥有的地块。",
     icon: "💥",
     needsTarget: false,
     needsTile: true,

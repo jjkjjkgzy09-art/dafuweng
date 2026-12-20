@@ -1,9 +1,9 @@
-import { MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
+import { LOTTERY_TICKET_PRICE, MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
 import { TILES, activeTileIdsOf, isTileIdActive, nextActiveTileId, tileById } from "../shared/board";
 import { discountedUpgradeCost } from "../shared/commerce";
 import { computeCityToll } from "../shared/tolls";
 import { buildCost, propertyCurrentValue } from "../shared/properties";
-import { RAIL_PRICE, railTollForOwner, tileAssetPrice } from "../shared/rails";
+import { RAIL_PRICE, railTollForOwner, railUpgradeCost, tileAssetPrice } from "../shared/rails";
 import type { CardId, GameState, PlayerState, PropertyKind } from "../shared/types";
 import {
   actionBuy,
@@ -17,12 +17,15 @@ import {
   actionRoll,
   actionSkipBuild,
   actionSkipUpgrade,
+  actionSportsPick,
   actionStock,
   actionStockConfirm,
   actionUpgrade,
   actionUseCard,
+  autoPickSportsBet,
   canTradeStocks,
   currentPlayer,
+  isSportsBetOpen,
   isStockMarketOpen,
 } from "./game";
 
@@ -63,12 +66,6 @@ function tryUseCard(state: GameState, me: PlayerState) {
   if (cards.includes("tax") && rival && rival.cash > 4000) {
     if (tryCard("tax", { targetId: rival.id })) return;
   }
-  if (cards.includes("roadblock")) {
-    const ids = activeTileIdsOf(state);
-    let tileId = me.position;
-    for (let i = 0; i < 3; i++) tileId = nextActiveTileId(ids, tileId, 1);
-    if (isTileIdActive(state, tileId) && !state.tiles[tileId]!.trap && tryCard("roadblock", { tileId })) return;
-  }
   if (cards.includes("bomb")) {
     const ids = activeTileIdsOf(state);
     let tileId = me.position;
@@ -78,14 +75,23 @@ function tryUseCard(state: GameState, me: PlayerState) {
   if (cards.includes("demolish")) {
     const target = TILES.find((t) => {
       const rt = state.tiles[t.id]!;
-      return isTileIdActive(state, t.id) && rt.ownerId && rt.ownerId !== me.id && rt.level >= 2;
+      return (
+        isTileIdActive(state, t.id) &&
+        (t.kind === "city" || t.kind === "rail") &&
+        rt.ownerId &&
+        rt.ownerId !== me.id &&
+        rt.level >= 1
+      );
     });
     if (target && tryCard("demolish", { tileId: target.id })) return;
   }
   if (cards.includes("forcebuy") && me.cash > 5000) {
     const target = TILES.find((t) => {
       const rt = state.tiles[t.id]!;
-      const price = propertyCurrentValue(t.name, tileAssetPrice(t.kind, t.price), rt.level, rt.propertyType);
+      const price =
+        t.kind === "rail"
+          ? tileAssetPrice(t.kind, t.price) + rt.level * 900
+          : propertyCurrentValue(t.name, tileAssetPrice(t.kind, t.price), rt.level, rt.propertyType);
       return (
         isTileIdActive(state, t.id) &&
         (t.kind === "city" || t.kind === "rail") &&
@@ -152,7 +158,7 @@ function pickAiRailTransfer(state: GameState, me: PlayerState, destinations: num
   const safe = destinations.find((id) => {
     const rt = state.tiles[id]!;
     if (!rt.ownerId || rt.ownerId === me.id || rt.mortgaged) return true;
-    return me.cash > railTollForOwner(state, rt.ownerId) + 2500;
+    return me.cash > railTollForOwner(state, rt.ownerId, id) + 2500;
   });
   if (safe !== undefined && Math.random() < 0.35) return safe;
   return null;
@@ -162,12 +168,30 @@ function tryUpgrade(state: GameState, me: PlayerState) {
   const tileId = me.position;
   const def = TILES[tileId];
   const rt = state.tiles[tileId];
-  if (!def || def.kind !== "city" || !rt || rt.ownerId !== me.id || rt.mortgaged || rt.level >= 4) return;
+  if (!def || !rt || rt.ownerId !== me.id || rt.mortgaged || rt.level >= 4) return;
+  if (def.kind === "rail") {
+    const cost = railUpgradeCost(rt.level);
+    if (me.cash > cost + 2800) actionUpgrade(state, me.id, tileId);
+    return;
+  }
+  if (def.kind !== "city") return;
   const kind = rt.propertyType ?? pickBuildType(state, me, tileId);
   const cost = discountedUpgradeCost(buildCost(rt.level + 1, kind, def.name), Boolean(me.commerce?.upgradeDiscount));
   if (me.cash > cost + 2800) {
     actionUpgrade(state, me.id, tileId, rt.level <= 0 ? kind : undefined);
   }
+}
+
+export function runAiSportsBet(state: GameState): boolean {
+  if (!isSportsBetOpen(state) || state.sportsBet?.step !== "picking") return false;
+  let acted = false;
+  for (const me of state.players) {
+    if (me.bankrupt) continue;
+    if (!me.isBot && me.connected) continue;
+    if (autoPickSportsBet(state, me.id)) acted = true;
+    if (!isSportsBetOpen(state) || state.sportsBet?.step !== "picking") break;
+  }
+  return acted;
 }
 
 export function runAiStockMarket(state: GameState): boolean {
@@ -188,13 +212,14 @@ export function runAiTurn(state: GameState): boolean {
   const me = currentPlayer(state);
   if (!me || state.phase !== "playing") return false;
   if (isStockMarketOpen(state)) return runAiStockMarket(state);
+  if (isSportsBetOpen(state)) return runAiSportsBet(state);
   if (!me.isBot && me.connected) return false;
 
   if (state.turnPhase === "preRoll") {
     tryUseCard(state, me);
     if (me.lotteryPromptedRound !== state.round) {
       const buyChance = me.cash > 6000 ? 0.62 : me.cash > 3500 ? 0.42 : 0.22;
-      if (lotterySalesOpen(state.round) && me.cash >= 200 && Math.random() < buyChance) actionLottery(state, me.id);
+      if (lotterySalesOpen(state.round) && me.cash >= LOTTERY_TICKET_PRICE && Math.random() < buyChance) actionLottery(state, me.id);
       else actionLotterySkip(state, me.id);
     }
     actionRoll(state, me.id);
@@ -256,7 +281,7 @@ export function runAiTurn(state: GameState): boolean {
 }
 
 export function autoHumanTimeout(state: GameState): boolean {
-  if (isStockMarketOpen(state)) return false;
+  if (isStockMarketOpen(state) || isSportsBetOpen(state)) return false;
   const me = currentPlayer(state);
   if (!me || me.isBot) return false;
   if (state.turnPhase === "awaitBuy") {

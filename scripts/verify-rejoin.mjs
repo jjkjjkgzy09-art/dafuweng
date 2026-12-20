@@ -38,7 +38,7 @@ function snapshotSeat(player) {
   assert(player, "guest seat must exist");
   player.cash = 4321;
   player.position = 7;
-  player.cards = ["roadblock", "stay"];
+  player.cards = ["bomb", "stay"];
   room.state.tiles[3].ownerId = player.id;
   room.state.tiles[3].level = 2;
   room.state.tiles[3].propertyType = "residential";
@@ -53,7 +53,7 @@ function snapshotSeat(player) {
   assert(player.connected === true, "reconnect must mark the human online");
   assert(player.isBot === false, "reconnect must restore human control");
   assert(player.cash === 4321 && player.position === 7, "reconnect must keep cash and position");
-  assert(player.cards.join(",") === "roadblock,stay", "reconnect must keep cards");
+  assert(player.cards.join(",") === "bomb,stay", "reconnect must keep cards");
   assert(room.state.tiles[3].ownerId === player.id && room.state.tiles[3].level === 2, "reconnect must keep properties");
   rooms.bindSocket(room, guest.session.playerId, "sock-guest-2");
 }

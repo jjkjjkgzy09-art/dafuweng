@@ -22,6 +22,7 @@ export type TileKind =
   | "chance"
   | "swan"
   | "stock"
+  | "sports"
   | "lottery"
   | "commerce"
   | "market"
@@ -31,7 +32,6 @@ export type TileKind =
   | "rest";
 
 export type CardId =
-  | "roadblock"
   | "bomb"
   | "equalize"
   | "forcebuy"
@@ -53,6 +53,7 @@ export type TurnPhase =
   | "awaitPay"
   | "awaitRailTransfer"
   | "awaitStockMarket"
+  | "awaitSportsBet"
   | "awaitCommerceSelect"
   | "postRoll"
   | "ended";
@@ -111,7 +112,7 @@ export interface TileRuntime {
   ownerId: string | null;
   level: number;
   mortgaged: boolean;
-  trap: "roadblock" | "bomb" | null;
+  trap: "bomb" | null;
   trapOwnerId: string | null;
   propertyType: PropertyKind | null;
 }
@@ -212,7 +213,8 @@ export type SpecialFxKind =
   | "globalEvent"
   | "lotteryDraw"
   | "stockHype"
-  | "commerceEvent";
+  | "commerceEvent"
+  | "sportsBet";
 
 export interface LotteryWinnerShare {
   id: string;
@@ -327,6 +329,31 @@ export type PendingAction =
   | PendingCommerceSelect
   | null;
 
+export type SportsBetStep = "picking" | "result";
+export type SportsPick = "A" | "B";
+
+export interface SportsBetState {
+  step: SportsBetStep;
+  triggerPlayerId: string;
+  triggerTileId: number;
+  teamA: string;
+  teamB: string;
+  sport: "football" | "basketball";
+  rivalryId: string;
+  pot: number;
+  picks: Record<string, SportsPick | null>;
+  stakes: Record<string, number>;
+  openedAt: number;
+  timeoutAt: number;
+  timeoutMs: number;
+  resultUntil: number | null;
+  resumeTurnPhase: TurnPhase;
+  winner: SportsPick | null;
+  score: string | null;
+  refund: boolean;
+  payouts: Record<string, number>;
+}
+
 export interface StockMarketState {
   step: StockMarketStep;
   triggerPlayerId: string;
@@ -365,7 +392,7 @@ export interface GameState {
   turnPhase: TurnPhase;
   dice: [number, number] | null;
   lastMove: { playerId: string; from: number; to: number; path: number[] } | null;
-  /** Server-authoritative active tile IDs, sorted ascending. 45 tiles in rounds 1–50, 60 tiles from round 51. */
+  /** Server-authoritative active tile IDs, sorted ascending. 37 tiles in rounds 1–50, 52 tiles from round 51. */
   activeTileIds: number[];
   mapPhase: 1 | 2;
   tiles: TileRuntime[];
@@ -398,6 +425,7 @@ export interface GameState {
   stockTickSeq: number;
   stockHypeAt: Record<string, number>;
   stockMarket: StockMarketState | null;
+  sportsBet: SportsBetState | null;
 }
 
 export interface SessionPayload {

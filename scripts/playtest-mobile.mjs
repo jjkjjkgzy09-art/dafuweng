@@ -79,8 +79,8 @@ try {
   const canvas = page.getByTestId("pixel-board");
   const tapTile = async (tileId) => {
     const TILE = 64;
-    const LAST = 15;
-    const BOARD_SIZE = 60;
+    const LAST = 13;
+    const BOARD_SIZE = 52;
     const cam = await canvas.evaluate((el) => ({
       x: Number(el.dataset.camX),
       y: Number(el.dataset.camY),
@@ -110,10 +110,10 @@ try {
     const sy = (wy - cam.y) * cam.zoom + boxNow.height / 2;
     await page.mouse.click(boxNow.x + sx, boxNow.y + sy);
   };
-  await tapTile(32);
+  await tapTile(17);
   await page.getByTestId("tile-inspect").waitFor({ timeout: 4000 });
   const tileCard = await page.getByTestId("tile-inspect").innerText();
-  if (!tileCard.includes("广州南站") && !tileCard.includes("高铁")) {
+  if (!tileCard.includes("上海虹桥站") && !tileCard.includes("高铁")) {
     throw new Error(`tile info card incomplete: ${tileCard}`);
   }
   await shot(page, "garden_mobile_tile_info_390x844.png");

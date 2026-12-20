@@ -1,7 +1,7 @@
 import { isCorner, SIDE_TILES } from "../../../shared/board";
 import { BOARD_SIZE, PLAYER_COLORS as SHARED_PLAYER_COLORS } from "../../../shared/constants";
 
-export const TILE = 72;
+export const TILE = 80;
 export const GRID = SIDE_TILES + 1;
 // Retain legacy constants for the unused courtyard renderer.
 export const BOARD = 64 * GRID;
@@ -42,7 +42,7 @@ export const ROUTE = ROUTE_SOURCE.map(([x,y]) => ({
 
 // A display slot is never a game ID. Distribute only playable tiles along the
 // original circuit. Keep their IDs when the board expands, including at the seam.
-export function createTourLayout(ids: readonly number[] = ROUTE.map((_, i) => i)) {
+export function createTourLayout(ids: readonly number[] = Array.from({ length: BOARD_SIZE }, (_, i) => i)) {
   if (!ids.length || ids[0] !== 0 || new Set(ids).size !== ids.length ||
       ids.some(id => !Number.isInteger(id) || id < 0 || id >= BOARD_SIZE)) {
     throw new Error("Invalid active board sequence");

@@ -3,8 +3,11 @@ import {
   HOSPITAL_TURNS,
   JAIL_TURNS,
   LOTTERY_DRAW_EVERY,
+  JAIL_BAIL,
+  LOTTERY_MAX_TICKETS_PER_ROUND,
   LOTTERY_TICKET_PRICE,
   PARKING_FEE,
+  SPORTS_BET_AMOUNT,
   PASS_START_SALARY,
   STOCK_MARKET_UNLOCK_ROUND,
   TAX_TILE_MIN,
@@ -12,6 +15,7 @@ import {
 } from "./constants";
 import { PROPERTY_TYPES, signatureOf } from "./properties";
 import { RAIL_PRICE, railTollRuleText, railTransferRuleText } from "./rails";
+import { SPORTS_RIVALRIES } from "./sports";
 import type { TileDef, TileKind } from "./types";
 
 const KIND_ICON: Record<TileKind, string> = {
@@ -21,6 +25,7 @@ const KIND_ICON: Record<TileKind, string> = {
   chance: "🎁",
   swan: "⚡",
   stock: "📈",
+  sports: "⚽",
   lottery: "🎟️",
   commerce: "💼",
   market: "🛒",
@@ -37,6 +42,7 @@ const KIND_CATEGORY: Record<TileKind, string> = {
   chance: "命运奇遇",
   swan: "全服大事件",
   stock: "A股交易所",
+  sports: "体育彩票",
   lottery: "超级彩票站",
   commerce: "商业风云",
   market: "黑市道具店",
@@ -73,8 +79,10 @@ export function tileRuleText(def: TileDef): string {
       return "踩中⚡全服大事件会立刻抽出一张全服事件卡：楼市暴涨、严查豪门、股灾熔断、全民消费券、政策大礼包或黄金周出行潮。效果对全场生效。";
     case "stock":
       return `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮起正式开市。开市后，任意玩家踩中「📈股市」格会立刻刷新全场行情，并开启全球同步交易。所有未破产玩家都可买卖股票、使用 3 倍杠杆，确认后才会继续回合。第 ${STOCK_MARKET_UNLOCK_ROUND} 轮前踩中股市格不会开市，平时打开股市只能查看价格、持仓与盈亏。`;
+    case "sports":
+      return `踩中⚽体彩会立刻开启全场同步竞猜。每位未破产玩家必须下注 ¥${SPORTS_BET_AMOUNT}，从 ${SPORTS_RIVALRIES.length} 组真实对决中抽出 1 场，选择其中一队。全员选定后 50/50 揭晓比分，猜中的玩家均分奖池；若无人猜中，全员退还本金。`;
     case "lottery":
-      return `超级彩票站。逢第 3/6/9… 轮开放购买，可花 ¥${LOTTERY_TICKET_PRICE} 买 1 张，1~10 选号。3 轮后开 4 个中奖号，中奖率 40%。多张中奖均分奖池，无人中奖则奖池滚存。`;
+      return `超级彩票站。逢第 3/6/9… 轮开放购买，每张 ¥${LOTTERY_TICKET_PRICE}，每人每轮最多 ${LOTTERY_MAX_TICKETS_PER_ROUND} 张，1~10 选号。3 轮后开 4 个中奖号，中奖率 40%。多张中奖均分奖池，无人中奖则奖池滚存。`;
     case "market":
       return "踩中黑市道具店会顺手摸到一张机会卡。只有本回合落地踩中黑市时，才能再花 ¥600 买 1 张；每次落地限购 1 张。站在黑市上开始回合、或停在其他格子时都不能买。机会卡要在自己掷骰前使用。";
     case "tax":
@@ -82,7 +90,7 @@ export function tileRuleText(def: TileDef): string {
     case "hospital":
       return `路过医院只是看看热闹。真正住院会在医院躺 ${HOSPITAL_TURNS} 回合，期间不能行动。地雷、全服大事件都可能把人送进医院。`;
     case "jail":
-      return `路过监狱只是参观。入狱后要摇骰子出狱：掷出双倍立刻离开；否则最多摇 ${JAIL_TURNS} 次，期满按点数前进。监狱不能交保释金。`;
+      return `路过监狱只是参观。入狱后掷出双数即可出狱；也可交 ¥${JAIL_BAIL} 保释金。最多摇 ${JAIL_TURNS} 次，期满按点数前进。`;
     case "rest":
       return `收费停车区。落地必须缴纳停车费 ¥${PARKING_FEE.toLocaleString("zh-CN")} 才能放行，没有免费停车。`;
     default:

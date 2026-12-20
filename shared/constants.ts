@@ -1,16 +1,21 @@
 export const MAX_PLAYERS = 6;
-export const BOARD_SIZE = 60;
+export const MIN_PLAYERS = 2;
+export const BOARD_SIZE = 52;
 export const STARTING_CASH = 18000;
 export const PASS_START_SALARY = 2500;
 export const HOSPITAL_TURNS = 2;
 export const JAIL_TURNS = 3;
 export const JAIL_BAIL = 800;
-export const JAIL_TILE = 15;
-export const PARKING_TILE = 30;
-export const HOSPITAL_TILE = 45;
+export const JAIL_TILE = 13;
+export const PARKING_TILE = 26;
+export const HOSPITAL_TILE = 39;
 export const PARKING_FEE = 1000;
-export const LOTTERY_TICKET_PRICE = 200;
+export const LOTTERY_TICKET_PRICE = 300;
+export const LOTTERY_MAX_TICKETS_PER_ROUND = 5;
 export const LOTTERY_DRAW_EVERY = 3;
+export const SPORTS_BET_AMOUNT = 500;
+export const SPORTS_BET_TIMEOUT_MS = 45000;
+export const SPORTS_BET_RESULT_MS = 8000;
 
 export function lotterySalesOpen(round: number): boolean {
   return round % LOTTERY_DRAW_EVERY === 0;
@@ -51,7 +56,7 @@ export function stockMarketLockedHint(round: number): string {
 }
 
 export const STOCK_MARKET_LOCKED_TRADE_MSG = `全球股市将于第 ${STOCK_MARKET_UNLOCK_ROUND} 轮正式开市`;
-export const STOCK_MARKET_UNLOCK_ANNOUNCEMENT = `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启：15 座高价新城市解锁（地图扩展至 60 格）且全球股市正式开市`;
+export const STOCK_MARKET_UNLOCK_ANNOUNCEMENT = `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启：15 座高价新城市解锁（地图扩展至 52 格）且全球股市正式开市`;
 export const MAP_EXPANSION_ANNOUNCEMENT = STOCK_MARKET_UNLOCK_ANNOUNCEMENT;
 export const LOAN_MAX = 8000;
 export const LOAN_INTEREST = 0.2;
@@ -71,7 +76,6 @@ export const HOP_MS_PER_TILE = 160;
 export const HOP_SETTLE_MS = 150;
 export const DICE_FX_MS = 780;
 export const ROOM_CODE_LEN = 6;
-export const GLOBAL_EVENT_EVERY = 4;
 
 export const AVATARS = [
   { id: "panda", name: "熊猫团子", emoji: "🐼", color: "#ff6b9d" },

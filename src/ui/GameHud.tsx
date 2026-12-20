@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  JAIL_BAIL,
   LOTTERY_DRAW_EVERY,
   LOTTERY_MAX,
+  LOTTERY_MAX_TICKETS_PER_ROUND,
   LOTTERY_MIN,
   LOTTERY_TICKET_PRICE,
   LOTTERY_WIN_COUNT,
   MAX_BUILDING_LEVEL,
   MAX_ROUNDS,
+  SPORTS_BET_AMOUNT,
   TAUNTS,
   avatarEmojiOf,
   contrastInkOf,
@@ -24,8 +27,8 @@ import { MarketIndexChart, StockSparkline, formatYuanPnl, pnlPct } from "./Stock
 import { PixelAvatar } from "./PixelAvatar";
 import { CARDS } from "../../shared/cards";
 import { TILES, activeTileIdsOf, isTileIdActive, tileById } from "../../shared/board";
-import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
-import { currentRailToll, railTollRuleText, railTransferRuleText } from "../../shared/rails";
+import { PROPERTY_TYPES, buildCost, propertyCurrentValue, propertyLabel, signatureOf } from "../../shared/properties";
+import { currentRailToll, railCurrentValue, railTollRuleText, railTransferRuleText, railUpgradeCost, tileAssetPrice } from "../../shared/rails";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll, nightmarketRuleText } from "../../shared/tolls";
 import { applyCommerceTollAdjustments, commerceBuffBadges, discountedUpgradeCost } from "../../shared/commerce";
@@ -45,9 +48,16 @@ const SPECIAL_PROMPTS: Partial<
     panel: "stock",
     hint: "全球股市开盘！请买卖或确认本轮交易",
   },
+  sports: {
+    title: "踩中体彩",
+    text: "全场未破产玩家必须下注 ¥500，选定球队后同步开奖。",
+    cta: "查看体彩",
+    panel: "none",
+    hint: "体彩竞猜进行中，请选择球队",
+  },
   lottery: {
     title: "踩中超级彩票站",
-    text: "逢第 3/6/9… 轮可花 200 元选号，3 轮后开奖，有机会抱走奖池。",
+    text: "逢第 3/6/9… 轮可花 300 元选号，每人每轮最多 5 张，3 轮后开奖。",
     cta: "去买彩票",
     panel: "lottery",
     hint: "踩中彩票站！点「去买彩票」选号",
@@ -235,6 +245,7 @@ export function GameHud({
   onBuyCard,
   onStock,
   onStockConfirm,
+  onSportsPick,
   onLottery,
   onLotterySkip,
   onMortgage,
@@ -270,6 +281,7 @@ export function GameHud({
   onBuyCard: () => void;
   onStock: (symbol: StockSymbol, shares: number, side: "buy" | "sell", leverage: boolean) => void;
   onStockConfirm: () => void;
+  onSportsPick: (side: "A" | "B") => void;
   onLottery: (n?: number) => void;
   onLotterySkip: () => void;
   onMortgage: (tileId: number, on: boolean) => void;
@@ -348,7 +360,7 @@ export function GameHud({
     myTurn &&
       me &&
       standing &&
-      standingDef?.kind === "city" &&
+      (standingDef?.kind === "city" || standingDef?.kind === "rail") &&
       standing.ownerId === youId &&
       me.position === standing.id &&
       !standing.mortgaged &&
@@ -370,10 +382,20 @@ export function GameHud({
       state.turnPhase !== "awaitUpgrade" &&
       state.turnPhase !== "awaitRailTransfer" &&
       state.turnPhase !== "awaitCommerceSelect" &&
-      state.turnPhase !== "awaitStockMarket",
+      state.turnPhase !== "awaitStockMarket" &&
+      state.turnPhase !== "awaitSportsBet",
   );
-  const lotteryRule = `逢第 3/6/9… 轮开放购买，3 轮后开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
+  const lotteryBought = me ? state.lottery.tickets.filter((t) => t.playerId === me.id).length : 0;
+  const lotteryLeft = Math.max(0, LOTTERY_MAX_TICKETS_PER_ROUND - lotteryBought);
+  const lotteryQuota = `本轮已购 ${lotteryBought}/${LOTTERY_MAX_TICKETS_PER_ROUND} 张 · ¥${LOTTERY_TICKET_PRICE}/张`;
+  const lotteryRule = `逢第 3/6/9… 轮开放购买，3 轮后开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率 · ${lotteryQuota}`;
   const stockMarket = state.stockMarket;
+  const sportsBet = state.sportsBet;
+  const sportsOpen = Boolean(sportsBet);
+  const sportsRemainSec = sportsBet
+    ? Math.max(0, Math.ceil((((sportsBet.step === "result" ? sportsBet.resultUntil : sportsBet.timeoutAt) ?? Date.now()) - nowMs) / 1000))
+    : 0;
+  const mySportsPick = me && sportsBet ? sportsBet.picks[me.id] : null;
   const stockTradingOpen = isStockMarketTrading(stockMarket);
   const stockConfirmed = playerConfirmedStockMarket(stockMarket, me);
   const stockProgress = stockMarketConfirmProgress(stockMarket, state.players);
@@ -402,7 +424,7 @@ export function GameHud({
   );
   const modalOpen = panel !== "none" || menuOpen || state.phase === "ended" || Boolean(myTurn && !landingHold && state.turnPhase === "awaitBuild");
   const hideStockBanner = modalOpen || decisionPromptOpen;
-  const blockingUi = hideStockBanner || stockTradingOpen;
+  const blockingUi = hideStockBanner || stockTradingOpen || sportsOpen;
 
   useEffect(() => {
     setPromptDismissed(null);
@@ -447,11 +469,11 @@ export function GameHud({
   }, [state.turnPhase]);
 
   useEffect(() => {
-    if (!stockTradingOpen) return;
+    if (!stockTradingOpen && !sportsOpen) return;
     setNowMs(Date.now());
     const t = window.setInterval(() => setNowMs(Date.now()), 250);
     return () => window.clearInterval(t);
-  }, [stockTradingOpen, stockMarket?.openedAt]);
+  }, [stockTradingOpen, sportsOpen, stockMarket?.openedAt, sportsBet?.openedAt]);
 
   useEffect(() => {
     if (!youId) return;
@@ -480,11 +502,18 @@ export function GameHud({
     if (stockTradingOpen) {
       return `全球股市交易中：${stockProgress.confirmed}/${stockProgress.total} 位玩家已确认 · 剩余 ${stockRemainSec}s`;
     }
+    if (sportsOpen && sportsBet) {
+      const picked = state.players.filter((p) => !p.bankrupt && (sportsBet.picks[p.id] === "A" || sportsBet.picks[p.id] === "B")).length;
+      const total = state.players.filter((p) => !p.bankrupt).length;
+      return sportsBet.step === "result"
+        ? `体彩开奖：${sportsBet.teamA} vs ${sportsBet.teamB} ${sportsBet.score ?? ""}`
+        : `体彩竞猜中：${picked}/${total} 位玩家已选定 · 剩余 ${Math.round(sportsRemainSec)}s`;
+    }
     if (!myTurn) return `等待 ${cur?.name ?? "对手"} 行动`;
-    if ((me?.jailTurns ?? 0) > 0 && state.turnPhase === "preRoll") return "你在监狱：点「摇骰子出狱」，掷出双倍即可离开";
+    if ((me?.jailTurns ?? 0) > 0 && state.turnPhase === "preRoll") return "你在监狱：点「摇骰子出狱」，掷出双数即可出狱";
     if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
     if (state.turnPhase === "awaitBuy") return "踩中空地！决定买下或放弃";
-    if (state.turnPhase === "awaitRailTransfer") return "高铁换乘：可留在当前车站，或前往另外两座车站之一";
+    if (state.turnPhase === "awaitRailTransfer") return "高铁换乘：可留在当前车站，或前往另一座车站";
     if (state.turnPhase === "awaitCommerceSelect") return "网红探店：请选择 1 处自己未抵押的房产，过路费 +25%";
     if (state.turnPhase === "awaitBuild") return "首次买地可直接盖 1 级建筑，或先留空地";
     if (landed?.kind === "commerce") return "踩中商业风云：个人事件骰 1–3 商业危机 / 4–6 商业机遇";
@@ -495,7 +524,7 @@ export function GameHud({
       return special.hint;
     }
     if (landed?.kind === "rest") return "收费停车区：已强制缴纳停车费 ¥1,000 放行";
-    if (landed?.kind === "jail") return "路过监狱：这里只是参观，入狱后需摇骰子出狱";
+    if (landed?.kind === "jail") return "路过监狱：这里只是参观，入狱后掷出双数即可出狱";
     if ((me?.cash ?? 0) < 2500) return "现金不多，可打开银行办理贷款";
     if (state.turnPhase === "postRoll" && state.upgradedThisTurn) return "本回合已升级，点「结束回合」继续";
     if (state.turnPhase === "postRoll") return "本回合行动完毕，点「结束回合」";
@@ -744,6 +773,55 @@ export function GameHud({
         </div>
       ) : null}
 
+      {sportsOpen && sportsBet && !hideStockBanner ? (
+        <div className="stock-market-banner sports-bet-banner" data-testid="sports-bet-modal">
+          <b>⚽ 体彩竞猜 · {sportsBet.teamA} vs {sportsBet.teamB}</b>
+          <span data-testid="sports-bet-pot">
+            奖池 ¥{sportsBet.pot.toLocaleString("zh-CN")} · 强制下注 ¥{SPORTS_BET_AMOUNT}
+          </span>
+          <span data-testid="sports-bet-countdown">剩余 {Math.round(sportsRemainSec)}s</span>
+          <div className="stock-market-status" data-testid="sports-bet-status">
+            {state.players.map((p) => {
+              const pick = sportsBet.picks[p.id];
+              const pickLabel = pick === "A" ? sportsBet.teamA : pick === "B" ? sportsBet.teamB : "未选定";
+              return (
+                <i
+                  key={p.id}
+                  className={p.bankrupt ? "dead" : pick ? "confirmed" : "waiting"}
+                  data-testid={`sports-pick-${p.seat}`}
+                >
+                  {p.name}
+                  {p.bankrupt ? " · 破产" : ` · ${pickLabel}`}
+                </i>
+              );
+            })}
+          </div>
+          {sportsBet.step === "result" ? (
+            <div data-testid="sports-bet-result">
+              <b>
+                比分 {sportsBet.score} · {sportsBet.winner === "A" ? sportsBet.teamA : sportsBet.teamB} 获胜
+              </b>
+              <p>
+                {sportsBet.refund
+                  ? "无人猜中，全员退还 ¥500 本金"
+                  : `猜中玩家均分奖池，每人约 ¥${Math.floor(sportsBet.pot / Math.max(1, Object.values(sportsBet.payouts).filter((n) => n > 0).length)).toLocaleString("zh-CN")}`}
+              </p>
+            </div>
+          ) : me && !me.bankrupt && mySportsPick !== "A" && mySportsPick !== "B" ? (
+            <div className="row sports-pick-row">
+              <button className="primary sports-team-btn" data-testid="sports-pick-a" onClick={() => onSportsPick("A")}>
+                选 {sportsBet.teamA}
+              </button>
+              <button className="primary sports-team-btn" data-testid="sports-pick-b" onClick={() => onSportsPick("B")}>
+                选 {sportsBet.teamB}
+              </button>
+            </div>
+          ) : (
+            <small>{me?.bankrupt ? "破产玩家无需竞猜" : "已选定，等待其他玩家"}</small>
+          )}
+        </div>
+      ) : null}
+
       {diceFx ? (
         <div className="dice-fx" data-testid="dice-fx">
           <div className="dice-fx-dice">
@@ -758,11 +836,13 @@ export function GameHud({
 
       {showLotteryPrompt ? (
         <div className="tile-prompt lottery-prompt" data-testid="lottery-round-prompt">
-          <b>🎟️ 本轮要花 ¥200 买彩票吗？</b>
+          <b>🎟️ 本轮要花 ¥{LOTTERY_TICKET_PRICE} 买彩票吗？</b>
           <p>
             {lotteryRule}
             <br />
             当前奖池 ¥{state.lottery.jackpot.toLocaleString("zh-CN")} · 第 {state.lottery.nextDrawRound} 轮开奖
+            <br />
+            {lotteryQuota}
           </p>
           <div className="lotto-picks">
             {Array.from({ length: LOTTERY_MAX - LOTTERY_MIN + 1 }, (_, i) => LOTTERY_MIN + i).map((n) => (
@@ -775,13 +855,13 @@ export function GameHud({
             <button
               className="primary"
               data-testid="lottery-prompt-buy"
-              disabled={(me?.cash ?? 0) < LOTTERY_TICKET_PRICE}
+              disabled={(me?.cash ?? 0) < LOTTERY_TICKET_PRICE || lotteryLeft <= 0}
               onClick={() => onLottery(lotto)}
             >
-              买一张 ({lotto} 号 · ¥200)
+              买一张 ({lotto} 号 · ¥{LOTTERY_TICKET_PRICE})
             </button>
             <button data-testid="lottery-prompt-skip" onClick={onLotterySkip}>
-              本轮不买
+              {lotteryBought > 0 ? "买好了" : "本轮不买"}
             </button>
           </div>
         </div>
@@ -874,7 +954,7 @@ export function GameHud({
         {myTurn && !landingHold && state.turnPhase === "awaitRailTransfer" && state.pending?.type === "railTransfer" ? (
           <div className="buy-box rail-transfer-box" data-testid="rail-transfer-prompt">
             <span>
-              高铁换乘：留在 {tileById(state.pending.fromTileId).name}，或前往另外两座车站。每回合最多 1 次，直达且不领起点薪水。
+              高铁换乘：留在 {tileById(state.pending.fromTileId).name}，或前往另一座车站。每回合最多 1 次，直达且不领起点薪水。
             </span>
             <small>{railTransferRuleText()}</small>
             <button className="primary" data-testid="rail-transfer-stay" onClick={() => onRailTransfer(null)}>
@@ -919,7 +999,12 @@ export function GameHud({
         ) : null}
         {myTurn && (me?.jailTurns ?? 0) > 0 ? (
           <div className="jail-hint" data-testid="jail-hint">
-            监狱（摇骰子出狱）· 剩余 {me!.jailTurns} 次
+            监狱（掷出双数即可出狱）· 剩余 {me!.jailTurns} 次
+            {state.turnPhase === "preRoll" ? (
+              <button data-testid="pay-jail" onClick={onPayJail}>
+                交 ¥{JAIL_BAIL} 保释金
+              </button>
+            ) : null}
           </div>
         ) : null}
         <div className="panel-btns">
@@ -1059,7 +1144,7 @@ export function GameHud({
 
       {panel === "cards" && me ? (
         <Sheet title="机会卡 / 黑市道具店" testId="cards-panel" extraClass="cards-sheet" onClose={closeDrawer}>
-          <p className="sheet-hint">掷骰前使用。路障/地雷/征地/拆迁请先点棋盘格子。右上角可随时返回棋盘。</p>
+          <p className="sheet-hint">掷骰前使用。地雷/征地/强拆请先点棋盘格子。右上角可随时返回棋盘。</p>
           {canBuyMarketCard ? (
             <p className="sheet-hint" data-testid="market-buy-open">
               本回合已踩中黑市，可花 600 元再买 1 张机会卡。
@@ -1114,24 +1199,111 @@ export function GameHud({
             </div>
           ) : null}
           {card && CARDS[card].needsTile ? (
-            <label>
-              选择格子
-              <select
-                data-testid="card-tile"
-                value={selectedTile ?? ""}
-                onChange={(e) => onSelectTile(Number(e.target.value))}
-              >
-                <option value="">请选择</option>
-                {TILES.filter((t) => isTileIdActive(state, t.id)).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.id} · {t.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="card-tile-targets" data-testid="card-tile-targets">
+              {(() => {
+                const opponentOnly = card === "forcebuy" || card === "demolish";
+                const options = TILES.filter((t) => {
+                  if (!isTileIdActive(state, t.id)) return false;
+                  if (!opponentOnly) return true;
+                  const tileRt = state.tiles[t.id];
+                  if (!tileRt?.ownerId || tileRt.ownerId === youId) return false;
+                  if (t.kind !== "city" && t.kind !== "rail") return false;
+                  if (card === "demolish" && tileRt.level < 1) return false;
+                  return true;
+                });
+                if (opponentOnly && options.length === 0) {
+                  return (
+                    <p className="sheet-hint" data-testid="card-no-targets">
+                      场上暂无可操作的他人地块
+                    </p>
+                  );
+                }
+                return (
+                  <label>
+                    选择格子
+                    <select
+                      data-testid="card-tile"
+                      value={selectedTile ?? ""}
+                      onChange={(e) => onSelectTile(Number(e.target.value))}
+                    >
+                      <option value="">请选择</option>
+                      {options.map((t) => {
+                        const tileRt = state.tiles[t.id]!;
+                        const owner = tileRt.ownerId ? state.players.find((p) => p.id === tileRt.ownerId) : null;
+                        const money =
+                          card === "forcebuy"
+                            ? t.kind === "rail"
+                              ? railCurrentValue(tileRt.level)
+                              : propertyCurrentValue(t.name, tileAssetPrice(t.kind, t.price), tileRt.level, tileRt.propertyType)
+                            : t.kind === "rail"
+                              ? railCurrentValue(tileRt.level)
+                              : t.price ?? 0;
+                        const typeLabel =
+                          t.kind === "rail"
+                            ? "高铁站"
+                            : tileRt.propertyType
+                              ? propertyLabel(tileRt.propertyType, t.name, tileRt.level)
+                              : "空地";
+                        const detail = opponentOnly
+                          ? `${t.name} · ${owner?.name ?? "未知"} · Lv.${tileRt.level} ${typeLabel} · ¥${money.toLocaleString("zh-CN")}`
+                          : `${t.id} · ${t.name}`;
+                        return (
+                          <option key={t.id} value={t.id}>
+                            {detail}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    {opponentOnly && selectedTile !== null ? (
+                      (() => {
+                        const t = tileById(selectedTile);
+                        const tileRt = state.tiles[selectedTile];
+                        const owner = tileRt?.ownerId ? state.players.find((p) => p.id === tileRt.ownerId) : null;
+                        if (!tileRt || !owner) return null;
+                        const money =
+                          card === "forcebuy"
+                            ? t.kind === "rail"
+                              ? railCurrentValue(tileRt.level)
+                              : propertyCurrentValue(t.name, tileAssetPrice(t.kind, t.price), tileRt.level, tileRt.propertyType)
+                            : t.kind === "rail"
+                              ? railCurrentValue(tileRt.level)
+                              : t.price ?? 0;
+                        return (
+                          <div className="card-target-detail" data-testid="card-target-detail">
+                            <i className="owner-dot" style={{ background: owner.color || playerColorOf(owner.seat) }} />
+                            <span>
+                              {t.name} · {owner.name} · Lv.{tileRt.level}
+                              {t.kind === "city" && tileRt.propertyType ? ` ${propertyLabel(tileRt.propertyType, t.name, tileRt.level)}` : t.kind === "rail" ? " 高铁站" : ""}
+                              {" · "}
+                              {card === "forcebuy" ? "征地价" : "地价"} ¥{money.toLocaleString("zh-CN")}
+                            </span>
+                          </div>
+                        );
+                      })()
+                    ) : null}
+                  </label>
+                );
+              })()}
+            </div>
           ) : null}
           <div className="row">
-            <button className="primary" data-testid="play-card" disabled={!card} onClick={playCard}>
+            <button
+              className="primary"
+              data-testid="play-card"
+              disabled={
+                !card ||
+                ((card === "forcebuy" || card === "demolish") &&
+                  !TILES.some((t) => {
+                    if (!isTileIdActive(state, t.id)) return false;
+                    const tileRt = state.tiles[t.id];
+                    if (!tileRt?.ownerId || tileRt.ownerId === youId) return false;
+                    if (t.kind !== "city" && t.kind !== "rail") return false;
+                    if (card === "demolish" && tileRt.level < 1) return false;
+                    return selectedTile === t.id;
+                  }))
+              }
+              onClick={playCard}
+            >
               使用卡牌
             </button>
             <button data-testid="buy-card" disabled={!canBuyMarketCard} onClick={onBuyCard}>
@@ -1342,10 +1514,10 @@ export function GameHud({
               逢第 3/6/9… 轮开放购买，3 轮后开奖 · 40%中奖率
             </p>
           ) : (
-            <p>本轮是彩票轮：先开上期奖，再强制询问买不买。可买一张，也可本轮不买。</p>
+            <p>本轮是彩票轮：先开上期奖，再询问买不买。每人每轮最多 {LOTTERY_MAX_TICKETS_PER_ROUND} 张。</p>
           )}
           <p>
-            奖池 {state.lottery.jackpot} · 第 {state.lottery.nextDrawRound} 轮开奖 · 票价 200
+            奖池 {state.lottery.jackpot} · 第 {state.lottery.nextDrawRound} 轮开奖 · {lotteryQuota}
             {state.lottery.lastWinningNumbers?.length
               ? ` · 上期 ${state.lottery.lastWinningNumbers.join("、")}`
               : ""}
@@ -1371,8 +1543,13 @@ export function GameHud({
             disabled={!salesOpen}
             onChange={(e) => setLotto(Number(e.target.value))}
           />
-          <button className="primary" data-testid="buy-lottery" disabled={!salesOpen} onClick={() => onLottery(lotto)}>
-            {salesOpen ? "买一张" : "非彩票轮暂停售票"}
+          <button
+            className="primary"
+            data-testid="buy-lottery"
+            disabled={!salesOpen || lotteryLeft <= 0 || (me?.cash ?? 0) < LOTTERY_TICKET_PRICE}
+            onClick={() => onLottery(lotto)}
+          >
+            {!salesOpen ? "非彩票轮暂停售票" : lotteryLeft <= 0 ? "本轮已购满 5 张" : `买一张 · ¥${LOTTERY_TICKET_PRICE}`}
           </button>
           <section className="lottery-history" data-testid="lottery-history">
             <h4>开奖历史</h4>
@@ -1649,18 +1826,20 @@ export function GameHud({
             const canUpgradeHere =
               myTurn &&
               !state.upgradedThisTurn &&
-              info.def.kind === "city" &&
+              (info.def.kind === "city" || info.def.kind === "rail") &&
               rt.ownerId === youId &&
               me?.position === selectedTile &&
               !rt.mortgaged &&
               rt.level < MAX_BUILDING_LEVEL &&
               (state.turnPhase === "postRoll" || state.turnPhase === "awaitUpgrade" || state.turnPhase === "awaitBuild");
             const nextCost =
-              rt.level <= 0
-                ? null
+              info.def.kind === "rail"
+                ? railUpgradeCost(rt.level)
+                : rt.level <= 0
+                  ? null
                   : rt.propertyType
-                  ? discountedUpgradeCost(buildCost(rt.level + 1, rt.propertyType, info.def.name), Boolean(me?.commerce?.upgradeDiscount))
-                  : null;
+                    ? discountedUpgradeCost(buildCost(rt.level + 1, rt.propertyType, info.def.name), Boolean(me?.commerce?.upgradeDiscount))
+                    : null;
             return (
               <>
                 <div className="tile-card-head">
@@ -1691,7 +1870,7 @@ export function GameHud({
                 ) : info.def.kind === "city" || info.def.kind === "rail" ? (
                   <small>尚未有人买下</small>
                 ) : null}
-                {canUpgradeHere && rt.level > 0 && nextCost ? (
+                {canUpgradeHere && (rt.level > 0 || info.def.kind === "rail") && nextCost ? (
                   <button
                     className="primary"
                     data-testid="tile-upgrade"
