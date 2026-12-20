@@ -164,6 +164,8 @@ export interface CashDelta {
 
 export type ActionKind = "land" | "rent" | "fee" | "card" | "lottery" | "event" | "upgrade" | "buy" | "build";
 
+export type SpecialFxKind = "cardDraw" | "blackmarket" | "jail" | "globalEvent";
+
 export interface ActionEvent {
   id: string;
   kind: ActionKind;
@@ -175,11 +177,18 @@ export interface ActionEvent {
   tileName: string | null;
   cardId: CardId | null;
   cardName: string | null;
+  cardIcon: string | null;
+  cardDesc: string | null;
   amount: number;
   title: string;
   text: string;
   deltas: CashDelta[];
   at: number;
+  fx: SpecialFxKind | null;
+  fxTitle: string | null;
+  fxText: string | null;
+  eventId: string | null;
+  eventName: string | null;
 }
 
 export interface ChatMessage {

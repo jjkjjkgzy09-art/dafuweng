@@ -128,8 +128,8 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
   image-rendering: pixelated;
 }
 
-.hud { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
-.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt {
+.hud { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
+.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt, .hud .confirm-sheet {
   pointer-events: auto;
 }
 .sr-only {
@@ -180,6 +180,28 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
   font-size: 11px;
   border-width: 2px;
   box-shadow: inset 0 1px 0 var(--gold), 2px 2px 0 #3b2414;
+}
+.rail-menu-btn {
+  width: 100%;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.confirm-sheet {
+  z-index: 72;
+  top: auto;
+  bottom: calc(118px + var(--safe-bottom));
+  left: calc(8px + var(--safe-left));
+  right: calc(8px + var(--safe-right));
+  width: auto;
+}
+.confirm-sheet .sheet-body {
+  gap: 10px;
+}
+.confirm-sheet p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
 }
 .topbar {
   position: absolute;
@@ -846,4 +868,425 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; backgrou
   .panel-btns button { font-size: 12px; min-height: 28px; }
   .camera-controls button { width: 32px; height: 32px; min-width: 32px; min-height: 32px; font-size: 11px; }
   .turn-hint { font-size: 14px; }
+}
+
+.lottery-closed {
+  margin: 0;
+  padding: 8px 10px;
+  background: #fff4c8;
+  border: 2px solid var(--wood-mid);
+  border-radius: 4px;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.cards-sheet {
+  background: linear-gradient(180deg, #1a120c 0%, #2a1b10 48%, #140e0a 100%);
+  border-color: #c9a227;
+  color: #f8e7b0;
+  box-shadow: inset 0 0 0 2px #7a5a16, 0 0 24px rgba(201, 162, 39, 0.28), 6px 6px 0 #0b0806;
+}
+.cards-sheet .sheet-head {
+  background: #120c08;
+  border-bottom-color: #c9a227;
+  color: #ffe9a8;
+}
+.cards-sheet .sheet-close {
+  background: #fff8ee;
+  color: #1a120c;
+  border-color: #f0d48a;
+  box-shadow: inset 0 2px 0 #fff, 0 0 0 2px #c9a227, 3px 3px 0 #000;
+  font-weight: 900;
+}
+.cards-sheet .sheet-body,
+.cards-sheet .sheet-hint,
+.cards-sheet label {
+  color: #f3ddb0;
+}
+.cards-sheet .card-list button {
+  background: #24180f;
+  color: #ffe9a8;
+  border-color: #c9a227;
+  box-shadow: inset 0 1px 0 #f0d48a, 2px 2px 0 #000;
+}
+.cards-sheet .card-list button.picked {
+  outline: 3px solid #f6d36a;
+  background: #3a2714;
+}
+.cards-sheet .empty-cards {
+  background: #1b130d;
+  color: #e6c98a;
+  border-color: #c9a227;
+}
+.cards-sheet .row {
+  background: #120c08;
+}
+.cards-sheet select,
+.cards-sheet input {
+  background: #1b130d;
+  color: #ffe9a8;
+  border-color: #c9a227;
+}
+
+.fx-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: calc(18px + var(--safe-top)) 14px calc(18px + var(--safe-bottom));
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: fxIn 0.22s ease;
+}
+.fx-overlay.is-leaving {
+  animation: fxOut 0.18s ease forwards;
+}
+.fx-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.fx-cardDraw {
+  background: radial-gradient(circle at 50% 42%, rgba(255, 214, 102, 0.42), rgba(48, 18, 8, 0.78) 62%, rgba(12, 6, 4, 0.88));
+}
+.fx-cardDraw .fx-flash {
+  background: radial-gradient(circle, rgba(255, 244, 196, 0.95), rgba(255, 196, 64, 0.2) 42%, transparent 70%);
+  animation: fxFlash 0.55s ease;
+}
+.fx-blackmarket {
+  background: radial-gradient(circle at 50% 40%, rgba(88, 28, 135, 0.55), rgba(8, 6, 12, 0.9) 68%);
+}
+.fx-blackmarket .fx-flash {
+  background: linear-gradient(180deg, rgba(168, 85, 247, 0.28), transparent 40%, rgba(234, 179, 8, 0.22));
+  animation: fxFlash 0.7s ease;
+}
+.fx-jail {
+  background: rgba(28, 30, 34, 0.78);
+  filter: none;
+  animation: fxJailShake 0.45s ease;
+}
+.fx-jail .fx-flash {
+  background: rgba(20, 22, 26, 0.35);
+  animation: fxFlash 0.4s ease;
+}
+.fx-globalEvent {
+  background: rgba(28, 8, 6, 0.72);
+}
+.fx-globalEvent.is-revealed .fx-flash,
+.fx-globalEvent .fx-burst {
+  background: radial-gradient(circle, #fff 0%, #ffe08a 28%, rgba(255, 80, 40, 0.35) 52%, transparent 72%);
+}
+.fx-globalEvent.is-revealed .fx-flash {
+  animation: fxFlash 0.45s ease;
+}
+.fx-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fx-sparkles i {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffe9a0;
+  box-shadow: 0 0 10px #ffd666;
+  left: calc(8% + (var(--i) * 6.2%));
+  top: calc(18% + (var(--i) * 4.4%));
+  animation: fxSpark 1.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 0.08s);
+}
+.fx-card-stage,
+.fx-market-stage,
+.fx-jail-stage,
+.fx-event-stage {
+  position: relative;
+  z-index: 2;
+  width: min(340px, calc(100% - 20px));
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  color: #fff8ee;
+  padding: 8px 0 12px;
+}
+.fx-who {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.fx-who span { opacity: 0.92; font-weight: 700; }
+.fx-card-stage small,
+.fx-market-stage small,
+.fx-jail-stage small {
+  color: #fff8ee;
+  text-shadow: 0 1px 2px #000;
+  opacity: 0.95;
+  position: relative;
+  z-index: 4;
+  margin-top: 88px;
+}
+.fx-skip-hint {
+  font-size: 12px;
+  opacity: 0.92;
+  color: #fff8ee;
+  text-shadow: 0 1px 2px #000;
+  position: relative;
+  z-index: 4;
+}
+.fx-flip-card {
+  width: min(286px, 82vw);
+  height: min(328px, 46dvh);
+  perspective: 900px;
+}
+.fx-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: fxFlip 0.85s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.fx-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  border-radius: 12px;
+  border: 4px solid #f0d48a;
+  display: grid;
+  place-items: center;
+  padding: 16px 14px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+.fx-card-back {
+  background: linear-gradient(160deg, #7a1f1f, #c44536 55%, #7a1f1f);
+  color: #ffe9a8;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 4px;
+}
+.fx-card-front {
+  background: linear-gradient(180deg, #fff8ee, #ffe7a8);
+  color: #3b2414;
+  transform: rotateY(180deg);
+  gap: 8px;
+  align-content: center;
+}
+.fx-card-front em {
+  font-style: normal;
+  font-size: 52px;
+  line-height: 1;
+}
+.fx-card-front strong {
+  font-size: 22px;
+  line-height: 1.25;
+}
+.fx-card-front p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  max-width: 100%;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.fx-scanlines {
+  position: absolute;
+  inset: -40px -20px;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(250, 204, 21, 0.08) 0 2px,
+    transparent 2px 7px
+  );
+  animation: fxScan 0.7s linear infinite;
+  mix-blend-mode: screen;
+}
+.fx-market-emblem {
+  font-size: 54px;
+  filter: drop-shadow(0 0 12px #a855f7);
+}
+.fx-market-stage b {
+  font-size: 22px;
+  line-height: 1.3;
+  color: #f6d36a;
+  text-shadow: 0 0 12px rgba(168, 85, 247, 0.8);
+}
+.fx-market-stage p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #f3e8ff;
+}
+.fx-jail-bars {
+  position: absolute;
+  inset: -18vh -20vw 0;
+  display: flex;
+  justify-content: space-evenly;
+  pointer-events: none;
+  z-index: 1;
+}
+.fx-jail-bars i {
+  width: 14px;
+  height: 120%;
+  background: linear-gradient(90deg, #6b7280, #e5e7eb 40%, #4b5563 70%, #111827);
+  box-shadow: 2px 0 0 #111, -1px 0 0 #9ca3af;
+  transform: translateY(-120%);
+  animation: fxBars 0.55s cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
+  animation-delay: calc(var(--i) * 0.04s);
+}
+.fx-jail-stamp {
+  position: relative;
+  z-index: 2;
+  width: min(320px, calc(100% - 12px));
+  padding: 16px 14px;
+  border: 4px solid #f59e0b;
+  background: rgba(17, 18, 20, 0.88);
+  color: #fecaca;
+  display: grid;
+  gap: 8px;
+  box-shadow: 0 0 0 3px #7f1d1d, 0 10px 24px rgba(0, 0, 0, 0.4);
+  animation: fxStamp 0.4s ease 0.28s both;
+}
+.fx-jail-stamp b {
+  font-size: 28px;
+  color: #fbbf24;
+  letter-spacing: 1px;
+}
+.fx-jail-stamp p {
+  margin: 0;
+  color: #fde68a;
+  font-weight: 800;
+}
+.fx-caution {
+  position: relative;
+  width: min(360px, calc(100vw - 16px));
+  height: 34px;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  letter-spacing: 1px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0 14px,
+    #111 14px 28px
+  );
+  color: #fff7d6;
+  text-shadow: 0 1px 0 #000;
+  z-index: 3;
+}
+.fx-event-card {
+  position: relative;
+  width: min(300px, calc(100% - 16px));
+  min-height: 200px;
+  padding: 22px 16px 18px;
+  border-radius: 14px;
+  border: 4px solid #f6d36a;
+  background: linear-gradient(180deg, #3b0d0d, #7f1d1d 55%, #3b0d0d);
+  color: #fff8ee;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  box-shadow: 0 0 0 3px #111, 0 16px 30px rgba(0, 0, 0, 0.4);
+}
+.fx-event-card.is-cycling {
+  animation: fxShuffle 0.18s linear infinite;
+}
+.fx-event-card.is-locked {
+  animation: fxLock 0.38s cubic-bezier(0.2, 0.9, 0.2, 1);
+  transform: scale(1.04);
+  background: linear-gradient(180deg, #fff8ee, #ffe08a);
+  color: #3b2414;
+  border-color: #c44536;
+}
+.fx-event-card em {
+  font-style: normal;
+  font-size: 48px;
+  line-height: 1;
+}
+.fx-event-card strong {
+  font-size: 26px;
+  line-height: 1.2;
+}
+.fx-event-card p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  font-weight: 800;
+}
+.fx-event-card span,
+.fx-event-card small {
+  font-size: 13px;
+  opacity: 0.9;
+}
+.fx-burst {
+  position: absolute;
+  inset: -30%;
+  pointer-events: none;
+  animation: fxFlash 0.45s ease;
+}
+
+@keyframes fxIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fxOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes fxFlash {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes fxSpark {
+  0%, 100% { transform: translateY(0) scale(0.7); opacity: 0.35; }
+  50% { transform: translateY(-16px) scale(1.15); opacity: 1; }
+}
+@keyframes fxFlip {
+  0% { transform: rotateY(0deg) scale(0.72) translateY(24px); }
+  55% { transform: rotateY(180deg) scale(1.08) translateY(-8px); }
+  100% { transform: rotateY(180deg) scale(1) translateY(0); }
+}
+@keyframes fxScan {
+  from { transform: translateY(-8px); }
+  to { transform: translateY(8px); }
+}
+@keyframes fxBars {
+  from { transform: translateY(-120%); }
+  to { transform: translateY(0); }
+}
+@keyframes fxStamp {
+  from { transform: scale(1.25) rotate(-8deg); opacity: 0; }
+  to { transform: scale(1) rotate(-3deg); opacity: 1; }
+}
+@keyframes fxJailShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
+  75% { transform: translateX(-3px); }
+}
+@keyframes fxShuffle {
+  0% { transform: translateX(-10px) rotate(-4deg) scale(0.98); }
+  50% { transform: translateX(10px) rotate(4deg) scale(1.02); }
+  100% { transform: translateX(-10px) rotate(-4deg) scale(0.98); }
+}
+@keyframes fxLock {
+  from { transform: scale(0.82); filter: brightness(2.2); }
+  to { transform: scale(1.04); filter: brightness(1); }
+}
+
+@media (max-width: 420px) {
+  .fx-card-front strong,
+  .fx-event-card strong { font-size: 22px; }
+  .fx-event-card p { font-size: 15px; }
+  .fx-market-stage b { font-size: 18px; }
+  .fx-jail-stamp b { font-size: 24px; }
+  .fx-flip-card { height: min(300px, 42dvh); }
 }

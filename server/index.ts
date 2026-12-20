@@ -125,6 +125,7 @@ io.on("connection", (socket) => {
     "loan",
     "payJail",
     "endTurn",
+    "endGame",
     "chat",
     "taunt",
   ] as const;
@@ -134,6 +135,28 @@ io.on("connection", (socket) => {
       withRoom(cb, (room, pid) => rooms.handle(room, pid, ev, payload ?? {}));
     });
   }
+
+  socket.on("leaveRoom", (_payload, cb) => {
+    let found: { room: NonNullable<ReturnType<RoomManager["rooms"]["get"]>>; playerId: string } | null = null;
+    for (const room of rooms.rooms.values()) {
+      const playerId = room.sockets.get(socket.id);
+      if (playerId) {
+        found = { room, playerId };
+        break;
+      }
+    }
+    if (!found) {
+      cb?.({ ok: true });
+      return;
+    }
+    rooms.leave(found.room, found.playerId);
+    socket.leave(found.room.code);
+    cb?.({ ok: true });
+    if (rooms.rooms.has(found.room.code)) {
+      emitRoom(found.room);
+      rooms.schedule(found.room);
+    }
+  });
 
   socket.on("disconnect", () => {
     const left = rooms.unbindSocket(socket.id);

@@ -9,6 +9,7 @@ import {
   MAX_ROUNDS,
   TAUNTS,
   avatarEmojiOf,
+  lotterySalesOpen,
   playerColorOf,
 } from "../../shared/constants";
 import { CARDS } from "../../shared/cards";
@@ -128,6 +129,8 @@ export function GameHud({
   onTaunt,
   onSelectTile,
   onCopyWechat,
+  onEndGame,
+  onLeaveRoom,
 }: {
   state: ClientGameView;
   youId: string;
@@ -156,6 +159,8 @@ export function GameHud({
   onTaunt: (text: string) => void;
   onSelectTile: (id: number | null) => void;
   onCopyWechat: () => void;
+  onEndGame: () => void;
+  onLeaveRoom: () => void;
 }) {
   const me = state.players.find((p) => p.id === youId);
   const cur = state.players[state.turnIndex];
@@ -172,6 +177,7 @@ export function GameHud({
   const [promptDismissed, setPromptDismissed] = useState<string | null>(null);
   const [bannerHidden, setBannerHidden] = useState(false);
   const [broadcastHidden, setBroadcastHidden] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const myCities = useMemo(
     () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
     [state.tiles, youId],
@@ -203,19 +209,22 @@ export function GameHud({
       !state.upgradedThisTurn &&
       (state.turnPhase === "awaitUpgrade" || state.turnPhase === "postRoll" || state.turnPhase === "awaitBuild"),
   );
+  const salesOpen = lotterySalesOpen(state.round);
   const showLotteryPrompt = Boolean(
     myTurn &&
       me &&
+      salesOpen &&
       me.lotteryPromptedRound !== state.round &&
-      me.cash >= LOTTERY_TICKET_PRICE &&
       !diceFx &&
       panel === "none" &&
       state.turnPhase !== "awaitBuy" &&
       state.turnPhase !== "awaitBuild" &&
       state.turnPhase !== "awaitUpgrade",
   );
-  const lotteryRule = `1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
+  const lotteryRule = `单轮售票 · 双轮开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
   const tintOf = (p: { color?: string; seat: number }) => p.color || playerColorOf(p.seat);
+  const humans = state.players.filter((p) => !p.isBot);
+  const canSettle = state.phase === "playing" && (state.hostId === youId || humans.length <= 1);
 
   useEffect(() => {
     setPromptDismissed(null);
@@ -346,6 +355,9 @@ export function GameHud({
         <button data-testid="copy-wechat-room" onClick={onCopyWechat}>
           邀请
         </button>
+        <button data-testid="open-game-menu" onClick={() => setMenuOpen(true)}>
+          🏁 结束
+        </button>
         <span className="sr-only" data-testid="jackpot-label">
           奖池 {state.lottery.jackpot.toLocaleString("zh-CN")}
         </span>
@@ -368,6 +380,9 @@ export function GameHud({
             <small>身家 {p.netWorth.toLocaleString("zh-CN")}</small>
           </div>
         ))}
+        <button className="rail-menu-btn" data-testid="rail-game-menu" onClick={() => setMenuOpen(true)}>
+          🏁 结束 / 返回大厅
+        </button>
       </aside>
 
       <div className="turn-strip" data-testid="turn-strip">
@@ -439,9 +454,10 @@ export function GameHud({
             <button
               className="primary"
               data-testid="lottery-prompt-buy"
+              disabled={(me?.cash ?? 0) < LOTTERY_TICKET_PRICE}
               onClick={() => onLottery(lotto)}
             >
-              买 {lotto} 号 (¥200)
+              买一张 ({lotto} 号 · ¥200)
             </button>
             <button data-testid="lottery-prompt-skip" onClick={onLotterySkip}>
               本轮不买
@@ -663,7 +679,9 @@ export function GameHud({
                   onClick={() => setCard(c)}
                   disabled={!myTurn || state.turnPhase !== "preRoll"}
                 >
-                  <b>{CARDS[c].name}</b>
+                  <b>
+                    {CARDS[c].icon} {CARDS[c].name}
+                  </b>
                   <span>{CARDS[c].desc}</span>
                 </button>
               ))
@@ -792,6 +810,13 @@ export function GameHud({
       {panel === "lottery" ? (
         <Sheet title="超级滚动彩票" testId="lottery-panel" onClose={closeDrawer}>
           <p data-testid="lottery-rule">{lotteryRule}</p>
+          {!salesOpen ? (
+            <p className="lottery-closed" data-testid="lottery-closed">
+              双轮为开奖轮，暂停售票 · 下个单轮开放购买
+            </p>
+          ) : (
+            <p>单轮强制询问买不买：可买一张，也可本轮不买。</p>
+          )}
           <p>
             奖池 {state.lottery.jackpot} · 第 {state.lottery.nextDrawRound} 轮开奖 · 票价 200
             {state.lottery.lastWinningNumbers?.length
@@ -800,7 +825,12 @@ export function GameHud({
           </p>
           <div className="lotto-picks">
             {Array.from({ length: LOTTERY_MAX - LOTTERY_MIN + 1 }, (_, i) => LOTTERY_MIN + i).map((n) => (
-              <button key={n} className={lotto === n ? "picked" : ""} onClick={() => setLotto(n)}>
+              <button
+                key={n}
+                className={lotto === n ? "picked" : ""}
+                disabled={!salesOpen}
+                onClick={() => setLotto(n)}
+              >
                 {n}
               </button>
             ))}
@@ -811,10 +841,11 @@ export function GameHud({
             min={LOTTERY_MIN}
             max={LOTTERY_MAX}
             value={lotto}
+            disabled={!salesOpen}
             onChange={(e) => setLotto(Number(e.target.value))}
           />
-          <button className="primary" data-testid="buy-lottery" onClick={() => onLottery(lotto)}>
-            买号
+          <button className="primary" data-testid="buy-lottery" disabled={!salesOpen} onClick={() => onLottery(lotto)}>
+            {salesOpen ? "买一张" : "双轮暂停售票"}
           </button>
         </Sheet>
       ) : null}
@@ -926,16 +957,48 @@ export function GameHud({
                 );
               })}
           </ol>
-          <button
-            className="primary"
-            data-testid="play-again"
-            onClick={() => {
-              localStorage.removeItem("china-monopoly-session");
-              location.href = "/";
-            }}
-          >
-            再来一局
-          </button>
+          <div className="row">
+            <button className="primary" data-testid="play-again" onClick={onLeaveRoom}>
+              再来一局
+            </button>
+            <button data-testid="settle-lobby" onClick={onLeaveRoom}>
+              返回大厅
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {menuOpen ? (
+        <div className="panel sheet confirm-sheet" data-testid="game-menu-sheet">
+          <div className="sheet-head">
+            <h3>对局菜单</h3>
+            <button className="sheet-close" data-testid="close-game-menu" onClick={() => setMenuOpen(false)}>
+              ✕ 返回棋盘
+            </button>
+          </div>
+          <div className="sheet-body">
+            <p>可以提前按当前身家结算，或退出回到大厅。</p>
+            {canSettle ? (
+              <button
+                className="primary"
+                data-testid="confirm-end-game"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onEndGame();
+                }}
+              >
+                结束本局并结算
+              </button>
+            ) : (
+              <small>提前结算仅房主或单人局可用。</small>
+            )}
+            <button data-testid="confirm-leave-room" onClick={onLeaveRoom}>
+              退出回到大厅
+            </button>
+            <button data-testid="cancel-game-menu" onClick={() => setMenuOpen(false)}>
+              取消
+            </button>
+          </div>
         </div>
       ) : null}
 

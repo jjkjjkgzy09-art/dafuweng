@@ -1,4 +1,4 @@
-import { MARKET_CARD_PRICE } from "../shared/constants";
+import { MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
 import { TILES, tileById } from "../shared/board";
 import { buildCost } from "../shared/properties";
 import type { CardId, GameState, PlayerState, PropertyKind } from "../shared/types";
@@ -110,7 +110,7 @@ export function runAiTurn(state: GameState): boolean {
     tryUseCard(state, me);
     if (me.lotteryPromptedRound !== state.round) {
       const buyChance = me.cash > 6000 ? 0.62 : me.cash > 3500 ? 0.42 : 0.22;
-      if (me.cash >= 200 && Math.random() < buyChance) actionLottery(state, me.id);
+      if (lotterySalesOpen(state.round) && me.cash >= 200 && Math.random() < buyChance) actionLottery(state, me.id);
       else actionLotterySkip(state, me.id);
     }
     if (me.cash > MARKET_CARD_PRICE + 4000 && me.cards.length < 2 && Math.random() < 0.3) {

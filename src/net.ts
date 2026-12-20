@@ -3,6 +3,34 @@ import type { AvatarId, ClientGameView, SessionPayload } from "../shared/types";
 
 const SESSION_KEY = "china-monopoly-session";
 
+export function roomCodeFromUrl(): string {
+  return new URLSearchParams(location.search).get("room")?.toUpperCase() ?? "";
+}
+
+export function stripRoomFromUrl() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("room")) return;
+  url.searchParams.delete("room");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState({}, "", next || "/");
+}
+
+export function clearSavedSession() {
+  localStorage.removeItem(SESSION_KEY);
+  const stale: string[] = [];
+  for (let i = 0; i < sessionStorage.length; i++) {
+    const key = sessionStorage.key(i);
+    if (key && (key.startsWith("dafuweng-fx-") || key === SESSION_KEY)) stale.push(key);
+  }
+  for (const key of stale) sessionStorage.removeItem(key);
+  sessionStorage.removeItem(SESSION_KEY);
+}
+
+export function clearClientSession() {
+  clearSavedSession();
+  stripRoomFromUrl();
+}
+
 export function loadSession(): SessionPayload | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
@@ -13,7 +41,7 @@ export function loadSession(): SessionPayload | null {
 }
 
 export function saveSession(s: SessionPayload | null) {
-  if (!s) localStorage.removeItem(SESSION_KEY);
+  if (!s) clearClientSession();
   else localStorage.setItem(SESSION_KEY, JSON.stringify(s));
 }
 
@@ -42,4 +70,8 @@ export async function joinRoom(socket: Socket, code: string, name: string, avata
 
 export async function reconnectSession(socket: Socket, token: string) {
   return emitAck<Ack>(socket, "reconnectSession", { token });
+}
+
+export async function leaveRoom(socket: Socket) {
+  return emitAck<Ack>(socket, "leaveRoom", {});
 }
