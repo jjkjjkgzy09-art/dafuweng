@@ -15,9 +15,12 @@ import {
   actionSkipBuild,
   actionSkipUpgrade,
   actionStock,
+  actionStockConfirm,
   actionUpgrade,
   actionUseCard,
+  canTradeStocks,
   currentPlayer,
+  isStockMarketOpen,
 } from "./game";
 
 const TYPE_CYCLE: PropertyKind[] = ["signature", "residential", "resort", "nightmarket"];
@@ -93,7 +96,7 @@ function tryUseCard(state: GameState, me: PlayerState) {
 }
 
 function tryStockTrade(state: GameState, me: PlayerState) {
-  if (tileById(me.position).kind !== "stock") return;
+  if (!canTradeStocks(state, me.id)) return;
   const ranked = [...state.stocks].sort((a, b) => {
     const ap = a.prev ? (a.price - a.prev) / a.prev : 0;
     const bp = b.prev ? (b.price - b.prev) / b.prev : 0;
@@ -149,9 +152,23 @@ function tryUpgrade(state: GameState, me: PlayerState) {
   }
 }
 
+export function runAiStockMarket(state: GameState): boolean {
+  if (!isStockMarketOpen(state) || state.stockMarket?.step !== "trading") return false;
+  let acted = false;
+  for (const me of state.players) {
+    if (!me.isBot || me.bankrupt) continue;
+    if (state.stockMarket.confirmations[me.id]) continue;
+    tryStockTrade(state, me);
+    if (actionStockConfirm(state, me.id) === null) acted = true;
+    if (!isStockMarketOpen(state)) break;
+  }
+  return acted;
+}
+
 export function runAiTurn(state: GameState): boolean {
   const me = currentPlayer(state);
   if (!me || state.phase !== "playing") return false;
+  if (isStockMarketOpen(state)) return runAiStockMarket(state);
   if (!me.isBot && me.connected) return false;
 
   if (state.turnPhase === "preRoll") {
@@ -214,6 +231,7 @@ export function runAiTurn(state: GameState): boolean {
 }
 
 export function autoHumanTimeout(state: GameState): boolean {
+  if (isStockMarketOpen(state)) return false;
   const me = currentPlayer(state);
   if (!me || me.isBot) return false;
   if (state.turnPhase === "awaitBuy") {

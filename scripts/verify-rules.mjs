@@ -29,17 +29,23 @@ import {
   actionRoll,
   actionSkipBuild,
   actionStock,
+  actionStockConfirm,
   actionUpgrade,
   actionUseCard,
   canBuyBlackMarketCard,
+  canTradeStocks,
   createLobbyState,
   drawLotteryNumbers,
   makePlayer,
+  openGlobalStockMarket,
   railToll,
   refreshNetWorth,
   snapshot,
   startGame,
+  timeoutStockMarket,
 } from "../server/game.ts";
+import { runAiStockMarket } from "../server/ai.ts";
+import { stockMarketConfirmProgress } from "../shared/stocks.ts";
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -208,16 +214,22 @@ assert(round6Buy === null, `round 6 lottery buy should succeed, got ${round6Buy}
 
 me.position = 0;
 const blockedStock = actionStock(state, me.id, "PANDA", 1, "buy", false);
-assert(typeof blockedStock === "string" && blockedStock.includes("股市"), `stock buy off-tile should fail, got ${blockedStock}`);
+assert(typeof blockedStock === "string" && blockedStock.includes("股市"), `stock buy during normal turn should fail, got ${blockedStock}`);
 me.position = STOCK_TILE_IDS[0];
+const blockedOnTile = actionStock(state, me.id, "PANDA", 1, "buy", false);
+assert(typeof blockedOnTile === "string" && blockedOnTile.includes("未开盘"), `standing on stock tile must stay view-only, got ${blockedOnTile}`);
+assert(!canTradeStocks(state, me.id), "normal turn must not allow stock trades");
+openGlobalStockMarket(state, me);
+assert(state.stockMarket?.preOpenCompleted === true, "stock landing must complete the pre-open step");
+assert(state.stockMarket?.step === "trading", `expected trading step, got ${state.stockMarket?.step}`);
+assert(state.turnPhase === "awaitStockMarket", `stock open must pause the turn, got ${state.turnPhase}`);
 const cashBefore = me.cash;
 const openStock = actionStock(state, me.id, "PANDA", 1, "buy", false);
-assert(openStock === null, `stock buy on stock tile should succeed, got ${openStock}`);
+assert(openStock === null, `stock buy during global market should succeed, got ${openStock}`);
 assert(me.stocks.PANDA.shares === 1, "stock buy did not add shares");
 assert(me.cash < cashBefore, "stock buy did not spend cash");
 assert(me.stocks.PANDA.spotAvgCost > 0, "spot average cost missing after buy");
 assert(Array.isArray(state.marketHistory) && state.marketHistory[0] === MARKET_INDEX_BASE, "market index should start at 1000");
-assert(Math.abs(marketIndexOf(state.stocks) - MARKET_INDEX_BASE) < 0.01, "fresh market index should be 1000");
 const avgAfterBuy = me.stocks.PANDA.spotAvgCost;
 me.cash += 100000;
 const secondBuy = actionStock(state, me.id, "PANDA", 1, "buy", false);
@@ -230,8 +242,16 @@ assert(me.stocks.PANDA.shares === 1, "partial sell should leave 1 share");
 assert(me.stocks.PANDA.spotAvgCost === avgAfterBuy, "partial sell must keep average cost");
 assert(String(state.lastAction?.text ?? "").includes("已实现盈亏"), `sell broadcast missing realized PnL: ${state.lastAction?.text}`);
 me.position = 1;
+const remoteSell = actionStock(state, me.id, "PANDA", 1, "sell", false);
+assert(remoteSell === null, `players away from stock tiles must still trade while market is open, got ${remoteSell}`);
+assert(me.stocks.PANDA.shares === 0, "remote sell during open market should clear shares");
+for (const p of state.players.filter((x) => !x.bankrupt)) {
+  assert(actionStockConfirm(state, p.id) === null, `confirm should succeed for ${p.id}`);
+}
+assert(state.stockMarket === null, "market must close after every eligible player confirms");
+assert(state.turnPhase === "postRoll", `market close must resume postRoll, got ${state.turnPhase}`);
 const blockedSell = actionStock(state, me.id, "PANDA", 1, "sell", false);
-assert(typeof blockedSell === "string", `stock sell off-tile should fail, got ${blockedSell}`);
+assert(typeof blockedSell === "string", `stock sell after market close should fail, got ${blockedSell}`);
 
 assert(Array.isArray(state.lotteryHistory) && state.lotteryHistory.length === 0, "new game lotteryHistory must start empty");
 
@@ -441,6 +461,9 @@ trader.cash = 100000;
 const panda = hypeState.stocks.find((s) => s.symbol === "PANDA");
 panda.price = 100;
 panda.prev = 100;
+openGlobalStockMarket(hypeState, trader);
+panda.price = 100;
+panda.prev = 100;
 assert(actionStock(hypeState, trader.id, "PANDA", 20, "buy", false) === null, "hype buy should succeed");
 panda.price = 200;
 assert(isStockSellHype(2000, 2000), "sell hype helper should trigger at +100% / +2000");
@@ -630,5 +653,95 @@ assert(valuePlayer.netWorth === worthBeforeMortgage, `mortgaged rail valuation m
 const redeemCost = Math.round(RAIL_PRICE * 0.5 * 1.1);
 assert(actionMortgage(valueState, valuePlayer.id, 4, false) === null, "redeem rail should succeed");
 assert(valuePlayer.cash === cashBeforeMortgage + RAIL_PRICE * 0.5 - redeemCost, "redeem cost must use rail purchase base");
+
+function confirmAllHumansAndBots(s) {
+  runAiStockMarket(s);
+  for (const p of s.players.filter((x) => !x.bankrupt)) {
+    if (!s.stockMarket) break;
+    if (!s.stockMarket.confirmations[p.id]) {
+      assert(actionStockConfirm(s, p.id) === null, `manual confirm failed for ${p.id}`);
+    }
+  }
+}
+
+const viewOnly = startSix("STK0");
+const viewer = viewOnly.players[0];
+viewer.position = STOCK_TILE_IDS[0];
+viewOnly.turnPhase = "postRoll";
+assert(typeof actionStock(viewOnly, viewer.id, "PANDA", 1, "buy", false) === "string", "normal-turn buy must be rejected even on a stock tile");
+assert(typeof actionStock(viewOnly, viewer.id, "HOTPOT", 1, "sell", false) === "string", "normal-turn sell must be rejected");
+
+const landState = startSix("STK1");
+const lander = landState.players[0];
+const other = landState.players[1];
+other.isBot = false;
+other.connected = true;
+other.position = 0;
+lander.cash = 50000;
+other.cash = 50000;
+const pricesBefore = landState.stocks.map((s) => s.price);
+const historyBefore = landState.marketHistory.length;
+assert(rollExact(landState, lander, 0, 3, 3) === null, "roll onto stock tile should succeed");
+assert(lander.position === 6, `expected stock tile 6, got ${lander.position}`);
+assert(tileById(6).kind === "stock", "tile 6 must be stock");
+assert(landState.stockMarket?.preOpenCompleted === true, "landing must run the pre-open step");
+assert(landState.stockMarket?.step === "trading", "landing must open free trading after pre-open");
+assert(landState.turnPhase === "awaitStockMarket", `landing must pause into awaitStockMarket, got ${landState.turnPhase}`);
+assert(landState.marketHistory.length === historyBefore + 1, "landing must tick market history once");
+assert(landState.stocks.every((s, i) => s.prev === pricesBefore[i]), "landing must snapshot previous quotes once");
+assert(typeof actionRoll(landState, lander.id) === "string", "dice roll must be blocked while global market is open");
+assert(typeof actionEndTurn(landState, lander.id) === "string", "end turn must be blocked while global market is open");
+assert(actionStock(landState, other.id, "PANDA", 2, "buy", false) === null, "off-tile player must buy during open market");
+assert(actionStock(landState, other.id, "PANDA", 1, "buy", true) === null, "off-tile player must use leverage during open market");
+assert(actionStock(landState, other.id, "PANDA", 1, "sell", false) === null, "off-tile player must sell during open market");
+assert(other.stocks.PANDA.shares === 1, "multiple remote trades should leave remaining spot shares");
+assert(other.stocks.PANDA.levShares === 1, "leverage buy should remain after partial spot sell");
+const midProgress = stockMarketConfirmProgress(landState.stockMarket, landState.players);
+assert(midProgress.confirmed === 0 && midProgress.total === 6, `fresh market progress mismatch: ${midProgress.confirmed}/${midProgress.total}`);
+assert(actionStockConfirm(landState, other.id) === null, "first confirm should succeed");
+const afterOne = stockMarketConfirmProgress(landState.stockMarket, landState.players);
+assert(afterOne.confirmed === 1, `progress should be 1 after one confirm, got ${afterOne.confirmed}`);
+assert(landState.stockMarket !== null, "market must stay open until every eligible player confirms");
+assert(typeof actionStock(landState, other.id, "HOTPOT", 1, "buy", false) === "string", "confirmed player cannot keep trading");
+const landSnap = snapshot(landState);
+assert(landSnap.stockMarket?.step === "trading", "reconnect snapshot must keep trading step");
+assert(landSnap.stockMarket?.confirmations[other.id] === true, "reconnect snapshot must keep confirmation progress");
+assert(landSnap.turnPhase === "awaitStockMarket", "reconnect snapshot must keep paused turn");
+assert(typeof landSnap.stockMarket?.timeoutAt === "number", "reconnect snapshot must keep countdown deadline");
+confirmAllHumansAndBots(landState);
+assert(landState.stockMarket === null, "market must close after all eligible confirms");
+assert(landState.turnPhase === "postRoll", `after close turn should resume postRoll, got ${landState.turnPhase}`);
+assert(landState.turnIndex === 0, "closing the market must not advance or duplicate the turn");
+assert(actionEndTurn(landState, lander.id) === null, "triggering player must be able to end turn after market close");
+assert(landState.turnIndex === 1, `turn should advance once after resume, got ${landState.turnIndex}`);
+
+const bankruptState = startSix("STK2");
+const live = bankruptState.players[0];
+const dead = bankruptState.players[5];
+dead.bankrupt = true;
+live.cash = 40000;
+openGlobalStockMarket(bankruptState, live);
+const bankruptProgress = stockMarketConfirmProgress(bankruptState.stockMarket, bankruptState.players);
+assert(bankruptProgress.total === 5, `bankrupt players must be excluded, total=${bankruptProgress.total}`);
+assert(typeof actionStock(bankruptState, dead.id, "PANDA", 1, "buy", false) === "string", "bankrupt players cannot trade");
+assert(typeof actionStockConfirm(bankruptState, dead.id) === "string", "bankrupt players are not required to confirm");
+runAiStockMarket(bankruptState);
+assert(bankruptState.players.filter((p) => p.isBot && !p.bankrupt).every((p) => bankruptState.stockMarket?.confirmations[p.id]), "AI players must confirm automatically");
+assert(bankruptState.stockMarket !== null, "human player must still confirm after AI auto-confirm");
+assert(actionStockConfirm(bankruptState, live.id) === null, "remaining human confirm should close market");
+assert(bankruptState.stockMarket === null, "AI + remaining human confirms must close the market");
+
+const timeoutState = startSix("STK3");
+const timeoutPlayer = timeoutState.players[0];
+timeoutPlayer.cash = 40000;
+for (const p of timeoutState.players) p.isBot = false;
+openGlobalStockMarket(timeoutState, timeoutPlayer);
+assert(timeoutState.stockMarket?.timeoutMs > 0, "market timeout must be configured");
+assert(actionStockConfirm(timeoutState, timeoutPlayer.id) === null, "one player can confirm before timeout");
+assert(timeoutState.stockMarket !== null, "market stays open with unconfirmed players");
+assert(timeoutStockMarket(timeoutState) === true, "timeout must auto-confirm remaining players");
+assert(timeoutState.stockMarket === null, "timeout must close the market");
+assert(timeoutState.turnPhase === "postRoll", "timeout must resume the paused turn");
+assert(actionEndTurn(timeoutState, timeoutPlayer.id) === null, "game must continue after timeout resume");
 
 console.log("VERIFY RULES OK");

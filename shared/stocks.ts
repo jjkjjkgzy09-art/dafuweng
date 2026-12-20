@@ -1,4 +1,4 @@
-import type { StockState, StockSymbol } from "./types";
+import type { PlayerState, StockMarketState, StockState, StockSymbol } from "./types";
 
 export const STOCK_DEFS: { symbol: StockSymbol; name: string; price: number }[] = [
   { symbol: "PANDA", name: "熊猫科技", price: 120 },
@@ -129,4 +129,30 @@ export function isStockFloatHype(unrealizedJump: number, priceRate: number): boo
 export function formatStockHypeLine(playerName: string, stockName: string, pnl: number, rate: number, verb: string): string {
   const pct = Math.round(rate * 100);
   return `🏆 ${playerName} ${verb}【${stockName}】狂赚 +¥${Math.round(pnl).toLocaleString("zh-CN")} (+${pct}%)！`;
+}
+
+export function stockMarketEligiblePlayers<T extends { id: string; bankrupt: boolean }>(players: T[]): T[] {
+  return players.filter((p) => !p.bankrupt);
+}
+
+export function stockMarketConfirmProgress(
+  market: StockMarketState | null | undefined,
+  players: { id: string; bankrupt: boolean }[],
+): { confirmed: number; total: number; waitingIds: string[] } {
+  const eligible = stockMarketEligiblePlayers(players);
+  if (!market) return { confirmed: 0, total: eligible.length, waitingIds: eligible.map((p) => p.id) };
+  const waitingIds = eligible.filter((p) => !market.confirmations[p.id]).map((p) => p.id);
+  return { confirmed: eligible.length - waitingIds.length, total: eligible.length, waitingIds };
+}
+
+export function isStockMarketTrading(market: StockMarketState | null | undefined): boolean {
+  return Boolean(market && market.step === "trading");
+}
+
+export function playerConfirmedStockMarket(
+  market: StockMarketState | null | undefined,
+  player: Pick<PlayerState, "id" | "bankrupt"> | null | undefined,
+): boolean {
+  if (!market || !player || player.bankrupt) return false;
+  return Boolean(market.confirmations[player.id]);
 }

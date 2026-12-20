@@ -51,8 +51,11 @@ export type TurnPhase =
   | "awaitUpgrade"
   | "awaitPay"
   | "awaitRailTransfer"
+  | "awaitStockMarket"
   | "postRoll"
   | "ended";
+
+export type StockMarketStep = "preOpen" | "trading";
 
 export type PropertyKind =
   | "residential"
@@ -280,6 +283,18 @@ export interface PendingRailTransfer {
 
 export type PendingAction = PendingBuy | PendingBuild | PendingUpgrade | PendingPay | PendingRailTransfer | null;
 
+export interface StockMarketState {
+  step: StockMarketStep;
+  triggerPlayerId: string;
+  triggerTileId: number;
+  openedAt: number;
+  timeoutAt: number;
+  timeoutMs: number;
+  confirmations: Record<string, boolean>;
+  resumeTurnPhase: TurnPhase;
+  preOpenCompleted: boolean;
+}
+
 export interface GlobalEventState {
   id: string;
   name: string;
@@ -334,6 +349,7 @@ export interface GameState {
   stockGodPnl: number;
   stockTickSeq: number;
   stockHypeAt: Record<string, number>;
+  stockMarket: StockMarketState | null;
 }
 
 export interface SessionPayload {

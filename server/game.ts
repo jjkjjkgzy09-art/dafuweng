@@ -30,6 +30,7 @@ import {
   STARTING_CARDS,
   STARTING_CASH,
   STOCK_LEVERAGE,
+  STOCK_MARKET_TIMEOUT_MS,
   TAX_TILE_MIN,
   TAX_TILE_RATE,
   TURN_TIMEOUT_MS,
@@ -46,10 +47,13 @@ import {
   initialMarketHistory,
   initialStocks,
   isStockFloatHype,
+  isStockMarketTrading,
   isStockSellHype,
   marketIndexOf,
   pickStockGod,
   playerStockNetPnl,
+  stockMarketConfirmProgress,
+  stockMarketEligiblePlayers,
   weightedAvg,
 } from "../shared/stocks";
 import { PROPERTY_TYPES, buildCost, propertyCurrentValue, propertyLabel, signatureOf } from "../shared/properties";
@@ -70,9 +74,17 @@ import type {
   PlayerState,
   PropertyKind,
   SpecialFxKind,
+  StockMarketState,
   StockSymbol,
   TileRuntime,
+  TurnPhase,
 } from "../shared/types";
+
+export function stockMarketTimeoutMs(): number {
+  const raw = Number(process.env.STOCK_MARKET_TIMEOUT_MS);
+  if (Number.isFinite(raw) && raw > 0) return Math.floor(raw);
+  return STOCK_MARKET_TIMEOUT_MS;
+}
 
 function blankTile(id: number): TileRuntime {
   return {
@@ -152,6 +164,7 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     stockGodPnl: 0,
     stockTickSeq: 0,
     stockHypeAt: {},
+    stockMarket: null,
   };
 }
 
@@ -773,6 +786,7 @@ function bankrupt(state: GameState, p: PlayerState, reason: string) {
     }
   }
   p.stocks = emptyHoldings();
+  pruneStockMarketConfirmations(state);
   log(state, `${p.name} 破产出局！${reason}`);
   banner(state, { title: "破产清算", text: `${p.name} 资产清零，含泪离场！`, tone: "bankrupt" });
   chatSys(state, `💥 ${p.name} 破产了！`);
@@ -944,10 +958,172 @@ function stockWaveText(state: GameState): string {
     .join("  ");
 }
 
+export function isStockMarketOpen(state: GameState): boolean {
+  return state.phase === "playing" && Boolean(state.stockMarket);
+}
+
+export function stockMarketBlocksTurn(state: GameState): boolean {
+  return isStockMarketOpen(state);
+}
+
 export function canTradeStocks(state: GameState, playerId: string): boolean {
   const p = playerById(state, playerId);
   if (!p || p.bankrupt || state.phase !== "playing") return false;
-  return tileById(p.position).kind === "stock";
+  if (!isStockMarketTrading(state.stockMarket)) return false;
+  if (state.stockMarket?.confirmations[playerId]) return false;
+  return true;
+}
+
+function stockMarketTurnBlockMessage(state: GameState): string | null {
+  if (!stockMarketBlocksTurn(state)) return null;
+  return "全球股市交易进行中，请等待全员确认后再继续回合";
+}
+
+function eligibleStockConfirmations(state: GameState): Record<string, boolean> {
+  const confirmations: Record<string, boolean> = {};
+  for (const p of stockMarketEligiblePlayers(state.players)) confirmations[p.id] = false;
+  return confirmations;
+}
+
+function allEligibleConfirmed(state: GameState): boolean {
+  const market = state.stockMarket;
+  if (!market) return true;
+  return stockMarketEligiblePlayers(state.players).every((p) => market.confirmations[p.id]);
+}
+
+/**
+ * Stage 3 hook: runs after the room-wide price tick and before free trading opens.
+ * Forced-sell / crash events should plug in here and may keep `step` at `preOpen`.
+ */
+export function runStockMarketPreOpen(state: GameState): void {
+  const market = state.stockMarket;
+  if (!market) return;
+  market.step = "preOpen";
+  market.preOpenCompleted = true;
+}
+
+function beginStockMarketTrading(state: GameState) {
+  const market = state.stockMarket;
+  if (!market) return;
+  market.step = "trading";
+  market.confirmations = eligibleStockConfirmations(state);
+  const progress = stockMarketConfirmProgress(market, state.players);
+  log(state, `📈 全球股市开盘！所有未破产玩家可同步买卖，确认进度 ${progress.confirmed}/${progress.total}。`);
+}
+
+function closeStockMarket(state: GameState, reason: string) {
+  const market = state.stockMarket;
+  if (!market) return;
+  const resume: TurnPhase = market.resumeTurnPhase === "ended" ? "postRoll" : market.resumeTurnPhase;
+  state.stockMarket = null;
+  state.pending = null;
+  if (state.phase === "playing") {
+    state.turnPhase = resume === "awaitStockMarket" ? "postRoll" : resume;
+  }
+  log(state, `📈 全球股市收盘：${reason}`);
+  banner(state, { title: "📈 全球股市收盘", text: reason, tone: "info" });
+  noteAction(state, {
+    kind: "event",
+    actorId: market.triggerPlayerId,
+    actorName: playerById(state, market.triggerPlayerId)?.name ?? "股市",
+    targetId: null,
+    targetName: null,
+    tileId: market.triggerTileId,
+    tileName: tileById(market.triggerTileId).name,
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title: "全球股市收盘",
+    text: reason,
+  });
+  refreshNetWorth(state);
+}
+
+export function openGlobalStockMarket(state: GameState, trigger: PlayerState): void {
+  if (state.phase !== "playing") return;
+  tickStocks(state, false);
+  celebrateFloatHype(state);
+  const timeoutMs = stockMarketTimeoutMs();
+  const openedAt = Date.now();
+  const resumeTurnPhase: TurnPhase =
+    state.turnPhase === "awaitStockMarket" ? "postRoll" : state.turnPhase === "preRoll" ? "postRoll" : state.turnPhase;
+  const market: StockMarketState = {
+    step: "preOpen",
+    triggerPlayerId: trigger.id,
+    triggerTileId: trigger.position,
+    openedAt,
+    timeoutAt: openedAt + timeoutMs,
+    timeoutMs,
+    confirmations: {},
+    resumeTurnPhase: resumeTurnPhase === "awaitBuy" || resumeTurnPhase === "awaitBuild" || resumeTurnPhase === "awaitUpgrade" || resumeTurnPhase === "awaitPay" || resumeTurnPhase === "awaitRailTransfer"
+      ? "postRoll"
+      : resumeTurnPhase,
+    preOpenCompleted: false,
+  };
+  state.stockMarket = market;
+  state.pending = null;
+  state.turnPhase = "awaitStockMarket";
+  const wave = stockWaveText(state);
+  log(state, `📈 股市开盘波动！${trigger.name} 踩中股市格。${wave}`);
+  banner(state, { title: "📈 全球股市开盘！", text: `${trigger.name} 踩中股市，全员同步交易。${wave}`, tone: "event" });
+  runStockMarketPreOpen(state);
+  if (state.stockMarket?.step === "preOpen") beginStockMarketTrading(state);
+  refreshNetWorth(state);
+}
+
+export function actionStockConfirm(state: GameState, playerId: string): string | null {
+  const p = playerById(state, playerId);
+  if (!p) return "无法确认";
+  if (p.bankrupt) return "破产玩家无需确认股市交易";
+  if (state.phase !== "playing") return "对局未开始";
+  const market = state.stockMarket;
+  if (!market || market.step !== "trading") return "当前没有进行中的全球股市交易";
+  if (market.confirmations[playerId]) return "你已确认本轮交易";
+  market.confirmations[playerId] = true;
+  const progress = stockMarketConfirmProgress(market, state.players);
+  log(state, `${p.name} 确认本轮股市交易（${progress.confirmed}/${progress.total}）。`);
+  if (allEligibleConfirmed(state)) {
+    closeStockMarket(state, `全员已确认（${progress.total}/${progress.total}），继续当前回合。`);
+  }
+  return null;
+}
+
+export function timeoutStockMarket(state: GameState): boolean {
+  const market = state.stockMarket;
+  if (!market || state.phase !== "playing") return false;
+  if (market.step === "preOpen") {
+    beginStockMarketTrading(state);
+  }
+  const live = state.stockMarket;
+  if (!live || live.step !== "trading") return false;
+  const waiting = stockMarketEligiblePlayers(state.players).filter((p) => !live.confirmations[p.id]);
+  for (const p of waiting) live.confirmations[p.id] = true;
+  const names = waiting.map((p) => p.name).join("、");
+  closeStockMarket(
+    state,
+    waiting.length ? `交易超时，已自动确认：${names}。继续当前回合。` : "交易超时，继续当前回合。",
+  );
+  return true;
+}
+
+export function pruneStockMarketConfirmations(state: GameState) {
+  const market = state.stockMarket;
+  if (!market || market.step !== "trading") return;
+  market.confirmations = {
+    ...eligibleStockConfirmations(state),
+    ...Object.fromEntries(
+      Object.entries(market.confirmations).filter(([id]) => {
+        const p = playerById(state, id);
+        return Boolean(p && !p.bankrupt);
+      }),
+    ),
+  };
+  for (const p of stockMarketEligiblePlayers(state.players)) {
+    if (market.confirmations[p.id] === undefined) market.confirmations[p.id] = false;
+  }
+  if (allEligibleConfirmed(state)) {
+    closeStockMarket(state, "剩余未破产玩家均已确认，继续当前回合。");
+  }
 }
 
 function resetBlackMarketBuy(state: GameState) {
@@ -1502,12 +1678,8 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       text = state.event?.text ?? `${actorLabel(p)} 踩中⚡全服大事件格。`;
       break;
     case "stock": {
-      tickStocks(state, false);
-      const wave = stockWaveText(state);
-      log(state, `📈 股市开盘波动！${p.name} 踩中股市格。${wave}`);
-      banner(state, { title: "📈 股市开盘波动！", text: wave, tone: "event" });
-      title = "📈 股市开盘波动！";
-      text = `${actorLabel(p)} 踩中📈股市，行情立刻涨跌：${wave}。现在可以买卖股票。`;
+      title = "📈 全球股市开盘！";
+      text = `${actorLabel(p)} 踩中📈股市，全场行情即将刷新，所有未破产玩家进入同步交易。`;
       break;
     }
     case "lottery":
@@ -1607,7 +1779,16 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   for (const cardId of drawnCards) {
     noteCardDraw(state, p, cardId, landedMarket ? "在黑市摸到" : "抽中");
   }
-  if (def.kind === "stock") celebrateFloatHype(state);
+  if (def.kind === "stock") {
+    openGlobalStockMarket(state, p);
+    const wave = stockWaveText(state);
+    if (state.lastAction) {
+      state.lastAction.title = "📈 全球股市开盘！";
+      state.lastAction.text = `${actorLabel(p)} 踩中📈股市，行情立刻涨跌：${wave}。全员进入同步交易。`;
+    }
+    refreshNetWorth(state);
+    return;
+  }
   if (def.kind === "city" && canUpgradeHere(state, p, pos)) {
     offerHomeUpgrade(state, p, pos);
     refreshNetWorth(state);
@@ -1649,6 +1830,7 @@ export function startGame(state: GameState): string | null {
   state.stockGodPnl = 0;
   state.stockTickSeq = 0;
   state.stockHypeAt = {};
+  state.stockMarket = null;
   state.tiles = TILES.map((t) => blankTile(t.id));
   state.stocks = initialStocks();
   state.marketHistory = initialMarketHistory();
@@ -1676,6 +1858,8 @@ export function startGame(state: GameState): string | null {
 
 function requireTurn(state: GameState, playerId: string): PlayerState | string {
   if (state.phase !== "playing") return "对局未开始";
+  const blocked = stockMarketTurnBlockMessage(state);
+  if (blocked) return blocked;
   const p = currentPlayer(state);
   if (!p || p.id !== playerId) return "还没轮到你";
   if (p.bankrupt) return "你已破产";
@@ -1683,6 +1867,8 @@ function requireTurn(state: GameState, playerId: string): PlayerState | string {
 }
 
 export function actionRoll(state: GameState, playerId: string): string | null {
+  const blocked = stockMarketTurnBlockMessage(state);
+  if (blocked) return blocked;
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.turnPhase !== "preRoll") return "现在不能掷骰";
@@ -1727,6 +1913,8 @@ export function actionRoll(state: GameState, playerId: string): string | null {
 }
 
 export function actionBuy(state: GameState, playerId: string, accept: boolean): string | null {
+  const blocked = stockMarketTurnBlockMessage(state);
+  if (blocked) return blocked;
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.turnPhase !== "awaitBuy" || !state.pending || state.pending.type !== "buy") return "现在不能购买";
@@ -1788,6 +1976,8 @@ export function actionSkipBuild(state: GameState, playerId: string): string | nu
 
 export function actionUpgrade(state: GameState, playerId: string, tileId: number, propertyType?: PropertyKind): string | null {
   if (state.phase !== "playing") return "对局未开始";
+  const blocked = stockMarketTurnBlockMessage(state);
+  if (blocked) return blocked;
   const actor = playerById(state, playerId);
   if (!actor || actor.bankrupt) return "你已破产";
   const current = currentPlayer(state);
@@ -2234,7 +2424,11 @@ export function actionStock(
   const p = playerById(state, playerId);
   if (!p || p.bankrupt) return "无法交易";
   if (state.phase !== "playing") return "对局未开始";
-  if (!canTradeStocks(state, playerId)) return "踩中棋盘上的「📈股市」格即可触发行情涨跌并买卖";
+  if (state.stockMarket?.step === "preOpen") return "股市开盘准备中，暂不能交易";
+  if (state.stockMarket?.confirmations[playerId]) return "你已确认本轮交易，不能再买卖";
+  if (!canTradeStocks(state, playerId)) {
+    return "全球股市未开盘，当前仅可查看行情。任意玩家踩中「📈股市」格后，全员同步交易";
+  }
   const stock = state.stocks.find((s) => s.symbol === symbol);
   if (!stock) return "未知股票";
   if (stock.halted) return "该股熔断停牌";
@@ -2428,11 +2622,14 @@ export function actionPayJail(state: GameState, playerId: string): string | null
 }
 
 export function actionEndTurn(state: GameState, playerId: string): string | null {
+  const blocked = stockMarketTurnBlockMessage(state);
+  if (blocked) return blocked;
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.turnPhase === "awaitBuy") return "请先决定是否买地";
   if (state.turnPhase === "awaitBuild") return "请先选择房产类型或暂不建造";
   if (state.turnPhase === "awaitRailTransfer") return "请先决定是否换乘高铁";
+  if (state.turnPhase === "awaitStockMarket") return "请等待全球股市交易结束";
   if (state.turnPhase === "awaitUpgrade") {
     state.pending = null;
     state.turnPhase = "postRoll";
