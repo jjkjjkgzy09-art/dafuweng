@@ -308,6 +308,7 @@ export default function App() {
           onStart={() => emit("startGame")}
           onCopy={() => void copyWechatInvite(state.roomCode)}
           onLeave={() => void exitToLobby()}
+          onRename={(next) => emit("rename", { name: next })}
         />
         {lobbyToast}
       </>

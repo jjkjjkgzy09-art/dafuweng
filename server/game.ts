@@ -87,6 +87,7 @@ import type {
   BannerState,
   CardId,
   CashDelta,
+  CashFlowEvent,
   ChatMessage,
   GameState,
   LogEntry,
@@ -169,6 +170,7 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     pending: null,
     lastAction: null,
     actionFeed: [],
+    cashFlows: [],
     lotteryHistory: [],
     winnerId: null,
     chat: [],
@@ -229,21 +231,77 @@ export function makePlayer(
 
 const deltaBags = new WeakMap<GameState, CashDelta[]>();
 
+interface CashMeta {
+  reason?: string;
+  detail?: string | null;
+  tileId?: number;
+  counterpartyId?: string | null;
+  counterpartyName?: string | null;
+}
+
 function resetDeltas(state: GameState) {
   deltaBags.set(state, []);
 }
 
-function pushDelta(state: GameState, playerId: string, amount: number, tileId?: number) {
+function recordCashFlow(state: GameState, delta: CashDelta) {
+  if (!delta.amount) return;
+  const event: CashFlowEvent = {
+    id: uid("cf"),
+    playerId: delta.playerId,
+    delta: Math.round(delta.amount),
+    amount: Math.round(delta.amount),
+    reason: delta.reason || "资金变动",
+    detail: delta.detail ?? null,
+    counterpartyId: delta.counterpartyId ?? null,
+    counterpartyName: delta.counterpartyName ?? null,
+    tileId: delta.tileId,
+    at: Date.now(),
+  };
+  state.cashFlows = [...(state.cashFlows ?? []).slice(-159), event];
+}
+
+function pushDelta(
+  state: GameState,
+  playerId: string,
+  amount: number,
+  tileIdOrMeta?: number | CashMeta,
+  maybeMeta?: CashMeta,
+  recordFlow = true,
+) {
   if (!amount) return;
+  const meta: CashMeta = typeof tileIdOrMeta === "number" ? { ...(maybeMeta ?? {}), tileId: tileIdOrMeta } : (tileIdOrMeta ?? {});
+  const delta: CashDelta = {
+    playerId,
+    amount: Math.round(amount),
+    tileId: meta.tileId,
+    reason: meta.reason,
+    detail: meta.detail ?? null,
+    counterpartyId: meta.counterpartyId ?? null,
+    counterpartyName: meta.counterpartyName ?? null,
+  };
   const bag = deltaBags.get(state) ?? [];
-  bag.push({ playerId, amount: Math.round(amount), tileId });
+  bag.push(delta);
   deltaBags.set(state, bag);
+  if (recordFlow) recordCashFlow(state, delta);
 }
 
 function takeDeltas(state: GameState): CashDelta[] {
   const bag = deltaBags.get(state) ?? [];
   deltaBags.set(state, []);
   return bag;
+}
+
+function cashLabelForCharge(reason: string, creditor: PlayerState | null, paying: boolean): string {
+  if (creditor) return paying ? "过路费" : "收租";
+  if (reason.includes("地雷")) return "地雷";
+  if (reason.includes("税") || reason.includes("查账") || reason.includes("查税")) return "税费";
+  if (reason.includes("停车")) return "停车费";
+  if (reason.includes("奇遇")) return "命运奇遇";
+  if (reason.includes("漏水")) return "商业风云";
+  if (reason.includes("公关")) return "商业风云";
+  if (reason.includes("核算")) return "商业风云";
+  if (reason.includes("高利贷")) return "银行还款";
+  return "支出";
 }
 
 function noteAction(
@@ -688,10 +746,17 @@ function celebrateFloatHype(state: GameState) {
   }
 }
 
-function credit(p: PlayerState, amount: number, state?: GameState) {
+function credit(p: PlayerState, amount: number, state?: GameState, meta?: CashMeta) {
   const n = Math.round(amount);
   p.cash += n;
-  if (state && n) pushDelta(state, p.id, n);
+  if (state && n) pushDelta(state, p.id, n, meta);
+}
+
+function debit(state: GameState, p: PlayerState, amount: number, meta?: CashMeta) {
+  const n = Math.round(amount);
+  if (!n) return;
+  p.cash -= n;
+  pushDelta(state, p.id, -n, meta);
 }
 
 function noteLiquidation(
@@ -704,7 +769,7 @@ function noteLiquidation(
   text: string,
 ) {
   resetDeltas(state);
-  pushDelta(state, p.id, amount, tileId);
+  pushDelta(state, p.id, amount, { tileId, reason: title.includes("抵押") ? "抵押" : title.includes("变卖") ? "变卖建筑" : "甩卖地产", detail: tileName }, undefined, false);
   noteAction(state, {
     kind: "fee",
     actorId: p.id,
@@ -732,7 +797,7 @@ function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
     while (rt.level > 0 && p.cash < need) {
       rt.level -= 1;
       const recovered = Math.round(BUILDING_COSTS[rt.level + 1]! * 0.5);
-      credit(p, recovered);
+      credit(p, recovered, state, { reason: "变卖建筑", detail: t.name, tileId: t.id });
       if (rt.level <= 0) rt.propertyType = null;
       const text = `资金不足，自动变卖了 ${t.name} 的建筑回笼 ${yuan(recovered)}`;
       log(state, `${p.name} ${text}。`);
@@ -746,7 +811,7 @@ function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
       rt.mortgaged = true;
       const base = tileAssetPrice(t.kind, t.price);
       const recovered = Math.round(base * MORTGAGE_RATIO);
-      credit(p, recovered);
+      credit(p, recovered, state, { reason: "抵押", detail: t.name, tileId: t.id });
       const text = `资金不足，自动抵押了 ${t.name} 回笼 ${yuan(recovered)}`;
       log(state, `${p.name} ${text}。`);
       noteLiquidation(state, p, t.id, t.name, recovered, "资金不足自动抵押", text);
@@ -757,14 +822,14 @@ function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
     const h = p.stocks[s.symbol];
     if (p.cash >= need) break;
     if (h.shares > 0) {
-      credit(p, h.shares * s.price);
+      credit(p, h.shares * s.price, state, { reason: "卖股", detail: s.name });
       log(state, `${p.name} 抛售 ${s.name} ${h.shares} 股。`);
       h.shares = 0;
       h.spotAvgCost = 0;
     }
     if (h.levShares > 0) {
       const equity = h.levShares * s.price - h.levDebt;
-      credit(p, Math.max(0, equity));
+      credit(p, Math.max(0, equity), state, { reason: "卖股", detail: `${s.name}杠杆` });
       h.levShares = 0;
       h.levDebt = 0;
       h.levEntry = 0;
@@ -779,7 +844,7 @@ function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
     if (rt.ownerId === p.id) {
       const base = tileAssetPrice(t.kind, t.price);
       const recovered = Math.round(base * (rt.mortgaged ? 0.2 : 0.6));
-      credit(p, recovered);
+      credit(p, recovered, state, { reason: "甩卖地产", detail: t.name, tileId: t.id });
       rt.ownerId = null;
       rt.level = 0;
       rt.mortgaged = false;
@@ -793,8 +858,10 @@ function tryLiquidate(state: GameState, p: PlayerState, need: number): boolean {
 }
 
 function bankrupt(state: GameState, p: PlayerState, reason: string) {
+  const leftover = Math.round(p.cash);
   p.bankrupt = true;
   p.cash = 0;
+  if (leftover) pushDelta(state, p.id, -leftover, { reason: "破产清算" });
   p.cards = [];
   p.loan = 0;
   for (const t of state.tiles) {
@@ -835,10 +902,18 @@ function charge(state: GameState, p: PlayerState, amount: number, reason: string
     return false;
   }
   p.cash -= pay;
-  pushDelta(state, p.id, -pay);
+  pushDelta(state, p.id, -pay, {
+    reason: cashLabelForCharge(reason, creditor, true),
+    counterpartyId: creditor?.id ?? null,
+    counterpartyName: creditor?.name ?? null,
+  });
   if (creditor && !creditor.bankrupt) {
     creditor.cash += pay;
-    pushDelta(state, creditor.id, pay);
+    pushDelta(state, creditor.id, pay, {
+      reason: cashLabelForCharge(reason, creditor, false),
+      counterpartyId: p.id,
+      counterpartyName: p.name,
+    });
   }
   log(state, `${p.name} ${reason}，支付 ${money(pay)}${creditor ? ` 给 ${creditor.name}` : ""}。`);
   return true;
@@ -970,7 +1045,7 @@ function tickStocks(state: GameState, crash = false) {
       const maint = h.levShares * s.price * 0.2;
       if (equity < maint) {
         const leftover = Math.max(0, equity);
-        credit(p, leftover);
+        credit(p, leftover, state, { reason: "杠杆爆仓", detail: s.name });
         log(state, `${p.name} 的 ${s.name} 杠杆爆仓！`);
         banner(state, { title: "杠杆爆仓", text: `${p.name} 的 ${s.name} 3倍杠杆被强制平仓！`, tone: "event" });
         h.levShares = 0;
@@ -1039,7 +1114,7 @@ function settleSpotSell(state: GameState, p: PlayerState, symbol: StockSymbol, q
   h.shares -= qty;
   p.cash += proceeds;
   if (h.shares === 0) h.spotAvgCost = 0;
-  pushDelta(state, p.id, proceeds);
+  pushDelta(state, p.id, proceeds, { reason: "卖股", detail: stock.name });
   return { realized, proceeds, sellCost };
 }
 
@@ -1061,7 +1136,7 @@ function settleLeverageSell(state: GameState, p: PlayerState, symbol: StockSymbo
     h.levEntry = 0;
     h.marginAvgCost = 0;
   }
-  pushDelta(state, p.id, equity);
+  pushDelta(state, p.id, equity, { reason: "卖股", detail: `${stock.name}杠杆` });
   return { realized, proceeds: equity, sellCost: marginCost };
 }
 
@@ -1337,7 +1412,7 @@ function drawLottery(state: GameState) {
     for (const w of winners) {
       const p = playerById(state, w.playerId);
       if (p && !p.bankrupt) {
-        credit(p, prize, state);
+        credit(p, prize, state, { reason: "彩票中奖" });
         winnerIds.push(p.id);
         winnerShares.push({ id: p.id, name: p.name, amount: prize });
         log(state, `${p.name} 彩票 ${w.number} 中奖 ${money(prize)}！`);
@@ -1451,7 +1526,7 @@ function applyGlobalEvent(state: GameState, actor?: PlayerState | null, tileId: 
   }
   if (ev.id === "coupon") {
     for (const p of alive(state)) {
-      credit(p, 1200, state);
+      credit(p, 1200, state, { reason: "消费券" });
       effects.push(`${p.name} 领取消费券 +${yuan(1200)}`);
     }
   }
@@ -1580,7 +1655,7 @@ function moveAlong(state: GameState, p: PlayerState, steps: number): { path: num
     pos = (pos + 1) % BOARD_SIZE;
     path.push(pos);
     if (pos === 0) {
-      credit(p, PASS_START_SALARY, state);
+      credit(p, PASS_START_SALARY, state, { reason: "起点工资", tileId: 0 });
       log(state, `${p.name} 经过起点，领取薪水 ${money(PASS_START_SALARY)}。`);
       noteAction(state, {
         kind: "fee",
@@ -1595,7 +1670,7 @@ function moveAlong(state: GameState, p: PlayerState, steps: number): { path: num
         amount: PASS_START_SALARY,
         title: "经过起点",
         text: `${actorLabel(p)} 经过起点，领取薪水 ${yuan(PASS_START_SALARY)}。`,
-        deltas: [{ playerId: p.id, amount: PASS_START_SALARY, tileId: 0 }],
+        deltas: [{ playerId: p.id, amount: PASS_START_SALARY, tileId: 0, reason: "起点工资" }],
       });
     }
     const tile = state.tiles[pos]!;
@@ -1621,7 +1696,7 @@ function resolveChance(state: GameState, p: PlayerState): CardId[] {
   }
   if (roll < 0.48) {
     const gain = randInt(600, 1800);
-    credit(p, gain, state);
+    credit(p, gain, state, { reason: "命运奇遇", detail: "红包" });
     log(state, `${p.name} 捡到红包 ${money(gain)}。`);
     return [];
   }
@@ -1631,7 +1706,7 @@ function resolveChance(state: GameState, p: PlayerState): CardId[] {
   }
   if (roll < 0.74) {
     p.position = 0;
-    credit(p, PASS_START_SALARY, state);
+    credit(p, PASS_START_SALARY, state, { reason: "起点工资", detail: "奇遇送回起点" });
     log(state, `${p.name} 被奇遇送回起点并领薪。`);
     return [];
   }
@@ -1642,7 +1717,7 @@ function resolveChance(state: GameState, p: PlayerState): CardId[] {
   }
   p.commerce.upgradeDiscount = true;
   log(state, `${p.name} 抽到装修优惠券，立即获得 500 元，且下次升级房产半价。`);
-  credit(p, 500, state);
+  credit(p, 500, state, { reason: "命运奇遇", detail: "装修优惠券" });
   return [];
 }
 
@@ -1696,7 +1771,7 @@ function applyCommerceEvent(state: GameState, p: PlayerState, ev: CommerceEventD
   }
 
   if (ev.id === "subsidy") {
-    credit(p, COMMERCE_SUBSIDY, state);
+    credit(p, COMMERCE_SUBSIDY, state, { reason: "商业补贴" });
     const text = `${actorLabel(p)} 抽中「商业补贴」，立即获得 ${yuan(COMMERCE_SUBSIDY)}。`;
     log(state, `${p.name} 获得商业补贴 ${money(COMMERCE_SUBSIDY)}。`);
     noteCommerceAction(state, p, "商业风云 · 商业补贴", text, COMMERCE_SUBSIDY);
@@ -1727,7 +1802,7 @@ function applyCommerceEvent(state: GameState, p: PlayerState, ev: CommerceEventD
 
   if (ev.id === "taxrefund") {
     const gain = cashPercentDelta(p.cash);
-    credit(p, gain, state);
+    credit(p, gain, state, { reason: "商业风云", detail: "意外退税" });
     const text = `${actorLabel(p)} 抽中「意外退税」，获得当前现金 5%（上限 ${yuan(1200)}）= ${yuan(gain)}。`;
     noteCommerceAction(state, p, "商业风云 · 意外退税", text, gain);
     return "done";
@@ -1898,7 +1973,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
 
   switch (def.kind) {
     case "start":
-      credit(p, 800, state);
+      credit(p, 800, state, { reason: "起点工资", detail: "停在起点", tileId: 0 });
       log(state, `${p.name} 停在起点，额外领取 ${money(800)}。`);
       title = "停在起点";
       text = `${actorLabel(p)} 停在起点，额外领取 ${yuan(800)}。`;
@@ -2202,6 +2277,7 @@ export function startGame(state: GameState): string | null {
   state.upgradedThisTurn = false;
   resetBlackMarketBuy(state);
   resetRailTransferFlags(state);
+  state.cashFlows = [];
   for (const p of state.players) {
     p.cash = STARTING_CASH;
     p.position = 0;
@@ -2319,14 +2395,13 @@ export function actionBuy(state: GameState, playerId: string, accept: boolean): 
   const def = tileById(tileId);
   if (accept) {
     if (p.cash < price) return "现金不足";
-    p.cash -= price;
+    resetDeltas(state);
+    debit(state, p, price, { reason: "买地", detail: def.name, tileId });
     state.tiles[tileId]!.ownerId = p.id;
     state.tiles[tileId]!.level = 0;
     state.tiles[tileId]!.propertyType = null;
     log(state, `${p.name} 买下了 ${def.name}，花费 ${money(price)}。`);
     focusTile(state, tileId);
-    resetDeltas(state);
-    pushDelta(state, p.id, -price, tileId);
     noteAction(state, {
       kind: "buy",
       actorId: p.id,
@@ -2435,7 +2510,8 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
   const usedDiscount = Boolean(p.commerce?.upgradeDiscount);
   const cost = discountedUpgradeCost(baseCost, usedDiscount);
   if (p.cash < cost) return "现金不足";
-  p.cash -= cost;
+  resetDeltas(state);
+  debit(state, p, cost, { reason: rt.level <= 0 ? "升级" : "升级", detail: def.name, tileId });
   rt.propertyType = kind;
   rt.level += 1;
   state.upgradedThisTurn = true;
@@ -2443,8 +2519,6 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
   const discountNote = usedDiscount ? `（装修优惠半价，原价 ${money(baseCost)}）` : "";
   log(state, `${p.name} 在 ${def.name} 建成 ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${money(cost)}${discountNote}。`);
   focusTile(state, tileId);
-  resetDeltas(state);
-  pushDelta(state, p.id, -cost, tileId);
   noteAction(state, {
     kind: rt.level === 1 ? "build" : "upgrade",
     actorId: p.id,
@@ -2632,7 +2706,20 @@ export function actionUseCard(
       const group = alive(state);
       const sum = group.reduce((s, x) => s + x.cash, 0);
       const each = Math.floor(sum / group.length);
-      for (const x of group) x.cash = each;
+      resetDeltas(state);
+      for (const x of group) {
+        const before = x.cash;
+        x.cash = each;
+        const delta = each - before;
+        if (delta) {
+          pushDelta(state, x.id, delta, {
+            reason: "均贫卡",
+            detail: "全场平分",
+            counterpartyId: p.id,
+            counterpartyName: p.name,
+          });
+        }
+      }
       log(state, `${p.name} 打出均贫卡，全场现金平分成 ${money(each)}！`);
       banner(state, { title: "均贫卡 · 全场", text: `${p.name} 把所有人现金强行拉平！`, tone: "sabotage" });
       noteAction(state, {
@@ -2648,7 +2735,6 @@ export function actionUseCard(
         amount: each,
         title: "均贫卡 · 全场",
         text: `${actorLabel(p)} 使用了「均贫卡」→ 全场现金平分成 ${yuan(each)}。`,
-        deltas: [],
         ...cardUseFx(p, def.name, cardUseResultLine("全场", `现金平分成 ${yuan(each)}`)),
       });
     } else {
@@ -2657,9 +2743,26 @@ export function actionUseCard(
         p.cards.splice(idx, 0, card);
         return "请选择对手";
       }
+      const beforeP = p.cash;
+      const beforeT = t.cash;
       const avg = Math.floor((p.cash + t.cash) / 2);
       p.cash = avg;
       t.cash = avg;
+      resetDeltas(state);
+      if (avg !== beforeP) {
+        pushDelta(state, p.id, avg - beforeP, {
+          reason: "均贫卡",
+          counterpartyId: t.id,
+          counterpartyName: t.name,
+        });
+      }
+      if (avg !== beforeT) {
+        pushDelta(state, t.id, avg - beforeT, {
+          reason: "均贫卡",
+          counterpartyId: p.id,
+          counterpartyName: p.name,
+        });
+      }
       log(state, `${p.name} 对 ${t.name} 使用均贫卡，双方现金变为 ${money(avg)}！`);
       banner(state, { title: "均贫卡", text: `${p.name} 拉着 ${t.name} 一起变穷/变富！`, tone: "sabotage" });
       noteAction(state, {
@@ -2675,7 +2778,6 @@ export function actionUseCard(
         amount: avg,
         title: "均贫卡",
         text: `${actorLabel(p)} 使用了「均贫卡」→ 对 ${actorLabel(t)}，双方现金变为 ${yuan(avg)}。`,
-        deltas: [],
         ...cardUseFx(p, def.name, cardUseResultLine(t.name, `双方现金变为 ${yuan(avg)}`)),
       });
     }
@@ -2694,8 +2796,21 @@ export function actionUseCard(
     if (p.cash < price) return "现金不足，无法征地";
     const owner = playerById(state, rt.ownerId)!;
     consume();
-    p.cash -= price;
-    owner.cash += price;
+    resetDeltas(state);
+    debit(state, p, price, {
+      reason: "征地",
+      detail: td.name,
+      tileId,
+      counterpartyId: owner.id,
+      counterpartyName: owner.name,
+    });
+    credit(owner, price, state, {
+      reason: "被征地",
+      detail: td.name,
+      tileId,
+      counterpartyId: p.id,
+      counterpartyName: p.name,
+    });
     rt.ownerId = p.id;
     rt.mortgaged = false;
     log(state, `${p.name} 征地收下了 ${owner.name} 的 ${td.name}，支付当前总价值 ${money(price)}！`);
@@ -2714,8 +2829,8 @@ export function actionUseCard(
       title: "征地卡",
       text: `${actorLabel(p)} 使用了「征地卡」→ 按当前总价值 ${yuan(price)} 收购 ${actorLabel(owner)} 的 ${td.name}，建筑原样过户。${p.name} -${yuan(price)} · ${owner.name} +${yuan(price)}`,
       deltas: [
-        { playerId: p.id, amount: -price, tileId },
-        { playerId: owner.id, amount: price, tileId },
+        { playerId: p.id, amount: -price, tileId, reason: "征地", detail: td.name, counterpartyId: owner.id, counterpartyName: owner.name },
+        { playerId: owner.id, amount: price, tileId, reason: "被征地", detail: td.name, counterpartyId: p.id, counterpartyName: p.name },
       ],
       ...cardUseFx(p, def.name, cardUseResultLine(td.name, `已按 ${yuan(price)} 强制收购，建筑原样过户`)),
     });
@@ -2875,14 +2990,17 @@ export function actionBuyCard(state: GameState, playerId: string): string | null
   }
   if (state.blackMarketBuyLeft <= 0) return "本次黑市落地只能买 1 张卡";
   if (p.cash < MARKET_CARD_PRICE) return "现金不足";
-  p.cash -= MARKET_CARD_PRICE;
+  resetDeltas(state);
+  debit(state, p, MARKET_CARD_PRICE, { reason: "黑市买卡" });
   state.blackMarketBuyLeft = 0;
   const drawn = giveCard(p, 1);
   const cardId = drawn[0]!;
   log(state, `${p.name} 在黑市购入 ${CARDS[cardId].name}。`);
-  resetDeltas(state);
-  pushDelta(state, p.id, -MARKET_CARD_PRICE);
   noteCardDraw(state, p, cardId, "在黑市购入");
+  if (state.lastAction) {
+    state.lastAction = { ...state.lastAction, deltas: takeDeltas(state), amount: MARKET_CARD_PRICE };
+    state.actionFeed = [...state.actionFeed.slice(0, -1), state.lastAction];
+  }
   refreshNetWorth(state);
   return null;
 }
@@ -2919,22 +3037,20 @@ export function actionStock(
       const cost = qty * stock.price;
       const margin = Math.ceil(cost / STOCK_LEVERAGE);
       if (p.cash < margin) return "保证金不足";
-      p.cash -= margin;
+      debit(state, p, margin, { reason: "购股", detail: `${stock.name}杠杆` });
       h.marginAvgCost = weightedAvg(h.levShares, h.marginAvgCost, qty, margin / qty);
       h.levDebt += cost - margin;
       h.levEntry = stock.price;
       h.levShares += qty;
-      pushDelta(state, p.id, -margin);
       title = "杠杆买入";
       text = `${actorLabel(p)} 3倍杠杆买入 ${stock.name} ${qty} 股，保证金 ${yuan(margin)}，成本均价 ¥${h.marginAvgCost.toFixed(1)}。`;
       log(state, `${p.name} 3倍杠杆买入 ${stock.name} ${qty} 股，保证金 ${money(margin)}。`);
     } else {
       const cost = qty * stock.price;
       if (p.cash < cost) return "现金不足";
-      p.cash -= cost;
+      debit(state, p, cost, { reason: "购股", detail: stock.name });
       h.spotAvgCost = weightedAvg(h.shares, h.spotAvgCost, qty, stock.price);
       h.shares += qty;
-      pushDelta(state, p.id, -cost);
       title = "买入股票";
       text = `${actorLabel(p)} 买入 ${stock.name} ${qty} 股，成本均价 ¥${h.spotAvgCost.toFixed(1)}。`;
       log(state, `${p.name} 买入 ${stock.name} ${qty} 股。`);
@@ -2949,7 +3065,7 @@ export function actionStock(
       realized = Math.round(equity - marginCost);
       sellCost = marginCost;
       p.stockRealizedPnl = (p.stockRealizedPnl ?? 0) + realized;
-      p.cash += equity;
+      credit(p, equity, state, { reason: "卖股", detail: `${stock.name}杠杆` });
       h.levShares -= qty;
       h.levDebt -= debtPart;
       if (h.levShares === 0) {
@@ -2957,7 +3073,6 @@ export function actionStock(
         h.levEntry = 0;
         h.marginAvgCost = 0;
       }
-      pushDelta(state, p.id, equity);
       const pnl = `${realized > 0 ? "+" : realized < 0 ? "-" : ""}¥${Math.abs(realized).toLocaleString("zh-CN")}`;
       title = "平仓杠杆";
       text = `${actorLabel(p)} 平仓 ${stock.name} 杠杆 ${qty} 股，已实现盈亏 ${pnl}。`;
@@ -2968,9 +3083,8 @@ export function actionStock(
       sellCost = qty * (h.spotAvgCost || stock.price);
       p.stockRealizedPnl = (p.stockRealizedPnl ?? 0) + realized;
       h.shares -= qty;
-      p.cash += qty * stock.price;
+      credit(p, qty * stock.price, state, { reason: "卖股", detail: stock.name });
       if (h.shares === 0) h.spotAvgCost = 0;
-      pushDelta(state, p.id, qty * stock.price);
       const pnl = `${realized > 0 ? "+" : realized < 0 ? "-" : ""}¥${Math.abs(realized).toLocaleString("zh-CN")}`;
       title = "卖出股票";
       text = `${actorLabel(p)} 卖出 ${stock.name} ${qty} 股，已实现盈亏 ${pnl}。`;
@@ -3008,13 +3122,12 @@ export function actionLottery(state: GameState, playerId: string, number?: numbe
   const raw = number === undefined ? randInt(LOTTERY_MIN, LOTTERY_MAX) : Math.floor(number);
   if (raw < LOTTERY_MIN || raw > LOTTERY_MAX) return "请选择 1～10 的号码";
   const num = raw;
-  p.cash -= LOTTERY_TICKET_PRICE;
+  resetDeltas(state);
+  debit(state, p, LOTTERY_TICKET_PRICE, { reason: "买彩票", detail: `${num}号` });
   state.lottery.jackpot += Math.round(LOTTERY_TICKET_PRICE * 0.8);
   state.lottery.tickets.push({ playerId, number: num });
   markLotteryPrompted(p, state.round);
   log(state, `${p.name} 花 ${money(LOTTERY_TICKET_PRICE)} 买了彩票 ${num}，奖池 ${money(state.lottery.jackpot)}。`);
-  resetDeltas(state);
-  pushDelta(state, p.id, -LOTTERY_TICKET_PRICE);
   noteAction(state, {
     kind: "lottery",
     actorId: p.id,
@@ -3053,7 +3166,8 @@ export function actionMortgage(state: GameState, playerId: string, tileId: numbe
     if (rt.level > 0) return "请先卖掉建筑";
     rt.mortgaged = true;
     const gain = Math.round(base * MORTGAGE_RATIO);
-    credit(p, gain);
+    resetDeltas(state);
+    credit(p, gain, state, { reason: "抵押", detail: def.name, tileId });
     log(state, `${p.name} 抵押 ${def.name}，获得 ${money(gain)}。`);
     noteAction(state, {
       kind: "fee",
@@ -3068,13 +3182,14 @@ export function actionMortgage(state: GameState, playerId: string, tileId: numbe
       amount: gain,
       title: "抵押房产",
       text: `${actorLabel(p)} 抵押 ${def.name}，获得 ${yuan(gain)}。`,
-      deltas: [{ playerId: p.id, amount: gain, tileId }],
+      deltas: [{ playerId: p.id, amount: gain, tileId, reason: "抵押", detail: def.name }],
     });
   } else {
     if (!rt.mortgaged) return "并未抵押";
     const cost = Math.round(base * MORTGAGE_RATIO * (1 + UNMORTGAGE_INTEREST));
     if (p.cash < cost) return "现金不足";
-    p.cash -= cost;
+    resetDeltas(state);
+    debit(state, p, cost, { reason: "赎回", detail: def.name, tileId });
     rt.mortgaged = false;
     log(state, `${p.name} 赎回 ${def.name}，花费 ${money(cost)}。`);
     noteAction(state, {
@@ -3090,7 +3205,7 @@ export function actionMortgage(state: GameState, playerId: string, tileId: numbe
       amount: cost,
       title: "赎回房产",
       text: `${actorLabel(p)} 赎回 ${def.name}，花费 ${yuan(cost)}。`,
-      deltas: [{ playerId: p.id, amount: -cost, tileId }],
+      deltas: [{ playerId: p.id, amount: -cost, tileId, reason: "赎回", detail: def.name }],
     });
   }
   refreshNetWorth(state);
@@ -3105,7 +3220,8 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
   if (repay) {
     const pay = Math.min(amt, p.loan, p.cash);
     if (pay <= 0) return "无需还款或现金不足";
-    p.cash -= pay;
+    resetDeltas(state);
+    debit(state, p, pay, { reason: "银行还款" });
     p.loan -= pay;
     log(state, `${p.name} 偿还高利贷 ${money(pay)}，剩余 ${money(p.loan)}。`);
     noteAction(state, {
@@ -3121,12 +3237,13 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
       amount: pay,
       title: "偿还高利贷",
       text: `${actorLabel(p)} 偿还高利贷 ${yuan(pay)}，剩余 ${yuan(p.loan)}。`,
-      deltas: [{ playerId: p.id, amount: -pay }],
+      deltas: [{ playerId: p.id, amount: -pay, reason: "银行还款" }],
     });
   } else {
     if (p.loan + amt > LOAN_MAX) return `最多还能借 ${money(LOAN_MAX - p.loan)}`;
     p.loan += amt;
-    credit(p, amt);
+    resetDeltas(state);
+    credit(p, amt, state, { reason: "银行贷款" });
     log(state, `${p.name} 借了高利贷 ${money(amt)}，每轮利息 20%！`);
     banner(state, { title: "高利贷", text: `${p.name} 借了 ${money(amt)} 搏命翻盘！`, tone: "event" });
     noteAction(state, {
@@ -3142,7 +3259,7 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
       amount: amt,
       title: "借入高利贷",
       text: `${actorLabel(p)} 借了高利贷 ${yuan(amt)}，每轮利息 20%。`,
-      deltas: [{ playerId: p.id, amount: amt }],
+      deltas: [{ playerId: p.id, amount: amt, reason: "银行贷款" }],
     });
   }
   refreshNetWorth(state);

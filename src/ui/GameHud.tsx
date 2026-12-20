@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   LOTTERY_DRAW_EVERY,
   LOTTERY_MAX,
@@ -27,9 +27,10 @@ import { currentRailToll, railTollRuleText, railTransferRuleText } from "../../s
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll, nightmarketRuleText } from "../../shared/tolls";
 import { applyCommerceTollAdjustments, commerceBuffBadges, discountedUpgradeCost } from "../../shared/commerce";
-import { cashDeltasAlreadyInText } from "../../shared/notifications";
-import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
+import { formatCashFlowBadge, formatCashFlowHistoryLine } from "../../shared/cashflow";
+import type { ActionEvent, CardId, CashFlowEvent, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
 import { WorldChannel } from "./WorldChannel";
+import { CashText } from "./CashText";
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
 
 const SPECIAL_PROMPTS: Partial<
@@ -89,11 +90,6 @@ function actionInvolvesPlayer(action: ActionEvent, playerId: string): boolean {
   return false;
 }
 
-function formatDelta(amount: number): string {
-  const sign = amount > 0 ? "+" : "-";
-  return `${sign}¥${Math.abs(amount).toLocaleString("zh-CN")}`;
-}
-
 function ActionHistoryPanel({
   state,
   filterId,
@@ -148,15 +144,22 @@ function ActionHistoryPanel({
                   ) : null}
                   {action.title}
                 </b>
-                <span>{action.text}</span>
-                {action.deltas.length && !cashDeltasAlreadyInText(action.text, action.deltas) ? (
-                  <small>
-                    {action.deltas
-                      .map((d) => {
-                        const who = state.players.find((p) => p.id === d.playerId);
-                        return `${who ? avatarEmojiOf(who.avatar) : ""}${who?.name ?? "?"} ${formatDelta(d.amount)}`;
-                      })
-                      .join(" · ")}
+                <span>
+                  <CashText text={action.text} />
+                </span>
+                {action.deltas.length ? (
+                  <small className="history-cash-line">
+                    {action.deltas.map((d, index) => {
+                      const who = state.players.find((p) => p.id === d.playerId);
+                      const line = formatCashFlowHistoryLine(d, who?.name ?? "?");
+                      return (
+                        <span key={`${action.id}-d-${index}`} className={d.amount >= 0 ? "cash-in" : "cash-out"}>
+                          {who ? avatarEmojiOf(who.avatar) : ""}
+                          {line}
+                          {index < action.deltas.length - 1 ? " · " : ""}
+                        </span>
+                      );
+                    })}
                   </small>
                 ) : null}
               </article>
@@ -297,6 +300,10 @@ export function GameHud({
   const [inspectId, setInspectId] = useState(youId);
   const [stockAutoKey, setStockAutoKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [cashBadges, setCashBadges] = useState<(CashFlowEvent & { born: number })[]>([]);
+  const [cashPulse, setCashPulse] = useState<"in" | "out" | null>(null);
+  const seenCashRef = useRef<Set<string> | null>(null);
+  const cashPulseTimer = useRef<number | null>(null);
   const inspectPlayer = state.players.find((p) => p.id === inspectId) ?? me;
   const viewingSelf = !inspectPlayer || inspectPlayer.id === youId;
   const myCities = useMemo(
@@ -385,6 +392,38 @@ export function GameHud({
   useEffect(() => {
     setPromptDismissed(null);
   }, [state.turnIndex, state.round]);
+
+  useEffect(() => {
+    const flows = state.cashFlows ?? [];
+    if (!seenCashRef.current) {
+      seenCashRef.current = new Set(flows.map((flow) => flow.id));
+      return;
+    }
+    const incoming = flows.filter((flow) => flow.playerId === youId && !seenCashRef.current!.has(flow.id) && flow.delta);
+    for (const flow of flows) seenCashRef.current.add(flow.id);
+    if (!incoming.length) return;
+    const born = Date.now();
+    setCashBadges((cur) => [...cur, ...incoming.map((flow) => ({ ...flow, born }))].slice(-6));
+    const last = incoming[incoming.length - 1]!;
+    setCashPulse(last.delta >= 0 ? "in" : "out");
+    if (cashPulseTimer.current) window.clearTimeout(cashPulseTimer.current);
+    cashPulseTimer.current = window.setTimeout(() => setCashPulse(null), 720);
+  }, [state.cashFlows, youId]);
+
+  useEffect(() => {
+    if (!cashBadges.length) return;
+    const t = window.setTimeout(() => {
+      const now = Date.now();
+      setCashBadges((cur) => cur.filter((badge) => now - badge.born < 2600));
+    }, 280);
+    return () => window.clearTimeout(t);
+  }, [cashBadges]);
+
+  useEffect(() => {
+    return () => {
+      if (cashPulseTimer.current) window.clearTimeout(cashPulseTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitBuild" || state.turnPhase === "awaitRailTransfer" || state.turnPhase === "awaitCommerceSelect") {
@@ -478,7 +517,7 @@ export function GameHud({
           第 {state.round}/{MAX_ROUNDS} 轮
         </span>
         <span className="asset-sep">|</span>
-        <span data-testid="asset-cash">
+        <span data-testid="asset-cash" className={`asset-cash ${cashPulse ? `pulse-${cashPulse}` : ""}`}>
           现金 <b>¥{(me?.cash ?? 0).toLocaleString("zh-CN")}</b>
         </span>
         <span className="asset-sep">|</span>
@@ -499,6 +538,26 @@ export function GameHud({
         ) : null}
         <span className="sr-only">{ownedNames.join(" ")} 股票 {stockValue}</span>
       </div>
+      {cashBadges.length ? (
+        <div className="cash-flow-stack" data-testid="cash-flow-stack" aria-live="polite">
+          {cashBadges.map((badge, index) => (
+            <div
+              key={badge.id}
+              className={`cash-flow-badge ${badge.delta >= 0 ? "in" : "out"}`}
+              data-testid="cash-flow-badge"
+              data-cash-tone={badge.delta >= 0 ? "in" : "out"}
+              style={{ ["--cash-stack" as string]: String(index) }}
+            >
+              {formatCashFlowBadge({
+                amount: badge.delta,
+                reason: badge.reason,
+                detail: badge.detail,
+                counterpartyName: badge.counterpartyName,
+              })}
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {state.event ? (
         <button

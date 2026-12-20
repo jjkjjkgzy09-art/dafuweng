@@ -141,10 +141,30 @@ export function formatWorldChannelLine(
       .map((delta) => {
         const who = players?.find((player) => player.id === delta.playerId);
         const sign = delta.amount > 0 ? "+" : "-";
-        return `${who?.name ?? "?"} ${sign}¥${Math.abs(delta.amount).toLocaleString("zh-CN")}`;
+        const reason = delta.reason ? ` ${delta.reason}` : "";
+        const dest = delta.counterpartyName
+          ? delta.amount > 0
+            ? ` · 来自${delta.counterpartyName}`
+            : ` → ${delta.counterpartyName}`
+          : "";
+        const detail = delta.detail ? ` · ${delta.detail}` : "";
+        return `${who?.name ?? "?"} ${sign}¥${Math.abs(delta.amount).toLocaleString("zh-CN")}${reason}${detail}${dest}`;
       })
       .join(" · ");
     if (extra) line = `${line} ${extra}`.trim();
+  } else if (action.deltas?.length) {
+    const missingParty = action.deltas.some(
+      (delta) => delta.counterpartyName && !(text || title).includes(delta.counterpartyName),
+    );
+    if (missingParty) {
+      const extra = action.deltas
+        .filter((delta) => delta.counterpartyName)
+        .map((delta) =>
+          delta.amount > 0 ? `来自${delta.counterpartyName}` : `付给${delta.counterpartyName}`,
+        )
+        .join(" · ");
+      if (extra && !line.includes(extra)) line = `${line} ${extra}`.trim();
+    }
   }
   return line.replace(/\s+/g, " ").trim();
 }

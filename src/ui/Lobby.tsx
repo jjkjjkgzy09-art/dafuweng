@@ -1,6 +1,47 @@
+import { useEffect, useState } from "react";
 import { AVATARS, avatarColorOf, contrastInkOf, playerColorOf } from "../../shared/constants";
+import { pickRandomNickname } from "../../shared/nicknames";
 import type { AvatarId, ClientGameView } from "../../shared/types";
 import { PixelAvatar } from "./PixelAvatar";
+
+function NicknameField({
+  name,
+  setName,
+  takenNames = [],
+  onCommit,
+}: {
+  name: string;
+  setName: (v: string) => void;
+  takenNames?: string[];
+  onCommit?: (v: string) => void;
+}) {
+  return (
+    <label>
+      你的昵称
+      <div className="nickname-row">
+        <input
+          data-testid="nickname-input"
+          value={name}
+          maxLength={12}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="例如：暴富小能手"
+        />
+        <button
+          type="button"
+          className="random-nick-btn"
+          data-testid="random-nickname"
+          onClick={() => {
+            const next = pickRandomNickname(name, takenNames);
+            setName(next);
+            onCommit?.(next);
+          }}
+        >
+          🎲 随机
+        </button>
+      </div>
+    </label>
+  );
+}
 
 export function Lobby({
   name,
@@ -37,16 +78,7 @@ export function Lobby({
             <p>星露风像素小镇 · 六人实时联机</p>
           </div>
         </div>
-        <label>
-          你的昵称
-          <input
-            data-testid="nickname-input"
-            value={name}
-            maxLength={12}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="例如：暴富小能手"
-          />
-        </label>
+        <NicknameField name={name} setName={setName} />
         <div className="avatar-pick">
           {AVATARS.map((item) => {
             const color = avatarColorOf(item.id);
@@ -89,6 +121,32 @@ export function Lobby({
   );
 }
 
+function RoomNicknameEditor({
+  current,
+  takenNames,
+  onRename,
+}: {
+  current: string;
+  takenNames: string[];
+  onRename: (name: string) => void;
+}) {
+  const [draft, setDraft] = useState(current);
+  useEffect(() => setDraft(current), [current]);
+  return (
+    <div className="room-nickname-edit">
+      <NicknameField name={draft} takenNames={takenNames} setName={setDraft} onCommit={onRename} />
+      <button
+        type="button"
+        data-testid="rename-nickname"
+        disabled={!draft.trim() || draft.trim() === current}
+        onClick={() => onRename(draft)}
+      >
+        确认昵称
+      </button>
+    </div>
+  );
+}
+
 export function RoomLobby({
   state,
   youId,
@@ -97,6 +155,7 @@ export function RoomLobby({
   onStart,
   onCopy,
   onLeave,
+  onRename,
 }: {
   state: ClientGameView;
   youId: string;
@@ -105,14 +164,17 @@ export function RoomLobby({
   onStart: () => void;
   onCopy: () => void;
   onLeave: () => void;
+  onRename?: (name: string) => void;
 }) {
   const me = state.players.find((p) => p.id === youId);
   const isHost = state.hostId === youId;
   const invite = `${location.origin}${location.pathname}?room=${state.roomCode}`;
+  const takenNames = state.players.filter((p) => p.id !== youId).map((p) => p.name);
   return (
     <div className="lobby-screen" data-testid="room-lobby">
       <div className="lobby-card wide">
         <h1>房间大厅</h1>
+        {me && onRename ? <RoomNicknameEditor current={me.name} takenNames={takenNames} onRename={onRename} /> : null}
         <div className="room-code-box">
           <div>
             房间码

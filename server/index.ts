@@ -131,6 +131,7 @@ io.on("connection", (socket) => {
     "endGame",
     "chat",
     "taunt",
+    "rename",
   ] as const;
 
   for (const ev of gameEvents) {

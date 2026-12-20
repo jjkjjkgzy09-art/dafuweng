@@ -129,12 +129,20 @@ export function drawCrispText(
   text: string,
   x: number,
   y: number,
-  opts: { size?: number; color?: string; align?: CanvasTextAlign; weight?: string; maxWidth?: number } = {},
+  opts: { size?: number; color?: string; align?: CanvasTextAlign; weight?: string; maxWidth?: number; stroke?: string; strokeWidth?: number } = {},
 ) {
   const size = opts.size ?? 11;
   ctx.font = `${opts.weight ?? "800"} ${size}px ${PIXEL_FONT}`;
   ctx.textAlign = opts.align ?? "center";
   ctx.textBaseline = "middle";
+  if (opts.stroke) {
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.lineWidth = opts.strokeWidth ?? 3;
+    ctx.strokeStyle = opts.stroke;
+    if (opts.maxWidth) ctx.strokeText(text, x, y, opts.maxWidth);
+    else ctx.strokeText(text, x, y);
+  }
   ctx.fillStyle = opts.color ?? "#3b2414";
   if (opts.maxWidth) ctx.fillText(text, x, y, opts.maxWidth);
   else ctx.fillText(text, x, y);

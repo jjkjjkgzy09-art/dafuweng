@@ -1,5 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { AVATARS, MAX_PLAYERS, ROOM_CODE_LEN, TAUNTS } from "../shared/constants";
+import {
+  BOT_NICKNAMES,
+  duplicateNicknameError,
+  isNicknameTaken,
+  pickUniqueNickname,
+  sanitizeNickname,
+} from "../shared/nicknames";
 import type { AvatarId, GameState } from "../shared/types";
 import { AI_DELAY_MS, HOP_MS_PER_TILE, TURN_TIMEOUT_MS } from "../shared/constants";
 import {
@@ -80,7 +87,14 @@ function freeAvatar(state: GameState, prefer?: AvatarId): AvatarId {
   return (found?.id ?? "panda") as AvatarId;
 }
 
-const BOT_NAMES = ["团子酱", "喵掌柜", "狐小闹", "柴柴总", "兔斯基", "龙小宝"];
+function roomNames(state: GameState, exceptId?: string): string[] {
+  return state.players.filter((p) => p.id !== exceptId).map((p) => p.name);
+}
+
+function nicknameConflict(state: GameState, name: string, exceptId?: string): string | null {
+  if (isNicknameTaken(name, roomNames(state, exceptId))) return duplicateNicknameError(name);
+  return null;
+}
 
 export class RoomManager {
   rooms = new Map<string, Room>();
@@ -92,7 +106,7 @@ export class RoomManager {
     while (this.rooms.has(code)) code = makeCode();
     const playerId = `p_${makeToken().slice(0, 10)}`;
     const state = createLobbyState(code, playerId);
-    const player = makePlayer(playerId, sanitizeName(name), freeAvatar(state, avatar), 0, true, false);
+    const player = makePlayer(playerId, sanitizeNickname(name), freeAvatar(state, avatar), 0, true, false);
     state.players.push(player);
     const session: SeatSession = { token: makeToken(), playerId, roomCode: code };
     const room: Room = {
@@ -113,9 +127,12 @@ export class RoomManager {
     if (!room) return { error: "房间不存在" };
     if (room.state.phase !== "lobby") return { error: "对局已经开始，无法加入" };
     if (room.state.players.length >= MAX_PLAYERS) return { error: "房间已满" };
+    const clean = sanitizeNickname(name);
+    const conflict = nicknameConflict(room.state, clean);
+    if (conflict) return { error: conflict };
     const playerId = `p_${makeToken().slice(0, 10)}`;
     const seat = nextSeat(room.state);
-    const player = makePlayer(playerId, sanitizeName(name), freeAvatar(room.state, avatar), seat, false, false);
+    const player = makePlayer(playerId, clean, freeAvatar(room.state, avatar), seat, false, false);
     room.state.players.push(player);
     const session: SeatSession = { token: makeToken(), playerId, roomCode: room.code };
     room.sessions.set(session.token, session);
@@ -171,7 +188,8 @@ export class RoomManager {
     if (room.state.players.length >= MAX_PLAYERS) return "座位已满";
     const seat = nextSeat(room.state);
     const avatar = freeAvatar(room.state);
-    const name = BOT_NAMES[seat] ?? `电脑${seat + 1}`;
+    const preferred = BOT_NICKNAMES[seat] ?? `电脑${seat + 1}`;
+    const name = pickUniqueNickname(preferred, roomNames(room.state));
     const bot = makePlayer(`bot_${seat}_${Date.now().toString(36)}`, name, avatar, seat, false, true);
     room.state.players.push(bot);
     return null;
@@ -189,6 +207,17 @@ export class RoomManager {
   start(room: Room, hostId: string): string | null {
     if (room.state.hostId !== hostId) return "只有房主可以开始";
     return startGame(room.state);
+  }
+
+  rename(room: Room, playerId: string, name: string): string | null {
+    if (room.state.phase !== "lobby") return "对局开始后不能改昵称";
+    const player = room.state.players.find((p) => p.id === playerId);
+    if (!player || player.isBot) return "无法修改昵称";
+    const clean = sanitizeNickname(name);
+    const conflict = nicknameConflict(room.state, clean, playerId);
+    if (conflict) return conflict;
+    player.name = clean;
+    return null;
   }
 
   handle(room: Room, playerId: string, event: string, payload: Record<string, unknown>): string | null {
@@ -257,6 +286,8 @@ export class RoomManager {
         addChat(s, playerId, text, "taunt");
         return null;
       }
+      case "rename":
+        return this.rename(room, playerId, String(payload.name ?? ""));
       default:
         return "未知操作";
     }
@@ -343,11 +374,6 @@ export class RoomManager {
   view(room: Room): GameState {
     return snapshot(room.state);
   }
-}
-
-function sanitizeName(name: string): string {
-  const n = name.trim().slice(0, 12);
-  return n || "无名富翁";
 }
 
 export type { Room };

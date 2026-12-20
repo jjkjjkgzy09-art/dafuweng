@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatWorldChannelLine, shouldQueueNotice } from "../../shared/notifications";
 import type { ActionEvent, BannerState, ClientGameView } from "../../shared/types";
+import { CashText } from "./CashText";
 
 export const WORLD_CHANNEL_PREVIEW_EVENT = "dafuweng-world-preview";
 
@@ -109,7 +110,7 @@ export function WorldChannel({
                 data-testid="world-channel-line"
                 data-world-rank={rank}
               >
-                {line.text}
+                <CashText text={line.text} />
               </span>
             );
           })
