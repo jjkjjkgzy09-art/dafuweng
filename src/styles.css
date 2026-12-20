@@ -16,16 +16,16 @@
     Major-event overlays sit above every HUD layer.
   */
   --z-board: 0;
-  --z-hud-chrome: 44; /* rails, strips, dock, camera, log */
+  --z-hud-chrome: 44; /* rails, strips, dock, camera, log, world channel */
   --z-hud-banner: 48; /* floating stock-session banner — board view only */
-  --z-broadcast: 52; /* 6s action broadcasts: above board HUD, below open modals */
+  --z-broadcast: 52; /* reserved: world channel stays with HUD chrome, below open modals */
   --z-hud-prompt: 55; /* tile / lottery / dice prompts on the board */
   --z-hud-toast: 58; /* 5s toasts — below open sheets */
   --z-hud-backdrop: 70;
   --z-hud-sheet: 72;
   --z-hud-menu: 74;
   --z-settle: 76;
-  --z-fx: 95; /* chance-card and manual-confirm major-event overlays */
+  --z-fx: 95; /* manual-confirm major-event overlays */
   font-family: "WenQuanYi Micro Hei", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   color: var(--ink);
 }
@@ -171,7 +171,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 }
 
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: auto; }
-.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt, .hud .confirm-sheet, .hud .stock-market-banner, .live-broadcast, .fx-confirm-bar, .fx-confirm-btn, .fx-close-btn {
+.hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .world-channel, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt, .hud .confirm-sheet, .hud .stock-market-banner, .live-broadcast, .fx-confirm-bar, .fx-confirm-btn, .fx-close-btn {
   pointer-events: auto;
 }
 .sr-only {
@@ -604,6 +604,61 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   width: 1px;
   height: 1px;
 }
+.world-channel {
+  position: absolute;
+  right: calc(12px + var(--safe-right));
+  left: auto;
+  bottom: calc(78px + var(--safe-bottom));
+  width: min(380px, calc(100% - 240px));
+  min-height: 62px;
+  max-height: 68px;
+  z-index: var(--z-hud-chrome);
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(253, 243, 220, 0.94);
+  color: var(--ink);
+  border: 2px solid var(--wood);
+  border-radius: 4px;
+  box-shadow: 2px 2px 0 #3b2414;
+  text-align: left;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.world-channel-tag {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 2px 6px;
+  border: 2px solid #6b3e26;
+  border-radius: 3px;
+  background: #3b2414;
+  color: #fff4c8;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.world-channel-lines {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 1px;
+}
+.world-channel-line {
+  display: block;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.28;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.world-channel-line.rank-3 { opacity: 0.5; }
+.world-channel-line.rank-2 { opacity: 0.74; }
+.world-channel-line.rank-1 { opacity: 1; font-weight: 800; }
+.world-channel-line.is-empty { opacity: 0.62; font-weight: 600; }
 .action-dock {
   position: absolute;
   left: 50%;
@@ -1095,11 +1150,19 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     top: auto;
     left: calc(8px + var(--safe-left));
     right: auto;
-    bottom: calc(132px + var(--safe-bottom));
+    bottom: calc(196px + var(--safe-bottom));
     transform: none;
     display: flex;
     flex-direction: row;
     gap: 4px;
+  }
+  .world-channel {
+    left: calc(8px + var(--safe-left));
+    right: calc(8px + var(--safe-right));
+    width: auto;
+    bottom: calc(128px + var(--safe-bottom));
+    min-height: 58px;
+    max-height: 62px;
   }
   .camera-controls button {
     min-width: 32px;
@@ -1349,7 +1412,8 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .game-root:has(.fx-overlay) .stock-market-banner,
 .game-root[data-defer-broadcasts="true"] .live-broadcast,
 .hud.hide-stock-banner .stock-market-banner,
-.hud.modal-open .toast {
+.hud.modal-open .toast,
+.hud.modal-open .world-channel {
   display: none;
 }
 .fx-overlay {

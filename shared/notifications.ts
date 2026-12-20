@@ -16,7 +16,7 @@ export const NOTICE_DURATIONS = {
   actionOverlay: ACTION_OVERLAY_MS,
 } as const;
 
-export type NoticeSurface = "toast" | "broadcast" | "overlay";
+export type NoticeSurface = "toast" | "broadcast" | "channel" | "overlay";
 export type NoticeDismissMode = "auto" | "manual";
 
 export interface NoticePolicy {
@@ -104,6 +104,13 @@ export function overlayFxOf(
   return null;
 }
 
+/** Full-screen confirm overlays are reserved for major events only. */
+export function isMajorEventOverlay(
+  action: Pick<ActionEvent, "fx" | "title" | "text" | "eventName" | "kind"> | null | undefined,
+): boolean {
+  return requiresManualConfirm(action);
+}
+
 export function overlayDurationMs(fx: SpecialFxKind | null | undefined): number | null {
   if (fx === "globalEvent" || fx === "lotteryDraw" || fx === "commerceEvent") return null;
   if (fx === "cardDraw" || fx === "cardUse") return CHANCE_CARD_MS;
@@ -112,16 +119,34 @@ export function overlayDurationMs(fx: SpecialFxKind | null | undefined): number 
 }
 
 export function policyForAction(action: ActionEvent): NoticePolicy {
-  const fx = overlayFxOf(action);
-  if (fx) {
-    const durationMs = overlayDurationMs(fx);
-    return {
-      surface: "overlay",
-      dismiss: durationMs === null || requiresManualConfirm(action) ? "manual" : "auto",
-      durationMs: requiresManualConfirm(action) ? null : durationMs,
-    };
+  if (requiresManualConfirm(action)) {
+    return { surface: "overlay", dismiss: "manual", durationMs: null };
   }
-  return { surface: "broadcast", dismiss: "auto", durationMs: BROADCAST_MS };
+  return { surface: "channel", dismiss: "auto", durationMs: BROADCAST_MS };
+}
+
+export function formatWorldChannelLine(
+  action: Pick<ActionEvent, "title" | "text" | "deltas"> | null | undefined,
+  players?: { id: string; name: string }[] | null,
+): string {
+  if (!action) return "";
+  const title = String(action.title ?? "").trim();
+  const text = String(action.text ?? "").trim();
+  let line = text || title;
+  if (title && text && text !== title && !text.startsWith(title) && !text.includes(title)) {
+    line = `${title} · ${text}`;
+  }
+  if (action.deltas?.length && !cashDeltasAlreadyInText(text || title, action.deltas)) {
+    const extra = action.deltas
+      .map((delta) => {
+        const who = players?.find((player) => player.id === delta.playerId);
+        const sign = delta.amount > 0 ? "+" : "-";
+        return `${who?.name ?? "?"} ${sign}¥${Math.abs(delta.amount).toLocaleString("zh-CN")}`;
+      })
+      .join(" · ");
+    if (extra) line = `${line} ${extra}`.trim();
+  }
+  return line.replace(/\s+/g, " ").trim();
 }
 
 export function policyForToast(): NoticePolicy {

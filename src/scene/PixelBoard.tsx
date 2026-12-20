@@ -65,8 +65,8 @@ function clamp(v: number, a: number, b: number) {
 function viewInsets(vw: number, vh: number) {
   const mobile = vw < 720 || vh > vw * 1.15;
   return mobile
-    ? { top: 92, bottom: 156, left: 4, right: 4 }
-    : { top: 78, bottom: 168, left: 188, right: 78 };
+    ? { top: 92, bottom: 236, left: 4, right: 4 }
+    : { top: 78, bottom: 188, left: 188, right: 78 };
 }
 
 function fitZoom(vw: number, vh: number) {

@@ -70,6 +70,7 @@ import {
   cashDeltasAlreadyInText,
   dequeueHead,
   enqueueUnique,
+  formatWorldChannelLine,
   isTrivialBroadcast,
   policyForAction,
   policyForToast,
@@ -121,13 +122,14 @@ assert(queueCountLabel(true, 0) === null, "single notice must hide the queue cou
   const lottery = { fx: "lotteryDraw", title: "超级彩票开奖", text: "开出 1、2、3、4", kind: "lottery", eventName: null };
   const commerce = { fx: "commerceEvent", title: "商业风云 · 商业补贴", text: "获得补贴", kind: "event", eventName: "商业补贴" };
   const forced = { fx: null, title: "帅哥秘书的谗言 · 强制卖出", text: "强制卖出股票", kind: "event", eventName: null };
-  assert(policyForAction(cardDraw).durationMs === 6000 && policyForAction(cardDraw).dismiss === "auto", "chance card draw must last 6000ms");
-  assert(policyForAction(cardUse).durationMs === 6000 && policyForAction(cardUse).dismiss === "auto", "chance card use must last 6000ms");
-  assert(policyForAction(land).durationMs === 6000 && policyForAction(land).surface === "broadcast", "player action broadcast must last 6000ms");
+  assert(policyForAction(cardDraw).surface === "channel" && policyForAction(cardDraw).dismiss === "auto", "chance card draw must flow into the world channel");
+  assert(policyForAction(cardUse).surface === "channel" && policyForAction(cardUse).dismiss === "auto", "chance card use must flow into the world channel");
+  assert(policyForAction(land).durationMs === 6000 && policyForAction(land).surface === "channel", "player action broadcast must enter the world channel");
   assert(requiresManualConfirm(globalEv) && policyForAction(globalEv).dismiss === "manual" && policyForAction(globalEv).durationMs === null, "global event must wait for manual confirm");
   assert(requiresManualConfirm(lottery) && policyForAction(lottery).dismiss === "manual", "lottery draw must wait for manual confirm");
   assert(requiresManualConfirm(commerce) && policyForAction(commerce).dismiss === "manual", "commerce event must wait for manual confirm");
   assert(requiresManualConfirm(forced) && policyForAction(forced).surface === "overlay", "secretary forced-sell notice must wait for manual confirm");
+  assert(policyForAction(globalEv).surface === "overlay" && policyForAction(lottery).surface === "overlay" && policyForAction(commerce).surface === "overlay", "major events must keep confirm overlays");
   const emptyLand = { fx: null, title: "踩中空地", text: "柴犬 踩中空地 保定，可以 ¥1,200 买下。", kind: "land", eventName: null, amount: 1200, deltas: [] };
   const rent = { fx: null, title: "过路费结算", text: "支付过路费", kind: "rent", eventName: null, amount: 800, deltas: [] };
   const buy = { fx: null, title: "买下地产", text: "买下保定", kind: "buy", eventName: null, amount: 1200, deltas: [] };
@@ -160,6 +162,13 @@ assert(queueCountLabel(true, 0) === null, "single notice must hide the queue cou
   assert(
     cashDeltasAlreadyInText("买下保定，花费 ¥1,200。", [{ amount: -1200 }]),
     "buy sentence that already includes the price must hide the repeated cash-delta line",
+  );
+  assert(
+    formatWorldChannelLine(
+      { title: "过路费结算", text: "兔斯基 踩中 柴柴总 郑州·顶奢豪宅 (Lv1)，支付过路费 ¥1,240。", deltas: [{ playerId: "a", amount: -1240 }] },
+      [{ id: "a", name: "兔斯基" }],
+    ) === "过路费结算 · 兔斯基 踩中 柴柴总 郑州·顶奢豪宅 (Lv1)，支付过路费 ¥1,240。",
+    "world channel must not repeat ±¥ amounts already named in the sentence",
   );
 }
 
