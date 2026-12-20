@@ -309,6 +309,8 @@ export interface GameState {
   remoteDice: number | null;
   consumeRemote: boolean;
   upgradedThisTurn: boolean;
+  blackMarketLandedThisTurn: boolean;
+  blackMarketBuyLeft: number;
   focusTileId: number | null;
   focusTileAt: number;
   stockGodId: string | null;

@@ -141,6 +141,8 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     remoteDice: null,
     consumeRemote: false,
     upgradedThisTurn: false,
+    blackMarketLandedThisTurn: false,
+    blackMarketBuyLeft: 0,
     focusTileId: null,
     focusTileAt: 0,
     stockGodId: null,
@@ -322,7 +324,7 @@ function noteBlackMarket(state: GameState, p: PlayerState) {
     text: `${actorLabel(p)} 踏入黑市道具店，暗影交易开启。`,
     fx: "blackmarket",
     fxTitle: "🕶️ 地下黑市 · 暗影交易开启",
-    fxText: `${p.name} 踏入黑市，可继续花 600 元抽卡。`,
+    fxText: `${p.name} 踏入黑市，本回合可再花 600 元买 1 张卡。`,
     deltas: [],
   });
 }
@@ -911,6 +913,19 @@ export function canTradeStocks(state: GameState, playerId: string): boolean {
   return tileById(p.position).kind === "stock";
 }
 
+function resetBlackMarketBuy(state: GameState) {
+  state.blackMarketLandedThisTurn = false;
+  state.blackMarketBuyLeft = 0;
+}
+
+export function canBuyBlackMarketCard(state: GameState, playerId: string): boolean {
+  const p = currentPlayer(state);
+  if (!p || p.id !== playerId || p.bankrupt || state.phase !== "playing") return false;
+  if (state.turnPhase !== "preRoll" && state.turnPhase !== "postRoll") return false;
+  if (tileById(p.position).kind !== "market") return false;
+  return Boolean(state.blackMarketLandedThisTurn) && state.blackMarketBuyLeft > 0;
+}
+
 function drawLottery(state: GameState) {
   resetDeltas(state);
   const nums = drawLotteryNumbers();
@@ -1090,6 +1105,7 @@ function advanceTurn(state: GameState) {
   state.turnPhase = "preRoll";
   state.lastMove = null;
   state.upgradedThisTurn = false;
+  resetBlackMarketBuy(state);
   if (wrapped) {
     if (state.round >= MAX_ROUNDS) {
       finishByNetWorth(state, `第 ${MAX_ROUNDS} 轮全部行动完毕。`);
@@ -1126,6 +1142,7 @@ function beginTurn(state: GameState) {
   const p = currentPlayer(state);
   if (!p || state.phase !== "playing") return;
   state.upgradedThisTurn = false;
+  resetBlackMarketBuy(state);
   maybeAutoSkipLottery(state, p);
   if (p.hospitalTurns > 0) {
     p.hospitalTurns -= 1;
@@ -1494,6 +1511,8 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   }
   void fromMove;
   if (landedMarket) {
+    state.blackMarketLandedThisTurn = true;
+    state.blackMarketBuyLeft = 1;
     noteBlackMarket(state, p);
   } else if (!landedSwan) {
     noteAction(state, {
@@ -1533,6 +1552,7 @@ export function startGame(state: GameState): string | null {
   state.turnIndex = 0;
   state.winnerId = null;
   state.upgradedThisTurn = false;
+  resetBlackMarketBuy(state);
   for (const p of state.players) {
     p.cash = STARTING_CASH;
     p.position = 0;
@@ -2056,8 +2076,13 @@ export function actionBuyCard(state: GameState, playerId: string): string | null
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.turnPhase !== "preRoll" && state.turnPhase !== "postRoll") return "现在不能逛黑市";
+  if (tileById(p.position).kind !== "market" || !state.blackMarketLandedThisTurn) {
+    return "只有本回合踩中黑市道具店才能买卡";
+  }
+  if (state.blackMarketBuyLeft <= 0) return "本次黑市落地只能买 1 张卡";
   if (p.cash < MARKET_CARD_PRICE) return "现金不足";
   p.cash -= MARKET_CARD_PRICE;
+  state.blackMarketBuyLeft = 0;
   const drawn = giveCard(p, 1);
   const cardId = drawn[0]!;
   log(state, `${p.name} 在黑市购入 ${CARDS[cardId].name}。`);
