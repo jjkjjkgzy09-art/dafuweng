@@ -1,4 +1,4 @@
-import { regionTiles, tileById } from "./board";
+import { activeTileIdsOf, regionTiles, tileById } from "./board";
 import {
   LAND_MULT,
   NIGHT_MULT,
@@ -10,7 +10,10 @@ import {
 import type { GameState, PlayerState, PropertyKind } from "./types";
 
 function ownsRegion(state: GameState, ownerId: string, region: NonNullable<ReturnType<typeof tileById>["region"]>): boolean {
-  return regionTiles(region).every((t) => {
+  const active = new Set(activeTileIdsOf(state));
+  const cities = regionTiles(region).filter((t) => active.has(t.id));
+  if (!cities.length) return false;
+  return cities.every((t) => {
     const rt = state.tiles[t.id]!;
     return rt.ownerId === ownerId && !rt.mortgaged;
   });

@@ -1,5 +1,5 @@
-import type { RegionId, TileDef } from "./types";
-import { BOARD_SIZE } from "./constants";
+import type { GameState, RegionId, TileDef } from "./types";
+import { BOARD_SIZE, STAGE_TWO_UNLOCK_ROUND } from "./constants";
 
 export const REGIONS: Record<
   RegionId,
@@ -18,25 +18,25 @@ export const REGIONS: Record<
 };
 
 const CITY_PRICE: Record<string, number> = {
-  北京: 3800,
+  北京: 5000,
   天津: 2200,
   保定: 1700,
-  上海: 4000,
+  上海: 5400,
   杭州: 2800,
   南京: 2600,
   苏州: 2400,
-  深圳: 3900,
-  广州: 3400,
-  香港: 4200,
-  澳门: 3000,
-  成都: 2700,
-  重庆: 2500,
+  深圳: 5200,
+  广州: 4600,
+  香港: 5800,
+  澳门: 4400,
+  成都: 4000,
+  重庆: 3600,
   哈尔滨: 1800,
   沈阳: 1900,
   大连: 2100,
   牡丹江: 1650,
   威海: 2000,
-  武汉: 2600,
+  武汉: 3800,
   长沙: 2200,
   郑州: 2000,
   西安: 2300,
@@ -44,18 +44,18 @@ const CITY_PRICE: Record<string, number> = {
   乌鲁木齐: 1700,
   厦门: 2400,
   青岛: 2300,
-  台北: 2800,
+  台北: 4200,
   昆明: 1900,
-  三亚: 2600,
+  三亚: 3800,
   桂林: 1900,
   拉萨: 1700,
-  多伦多: 3600,
-  东京: 4100,
-  纽约: 4400,
-  墨尔本: 3500,
+  多伦多: 5200,
+  东京: 5600,
+  纽约: 6000,
+  墨尔本: 5000,
 };
 
-function city(id: number, name: string, region: RegionId): TileDef {
+function city(id: number, name: string, region: RegionId, unlockRound = 1): TileDef {
   return {
     id,
     name,
@@ -64,6 +64,7 @@ function city(id: number, name: string, region: RegionId): TileDef {
     region,
     price: CITY_PRICE[name],
     color: REGIONS[region].color,
+    unlockRound,
   };
 }
 
@@ -91,7 +92,7 @@ function commerce(id: number): TileDef {
 
 export const TILES: TileDef[] = [
   special(0, "起点", "🏁起点", "start", "#ff8fab"),
-  city(1, "北京", "jingjinji"),
+  city(1, "北京", "jingjinji", STAGE_TWO_UNLOCK_ROUND),
   special(2, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
   city(3, "天津", "jingjinji"),
   rail(4, "北京南站", "🚄京南"),
@@ -109,28 +110,28 @@ export const TILES: TileDef[] = [
   commerce(16),
   city(17, "牡丹江", "dongbei"),
   rail(18, "上海虹桥站", "🚄虹桥"),
-  city(19, "台北", "haibin"),
-  city(20, "上海", "yangtze"),
+  city(19, "台北", "haibin", STAGE_TWO_UNLOCK_ROUND),
+  city(20, "上海", "yangtze", STAGE_TWO_UNLOCK_ROUND),
   special(21, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
   city(22, "杭州", "yangtze"),
   city(23, "南京", "yangtze"),
   special(24, "税务局", "🏛️税务", "tax", "#e03131"),
   city(25, "苏州", "yangtze"),
   stock(26),
-  city(27, "多伦多", "overseas"),
+  city(27, "多伦多", "overseas", STAGE_TWO_UNLOCK_ROUND),
   commerce(28),
-  city(29, "东京", "overseas"),
+  city(29, "东京", "overseas", STAGE_TWO_UNLOCK_ROUND),
   special(30, "收费停车区", "🅿️停车区", "rest", "#20c997"),
-  city(31, "纽约", "overseas"),
+  city(31, "纽约", "overseas", STAGE_TWO_UNLOCK_ROUND),
   rail(32, "广州南站", "🚄广南"),
-  city(33, "墨尔本", "overseas"),
-  city(34, "深圳", "gba"),
-  city(35, "广州", "gba"),
+  city(33, "墨尔本", "overseas", STAGE_TWO_UNLOCK_ROUND),
+  city(34, "深圳", "gba", STAGE_TWO_UNLOCK_ROUND),
+  city(35, "广州", "gba", STAGE_TWO_UNLOCK_ROUND),
   commerce(36),
-  city(37, "香港", "gba"),
+  city(37, "香港", "gba", STAGE_TWO_UNLOCK_ROUND),
   special(38, "黑市道具店", "🛒黑市", "market", "#495057"),
-  city(39, "澳门", "gba"),
-  city(40, "武汉", "huazhong"),
+  city(39, "澳门", "gba", STAGE_TWO_UNLOCK_ROUND),
+  city(40, "武汉", "huazhong", STAGE_TWO_UNLOCK_ROUND),
   commerce(41),
   city(42, "长沙", "huazhong"),
   city(43, "郑州", "huazhong"),
@@ -142,14 +143,14 @@ export const TILES: TileDef[] = [
   city(49, "兰州", "xibei"),
   city(50, "乌鲁木齐", "xibei"),
   special(51, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
-  city(52, "成都", "chuanyu"),
-  city(53, "重庆", "chuanyu"),
+  city(52, "成都", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
+  city(53, "重庆", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
   commerce(54),
   city(55, "昆明", "xinan"),
   stock(56),
   city(57, "桂林", "xinan"),
   city(58, "拉萨", "xinan"),
-  city(59, "三亚", "xinan"),
+  city(59, "三亚", "xinan", STAGE_TWO_UNLOCK_ROUND),
 ];
 
 export function tileBoardLabel(def: TileDef): string {
@@ -209,4 +210,73 @@ export function isSpecialEventTile(index: number): boolean {
 
 export function cityTileByName(name: string): TileDef | undefined {
   return TILES.find((t) => t.kind === "city" && t.name === name);
+}
+
+export const PHASE2_CITY_IDS = TILES.filter((t) => t.kind === "city" && (t.unlockRound ?? 1) >= STAGE_TWO_UNLOCK_ROUND).map(
+  (t) => t.id,
+);
+
+export const PHASE1_CITY_IDS = TILES.filter((t) => t.kind === "city" && (t.unlockRound ?? 1) < STAGE_TWO_UNLOCK_ROUND).map(
+  (t) => t.id,
+);
+
+export function tileUnlockRound(tile: TileDef): number {
+  return tile.unlockRound ?? 1;
+}
+
+export function isTileActiveInRound(tile: TileDef, round: number): boolean {
+  return round >= tileUnlockRound(tile);
+}
+
+export function mapPhaseForRound(round: number): 1 | 2 {
+  return round >= STAGE_TWO_UNLOCK_ROUND ? 2 : 1;
+}
+
+export function activeTileIdsForRound(round: number): number[] {
+  return TILES.filter((t) => isTileActiveInRound(t, round)).map((t) => t.id);
+}
+
+export function activeTileIdsOf(state: Pick<GameState, "round"> & { activeTileIds?: number[] | null }): number[] {
+  const expected = activeTileIdsForRound(state.round);
+  if (Array.isArray(state.activeTileIds) && state.activeTileIds.length === expected.length) return state.activeTileIds;
+  return expected;
+}
+
+export function isTileIdActive(
+  state: Pick<GameState, "round"> & { activeTileIds?: number[] | null },
+  tileId: number,
+): boolean {
+  return activeTileIdsOf(state).includes(tileId);
+}
+
+export function nextActiveTileId(activeTileIds: number[], pos: number, dir: 1 | -1 = 1): number {
+  if (!activeTileIds.length) return pos;
+  let idx = activeTileIds.indexOf(pos);
+  if (idx < 0) {
+    const wrapped = activeTileIds.findIndex((id) => id > pos);
+    idx = wrapped >= 0 ? wrapped : 0;
+    if (dir < 0) idx = (idx - 1 + activeTileIds.length) % activeTileIds.length;
+    return activeTileIds[idx]!;
+  }
+  const n = activeTileIds.length;
+  return activeTileIds[(idx + dir + n) % n]!;
+}
+
+export function advanceActiveTileId(activeTileIds: number[], pos: number, steps: number): number {
+  let cur = pos;
+  const dir: 1 | -1 = steps >= 0 ? 1 : -1;
+  for (let i = 0; i < Math.abs(steps); i++) cur = nextActiveTileId(activeTileIds, cur, dir);
+  return cur;
+}
+
+export function activeForwardDistance(activeTileIds: number[], from: number, to: number): number {
+  const a = activeTileIds.indexOf(from);
+  const b = activeTileIds.indexOf(to);
+  if (a < 0 || b < 0) return -1;
+  return (b - a + activeTileIds.length) % activeTileIds.length;
+}
+
+export function syncMapPhase(state: GameState): void {
+  state.mapPhase = mapPhaseForRound(state.round);
+  state.activeTileIds = activeTileIdsForRound(state.round);
 }

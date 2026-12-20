@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { TILES, tileBoardLabel } from "../../shared/board";
+import { TILES, isTileIdActive, tileBoardLabel } from "../../shared/board";
 import { BOARD_SIZE, HOP_MS_PER_TILE, playerColorOf } from "../../shared/constants";
 import { signatureOf } from "../../shared/properties";
 import type { ClientGameView, PlayerState, TileRuntime } from "../../shared/types";
@@ -226,6 +226,7 @@ function drawCityLayer(ctx: CanvasRenderingContext2D, town: TownCache | null, t:
 
 function drawBaseTilesLayer(ctx: CanvasRenderingContext2D, state: ClientGameView, selected: number | null) {
   for (let i = 0; i < BOARD_SIZE; i++) {
+    if (!isTileIdActive(state, i)) continue;
     const def = TILES[i]!;
     const r = tileRect(i);
     const fill = stoneFillOf(def, selected === i);
@@ -244,6 +245,7 @@ function drawBaseTilesLayer(ctx: CanvasRenderingContext2D, state: ClientGameView
 
 function drawOwnershipLayer(ctx: CanvasRenderingContext2D, state: ClientGameView) {
   for (let i = 0; i < BOARD_SIZE; i++) {
+    if (!isTileIdActive(state, i)) continue;
     const def = TILES[i]!;
     const rt = state.tiles[i]!;
     if (def.kind !== "city" && def.kind !== "rail") continue;
@@ -267,6 +269,7 @@ function buildingAnchor(index: number) {
 
 function drawBuildingLayer(ctx: CanvasRenderingContext2D, state: ClientGameView) {
   for (let i = 0; i < BOARD_SIZE; i++) {
+    if (!isTileIdActive(state, i)) continue;
     const def = TILES[i]!;
     const rt = state.tiles[i]!;
     if (def.kind !== "city" || !rt.ownerId) continue;
@@ -309,6 +312,7 @@ function tileTextLayout(index: number, owned: boolean) {
 function drawDynamicTextLayer(ctx: CanvasRenderingContext2D, state: ClientGameView, zoom: number) {
   if (zoom < 0.72) return;
   for (let i = 0; i < BOARD_SIZE; i++) {
+    if (!isTileIdActive(state, i)) continue;
     const def = TILES[i]!;
     const rt = state.tiles[i]!;
     const r = tileRect(i);
@@ -364,6 +368,7 @@ function drawZoomedOutLabels(
   vh: number,
 ) {
   for (let i = 0; i < BOARD_SIZE; i++) {
+    if (!isTileIdActive(state, i)) continue;
     const def = TILES[i]!;
     const rt = state.tiles[i]!;
     const r = tileRect(i);
@@ -426,6 +431,7 @@ function drawTrapFocusLayer(
   t: number,
 ) {
   for (let i = 0; i < BOARD_SIZE; i++) {
+    if (!isTileIdActive(state, i)) continue;
     const rt = state.tiles[i]!;
     const r = tileRect(i);
     if (rt.trap === "roadblock") drawSprite(ctx, getIcon("roadblock"), r.x + 4, r.y + 44, 1);
@@ -1024,7 +1030,7 @@ export function PixelBoard({
         const cam = camRef.current;
         const w = screenToWorld(cam, p.x, p.y, canvas.clientWidth, canvas.clientHeight);
         const tile = hitTile(w.x, w.y);
-        if (tile !== null) onSelectRef.current?.(tile);
+        if (tile !== null && isTileIdActive(stateRef.current, tile)) onSelectRef.current?.(tile);
       }
       if (pointers.current.size === 0) drag.current.active = false;
     };

@@ -1,5 +1,5 @@
-import { BOARD_SIZE, MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
-import { TILES, tileById } from "../shared/board";
+import { MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
+import { TILES, activeTileIdsOf, isTileIdActive, nextActiveTileId, tileById } from "../shared/board";
 import { discountedUpgradeCost } from "../shared/commerce";
 import { computeCityToll } from "../shared/tolls";
 import { buildCost, propertyCurrentValue } from "../shared/properties";
@@ -64,17 +64,21 @@ function tryUseCard(state: GameState, me: PlayerState) {
     if (tryCard("tax", { targetId: rival.id })) return;
   }
   if (cards.includes("roadblock")) {
-    const tileId = (me.position + 3) % BOARD_SIZE;
-    if (!state.tiles[tileId]!.trap && tryCard("roadblock", { tileId })) return;
+    const ids = activeTileIdsOf(state);
+    let tileId = me.position;
+    for (let i = 0; i < 3; i++) tileId = nextActiveTileId(ids, tileId, 1);
+    if (isTileIdActive(state, tileId) && !state.tiles[tileId]!.trap && tryCard("roadblock", { tileId })) return;
   }
   if (cards.includes("bomb")) {
-    const tileId = (me.position + 5) % BOARD_SIZE;
-    if (!state.tiles[tileId]!.trap && tryCard("bomb", { tileId })) return;
+    const ids = activeTileIdsOf(state);
+    let tileId = me.position;
+    for (let i = 0; i < 5; i++) tileId = nextActiveTileId(ids, tileId, 1);
+    if (isTileIdActive(state, tileId) && !state.tiles[tileId]!.trap && tryCard("bomb", { tileId })) return;
   }
   if (cards.includes("demolish")) {
     const target = TILES.find((t) => {
       const rt = state.tiles[t.id]!;
-      return rt.ownerId && rt.ownerId !== me.id && rt.level >= 2;
+      return isTileIdActive(state, t.id) && rt.ownerId && rt.ownerId !== me.id && rt.level >= 2;
     });
     if (target && tryCard("demolish", { tileId: target.id })) return;
   }
@@ -82,7 +86,13 @@ function tryUseCard(state: GameState, me: PlayerState) {
     const target = TILES.find((t) => {
       const rt = state.tiles[t.id]!;
       const price = propertyCurrentValue(t.name, tileAssetPrice(t.kind, t.price), rt.level, rt.propertyType);
-      return (t.kind === "city" || t.kind === "rail") && rt.ownerId && rt.ownerId !== me.id && me.cash > price + 2000;
+      return (
+        isTileIdActive(state, t.id) &&
+        (t.kind === "city" || t.kind === "rail") &&
+        rt.ownerId &&
+        rt.ownerId !== me.id &&
+        me.cash > price + 2000
+      );
     });
     if (target && tryCard("forcebuy", { tileId: target.id })) return;
   }
