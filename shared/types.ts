@@ -185,7 +185,15 @@ export interface CashDelta {
 
 export type ActionKind = "land" | "rent" | "fee" | "card" | "lottery" | "event" | "upgrade" | "buy" | "build";
 
-export type SpecialFxKind = "cardDraw" | "cardUse" | "blackmarket" | "jail" | "globalEvent" | "lotteryDraw" | "stockHype";
+export type SpecialFxKind =
+  | "cardDraw"
+  | "cardUse"
+  | "blackmarket"
+  | "jail"
+  | "globalEvent"
+  | "lotteryDraw"
+  | "stockHype"
+  | "commerceEvent";
 
 export interface LotteryWinnerShare {
   id: string;

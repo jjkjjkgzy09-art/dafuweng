@@ -1070,7 +1070,26 @@ function executePendingForcedSells(state: GameState) {
     if (!p.commerce?.pendingForcedSell) continue;
     p.commerce.pendingForcedSell = false;
     if (p.bankrupt) {
-      log(state, `${p.name} 的「帅哥秘书的谗言」取消：该玩家已破产。`);
+      const text = `${p.name} 的「帅哥秘书的谗言」取消：该玩家已破产。`;
+      log(state, text);
+      noteAction(state, {
+        kind: "event",
+        actorId: p.id,
+        actorName: p.name,
+        targetId: null,
+        targetName: null,
+        tileId: state.stockMarket?.triggerTileId ?? p.position,
+        tileName: "股市",
+        cardId: null,
+        cardName: null,
+        amount: 0,
+        title: "帅哥秘书的谗言 · 取消",
+        text,
+        fx: "commerceEvent",
+        fxTitle: "帅哥秘书的谗言",
+        fxText: text,
+        eventName: "帅哥秘书的谗言",
+      });
       continue;
     }
     const ranked = listTradableHoldings(state, p);
@@ -1092,6 +1111,10 @@ function executePendingForcedSells(state: GameState) {
         amount: 0,
         title: "帅哥秘书的谗言 · 取消",
         text,
+        fx: "commerceEvent",
+        fxTitle: "帅哥秘书的谗言",
+        fxText: text,
+        eventName: "帅哥秘书的谗言",
       });
       continue;
     }
@@ -1104,6 +1127,24 @@ function executePendingForcedSells(state: GameState) {
       const text = `${p.name} 的「帅哥秘书的谗言」未能卖出 ${top.name}，效果结束。`;
       log(state, text);
       banner(state, { title: "帅哥秘书的谗言", text, tone: "event" });
+      noteAction(state, {
+        kind: "event",
+        actorId: p.id,
+        actorName: p.name,
+        targetId: null,
+        targetName: null,
+        tileId: state.stockMarket?.triggerTileId ?? p.position,
+        tileName: "股市",
+        cardId: null,
+        cardName: null,
+        amount: 0,
+        title: "帅哥秘书的谗言 · 取消",
+        text,
+        fx: "commerceEvent",
+        fxTitle: "帅哥秘书的谗言",
+        fxText: text,
+        eventName: "帅哥秘书的谗言",
+      });
       continue;
     }
     const kindLabel = top.leverage ? "杠杆" : "现货";
@@ -1123,6 +1164,10 @@ function executePendingForcedSells(state: GameState) {
       amount: settled.proceeds,
       title: "帅哥秘书的谗言 · 强制卖出",
       text,
+      fx: "commerceEvent",
+      fxTitle: "帅哥秘书的谗言 · 强制卖出",
+      fxText: text,
+      eventName: "帅哥秘书的谗言",
     });
   }
 }
@@ -1537,6 +1582,21 @@ function moveAlong(state: GameState, p: PlayerState, steps: number): { path: num
     if (pos === 0) {
       credit(p, PASS_START_SALARY, state);
       log(state, `${p.name} 经过起点，领取薪水 ${money(PASS_START_SALARY)}。`);
+      noteAction(state, {
+        kind: "fee",
+        actorId: p.id,
+        actorName: p.name,
+        targetId: null,
+        targetName: null,
+        tileId: 0,
+        tileName: tileById(0).name,
+        cardId: null,
+        cardName: null,
+        amount: PASS_START_SALARY,
+        title: "经过起点",
+        text: `${actorLabel(p)} 经过起点，领取薪水 ${yuan(PASS_START_SALARY)}。`,
+        deltas: [{ playerId: p.id, amount: PASS_START_SALARY, tileId: 0 }],
+      });
     }
     const tile = state.tiles[pos]!;
     if (tile.trap === "roadblock") {
@@ -1607,6 +1667,10 @@ function noteCommerceAction(
     amount,
     title,
     text,
+    fx: "commerceEvent",
+    fxTitle: title,
+    fxText: text,
+    eventName: title.replace(/^商业风云 · /, ""),
   });
 }
 
@@ -2103,10 +2167,20 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   if (def.kind === "stock") {
     openGlobalStockMarket(state, p);
     const wave = stockWaveText(state);
-    if (state.lastAction) {
-      state.lastAction.title = "📈 全球股市开盘！";
-      state.lastAction.text = `${actorLabel(p)} 踩中📈股市，行情立刻涨跌：${wave}。全员进入同步交易。`;
-    }
+    noteAction(state, {
+      kind: "event",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId: pos,
+      tileName: def.name,
+      cardId: null,
+      cardName: null,
+      amount: 0,
+      title: "📈 全球股市开盘！",
+      text: `${actorLabel(p)} 踩中📈股市，行情立刻涨跌：${wave}。全员进入同步交易。`,
+    });
     refreshNetWorth(state);
     return;
   }
@@ -2282,6 +2356,21 @@ export function actionBuy(state: GameState, playerId: string, accept: boolean): 
     }
   } else {
     log(state, `${p.name} 放弃购买 ${def.name}。`);
+    noteAction(state, {
+      kind: "buy",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId,
+      tileName: def.name,
+      cardId: null,
+      cardName: null,
+      amount: 0,
+      title: "放弃购买",
+      text: `${actorLabel(p)} 放弃购买 ${def.name}。`,
+      deltas: [],
+    });
   }
   finishTurnAfterLanding(state, p);
   return null;
@@ -2292,6 +2381,22 @@ export function actionSkipBuild(state: GameState, playerId: string): string | nu
   if (typeof p === "string") return p;
   if (state.turnPhase !== "awaitBuild") return "现在不用选择建筑";
   log(state, `${p.name} 先拿地，暂不盖楼。`);
+  const skipTileId = state.pending?.type === "build" ? state.pending.tileId : p.position;
+  noteAction(state, {
+    kind: "build",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId: skipTileId,
+    tileName: tileById(skipTileId).name,
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title: "暂不盖楼",
+    text: `${actorLabel(p)} 先拿下 ${tileById(skipTileId).name}，暂不盖楼。`,
+    deltas: [],
+  });
   state.pending = null;
   state.turnPhase = "postRoll";
   return null;
@@ -2367,6 +2472,21 @@ export function actionSkipUpgrade(state: GameState, playerId: string): string | 
   if (typeof p === "string") return p;
   if (state.turnPhase !== "awaitUpgrade") return "现在不用决定升级";
   log(state, `${p.name} 暂不升级 ${tileById(p.position).name}。`);
+  noteAction(state, {
+    kind: "upgrade",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId: p.position,
+    tileName: tileById(p.position).name,
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title: "暂不升级",
+    text: `${actorLabel(p)} 暂不升级 ${tileById(p.position).name}。`,
+    deltas: [],
+  });
   state.pending = null;
   state.turnPhase = "postRoll";
   return null;
@@ -2932,8 +3052,24 @@ export function actionMortgage(state: GameState, playerId: string, tileId: numbe
     if (rt.mortgaged) return "已经抵押";
     if (rt.level > 0) return "请先卖掉建筑";
     rt.mortgaged = true;
-    credit(p, Math.round(base * MORTGAGE_RATIO));
-    log(state, `${p.name} 抵押 ${def.name}，获得 ${money(base * MORTGAGE_RATIO)}。`);
+    const gain = Math.round(base * MORTGAGE_RATIO);
+    credit(p, gain);
+    log(state, `${p.name} 抵押 ${def.name}，获得 ${money(gain)}。`);
+    noteAction(state, {
+      kind: "fee",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId,
+      tileName: def.name,
+      cardId: null,
+      cardName: null,
+      amount: gain,
+      title: "抵押房产",
+      text: `${actorLabel(p)} 抵押 ${def.name}，获得 ${yuan(gain)}。`,
+      deltas: [{ playerId: p.id, amount: gain, tileId }],
+    });
   } else {
     if (!rt.mortgaged) return "并未抵押";
     const cost = Math.round(base * MORTGAGE_RATIO * (1 + UNMORTGAGE_INTEREST));
@@ -2941,6 +3077,21 @@ export function actionMortgage(state: GameState, playerId: string, tileId: numbe
     p.cash -= cost;
     rt.mortgaged = false;
     log(state, `${p.name} 赎回 ${def.name}，花费 ${money(cost)}。`);
+    noteAction(state, {
+      kind: "fee",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId,
+      tileName: def.name,
+      cardId: null,
+      cardName: null,
+      amount: cost,
+      title: "赎回房产",
+      text: `${actorLabel(p)} 赎回 ${def.name}，花费 ${yuan(cost)}。`,
+      deltas: [{ playerId: p.id, amount: -cost, tileId }],
+    });
   }
   refreshNetWorth(state);
   return null;
@@ -2957,12 +3108,42 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
     p.cash -= pay;
     p.loan -= pay;
     log(state, `${p.name} 偿还高利贷 ${money(pay)}，剩余 ${money(p.loan)}。`);
+    noteAction(state, {
+      kind: "fee",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId: p.position,
+      tileName: tileById(p.position).name,
+      cardId: null,
+      cardName: null,
+      amount: pay,
+      title: "偿还高利贷",
+      text: `${actorLabel(p)} 偿还高利贷 ${yuan(pay)}，剩余 ${yuan(p.loan)}。`,
+      deltas: [{ playerId: p.id, amount: -pay }],
+    });
   } else {
     if (p.loan + amt > LOAN_MAX) return `最多还能借 ${money(LOAN_MAX - p.loan)}`;
     p.loan += amt;
     credit(p, amt);
     log(state, `${p.name} 借了高利贷 ${money(amt)}，每轮利息 20%！`);
     banner(state, { title: "高利贷", text: `${p.name} 借了 ${money(amt)} 搏命翻盘！`, tone: "event" });
+    noteAction(state, {
+      kind: "fee",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId: p.position,
+      tileName: tileById(p.position).name,
+      cardId: null,
+      cardName: null,
+      amount: amt,
+      title: "借入高利贷",
+      text: `${actorLabel(p)} 借了高利贷 ${yuan(amt)}，每轮利息 20%。`,
+      deltas: [{ playerId: p.id, amount: amt }],
+    });
   }
   refreshNetWorth(state);
   return null;

@@ -284,8 +284,6 @@ export function GameHud({
   const [pickedType, setPickedType] = useState<PropertyKind>("signature");
   const [railOpen, setRailOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 720);
   const [promptDismissed, setPromptDismissed] = useState<string | null>(null);
-  const [bannerHidden, setBannerHidden] = useState(false);
-  const [broadcastHidden, setBroadcastHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<string | "all">("all");
   const [chatTab, setChatTab] = useState<"chat" | "history">("chat");
@@ -395,20 +393,6 @@ export function GameHud({
     if (!me?.bankrupt) setPanel("stock");
   }, [stockTradingOpen, diceFx, landingHold, stockMarket?.openedAt, stockMarket?.triggerPlayerId, stockAutoKey, promptKey, me?.bankrupt]);
 
-  useEffect(() => {
-    setBannerHidden(false);
-    if (!state.banner) return;
-    const t = window.setTimeout(() => setBannerHidden(true), 2800);
-    return () => window.clearTimeout(t);
-  }, [state.banner?.id]);
-
-  useEffect(() => {
-    setBroadcastHidden(false);
-    if (!state.lastAction) return;
-    const t = window.setTimeout(() => setBroadcastHidden(true), 2800);
-    return () => window.clearTimeout(t);
-  }, [state.lastAction?.id]);
-
   const turnHint = (() => {
     if (state.phase === "ended") return `冠军：${state.players.find((p) => p.id === state.winnerId)?.name ?? "—"}`;
     if (stockTradingOpen) {
@@ -508,34 +492,6 @@ export function GameHud({
           </div>
         );
       })()}
-
-      {state.lastAction && !broadcastHidden && !landingHold ? (
-        <button
-          type="button"
-          className="live-broadcast"
-          data-testid="live-broadcast"
-          onClick={() => setBroadcastHidden(true)}
-        >
-          <b>{state.lastAction.title}</b>
-          <span>{state.lastAction.text}</span>
-          {state.lastAction.deltas.length ? (
-            <small>
-              {state.lastAction.deltas
-                .map((d) => {
-                  const who = state.players.find((p) => p.id === d.playerId);
-                  const sign = d.amount > 0 ? "+" : "-";
-                  return `${who ? avatarEmojiOf(who.avatar) : ""}${who?.name ?? "?"} ${sign}¥${Math.abs(d.amount).toLocaleString("zh-CN")}`;
-                })
-                .join(" · ")}
-            </small>
-          ) : null}
-        </button>
-      ) : state.banner && !bannerHidden ? (
-        <div className={`banner tone-${state.banner.tone}`} data-testid="event-banner">
-          <b>{state.banner.title}</b>
-          <span>{state.banner.text}</span>
-        </div>
-      ) : null}
 
       <div className="utility-row" data-testid="utility-row">
         <button
@@ -1467,7 +1423,7 @@ export function GameHud({
       </div>
 
       {toast ? (
-        <div className="toast" data-testid="toast">
+        <div className="toast" data-testid="toast" data-notice-duration="5000" data-notice-dismiss="auto">
           {toast}
         </div>
       ) : null}
