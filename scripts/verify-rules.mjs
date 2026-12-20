@@ -78,6 +78,9 @@ import {
   requiresManualConfirm,
   shouldQueueNotice,
 } from "../shared/notifications.ts";
+import { NICKNAME_POOL, pickRandomNickname, sanitizeNickname } from "../shared/nicknames.ts";
+import { RoomManager } from "../server/rooms.ts";
+import { formatCashFlowBadge } from "../shared/cashflow.ts";
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -1232,5 +1235,90 @@ const startNotice = startSix("NTC8");
 const startP = startNotice.players[0];
 assert(rollExact(startNotice, startP, 58, 1, 2) === null, "roll past start");
 assert(startNotice.actionFeed.some((a) => String(a.title).includes("经过起点")), "passing start salary must enter history");
+assert(
+  (startNotice.cashFlows ?? []).some((flow) => flow.playerId === startP.id && flow.delta === 2500 && flow.reason === "起点工资"),
+  `passing start must emit structured salary cash flow, got ${JSON.stringify(startNotice.cashFlows?.slice(-4))}`,
+);
+
+assert(NICKNAME_POOL.length >= 40, `nickname pool must have 40+ names, got ${NICKNAME_POOL.length}`);
+assert(new Set(NICKNAME_POOL).size === NICKNAME_POOL.length, "nickname pool must be distinct");
+{
+  const first = pickRandomNickname("暴富小能手", ["招财进宝"]);
+  assert(first !== "暴富小能手", "random nickname must differ from current input");
+  assert(first !== "招财进宝", "random nickname must avoid taken names");
+  const rooms = new RoomManager();
+  const created = rooms.createRoom("暴富小能手", "panda");
+  const dup = rooms.joinRoom(created.room.code, "  暴富小能手  ", "fox");
+  assert(dup.error && dup.error.includes("已被房间内其他玩家使用"), `duplicate nickname must be rejected, got ${dup.error}`);
+  const dupCase = rooms.joinRoom(created.room.code, "暴富小能手".toUpperCase(), "fox");
+  assert(dupCase.error && dupCase.error.includes("已被房间内其他玩家使用"), `case-insensitive duplicate must be rejected, got ${dupCase.error}`);
+  const joined = rooms.joinRoom(created.room.code, "收租大户", "fox");
+  assert(!joined.error && joined.session, `unique nickname should join, got ${joined.error}`);
+  const renameDup = rooms.rename(created.room, joined.session.playerId, "暴富小能手");
+  assert(renameDup && renameDup.includes("已被房间内其他玩家使用"), `rename to taken nickname must fail, got ${renameDup}`);
+  created.room.state.players[0].name = "团子酱";
+  assert(rooms.addBot(created.room, created.session.playerId) === null, "add bot should succeed");
+  const bot = created.room.state.players.find((p) => p.isBot);
+  assert(bot && bot.name !== "团子酱", `AI must not duplicate human nickname, got ${bot?.name}`);
+  const names = created.room.state.players.map((p) => sanitizeNickname(p.name).toLocaleLowerCase("zh-CN"));
+  assert(new Set(names).size === names.length, `room nicknames must stay unique, got ${names.join(",")}`);
+}
+
+const cashBuy = startSix("CASH1");
+const cashBuyer = cashBuy.players[0];
+cashBuyer.position = 1;
+cashBuy.tiles[1].ownerId = null;
+cashBuy.turnPhase = "awaitBuy";
+cashBuy.pending = { type: "buy", tileId: 1, price: tileById(1).price };
+assert(actionBuy(cashBuy, cashBuyer.id, true) === null, "buy city should succeed");
+assert(
+  (cashBuy.cashFlows ?? []).some((flow) => flow.playerId === cashBuyer.id && flow.delta < 0 && flow.reason === "买地"),
+  `buy must emit 买地 cash flow, got ${JSON.stringify(cashBuy.cashFlows?.slice(-3))}`,
+);
+
+const cashRent = startSix("CASH2");
+const cashLandlord = cashRent.players[1];
+const cashTenant = cashRent.players[0];
+cashRent.tiles[1].ownerId = cashLandlord.id;
+cashRent.tiles[1].level = 1;
+cashRent.tiles[1].propertyType = "residential";
+cashTenant.cash = Math.max(cashTenant.cash, 30000);
+cashLandlord.cash = Math.max(cashLandlord.cash, 30000);
+assert(rollExact(cashRent, cashTenant, 59, 1, 1) === null, "tenant rolls onto owned city");
+assert(cashTenant.position === 1, `expected Beijing tile 1, got ${cashTenant.position}`);
+assert(
+  (cashRent.cashFlows ?? []).some((flow) => flow.playerId === cashTenant.id && flow.delta < 0 && flow.reason === "过路费" && flow.counterpartyName === cashLandlord.name),
+  `rent payer must emit 过路费 cash flow, got ${JSON.stringify((cashRent.cashFlows ?? []).slice(-6))}`,
+);
+assert(
+  (cashRent.cashFlows ?? []).some((flow) => flow.playerId === cashLandlord.id && flow.delta > 0 && flow.reason === "收租" && flow.counterpartyName === cashTenant.name),
+  `rent receiver must emit 收租 cash flow, got ${JSON.stringify((cashRent.cashFlows ?? []).slice(-6))}`,
+);
+const cashStock = startSix("CASH3");
+const cashTrader = cashStock.players[0];
+openGlobalStockMarket(cashStock, cashTrader);
+cashStock.stockMarket.step = "trading";
+cashStock.stockMarket.preOpenCompleted = true;
+cashTrader.cash = 30000;
+assert(actionStock(cashStock, cashTrader.id, "PANDA", 1, "buy", false) === null, "stock buy should succeed");
+assert(
+  (cashStock.cashFlows ?? []).some((flow) => flow.playerId === cashTrader.id && flow.delta < 0 && flow.reason === "购股"),
+  `stock buy must emit 购股 cash flow, got ${JSON.stringify(cashStock.cashFlows?.slice(-3))}`,
+);
+assert(actionStock(cashStock, cashTrader.id, "PANDA", 1, "sell", false) === null, "stock sell should succeed");
+assert(
+  (cashStock.cashFlows ?? []).some((flow) => flow.playerId === cashTrader.id && flow.delta > 0 && flow.reason === "卖股"),
+  `stock sell must emit 卖股 cash flow, got ${JSON.stringify(cashStock.cashFlows?.slice(-3))}`,
+);
+
+const cashCom = startSix("CASH4");
+const comP = cashCom.players[0];
+assert(applyCommerceEventById(cashCom, comP.id, "subsidy", 6) === "done", "commerce subsidy should apply");
+assert(
+  (cashCom.cashFlows ?? []).some((flow) => flow.playerId === comP.id && flow.delta > 0 && flow.reason === "商业补贴"),
+  `commerce subsidy must emit cash flow, got ${JSON.stringify(cashCom.cashFlows?.slice(-3))}`,
+);
+assert(formatCashFlowBadge({ amount: 1240, reason: "收租", counterpartyName: "兔斯基" }).includes("来自兔斯基"), "income badge must name counterparty");
+assert(formatCashFlowBadge({ amount: -1240, reason: "过路费", counterpartyName: "柴柴总" }).includes("柴柴总"), "expense badge must name counterparty");
 
 console.log("VERIFY RULES OK");

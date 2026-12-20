@@ -181,6 +181,23 @@ export interface CashDelta {
   playerId: string;
   amount: number;
   tileId?: number;
+  reason?: string;
+  detail?: string | null;
+  counterpartyId?: string | null;
+  counterpartyName?: string | null;
+}
+
+export interface CashFlowEvent {
+  id: string;
+  playerId: string;
+  delta: number;
+  amount: number;
+  reason: string;
+  detail: string | null;
+  counterpartyId: string | null;
+  counterpartyName: string | null;
+  tileId?: number;
+  at: number;
 }
 
 export type ActionKind = "land" | "rent" | "fee" | "card" | "lottery" | "event" | "upgrade" | "buy" | "build";
@@ -358,6 +375,7 @@ export interface GameState {
   pending: PendingAction;
   lastAction: ActionEvent | null;
   actionFeed: ActionEvent[];
+  cashFlows: CashFlowEvent[];
   lotteryHistory: LotteryDrawRecord[];
   winnerId: string | null;
   chat: ChatMessage[];

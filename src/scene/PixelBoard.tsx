@@ -587,19 +587,23 @@ function drawFloatLayer(
     const owner = state.players.find((pl) => pl.id === f.playerId);
     const tileId = f.tileId ?? owner?.position ?? 0;
     const c = tileCenter(tileId);
-    const age = (now - f.born) / 1800;
+    const age = (now - f.born) / 2200;
     const label = `${f.amount > 0 ? "+" : "-"}¥${Math.abs(f.amount).toLocaleString("zh-CN")}`;
     if (f.tag) {
-      drawCrispText(ctx, f.tag, c.x, c.y - 44 - age * 22, {
+      drawCrispText(ctx, f.tag, c.x, c.y - 48 - age * 26, {
         size: 11,
-        color: "#c44536",
+        color: "#fff8ee",
         weight: "800",
+        stroke: "#1a1008",
+        strokeWidth: 4,
       });
     }
-    drawCrispText(ctx, label, c.x, c.y - 28 - age * 22, {
-      size: 12,
-      color: f.amount >= 0 ? "#1f8a3a" : "#c44536",
+    drawCrispText(ctx, label, c.x, c.y - 30 - age * 26, {
+      size: 15,
+      color: f.amount >= 0 ? "#3dff7a" : "#ff6b5a",
       weight: "800",
+      stroke: "#1a1008",
+      strokeWidth: 4,
     });
   }
 }
@@ -629,6 +633,7 @@ export function PixelBoard({
   const hopsRef = useRef<Record<string, HopState>>({});
   const floatsRef = useRef<{ id: string; playerId: string; amount: number; born: number; tileId?: number; tag?: string }[]>([]);
   const lastActionId = useRef("");
+  const seenCashRef = useRef<Set<string> | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef({ active: false, moved: false, lx: 0, ly: 0, pinch: 0 });
   const followRef = useRef(false);
@@ -890,21 +895,49 @@ export function PixelBoard({
 
       if (cam.zoom >= 0.72) drawDynamicTextLayer(ctx, view, cam.zoom);
 
+      const cashFlows = view.cashFlows ?? [];
+      if (!seenCashRef.current) {
+        seenCashRef.current = new Set(cashFlows.map((flow) => flow.id));
+      } else if (!holdFloatsRef.current) {
+        const spawned: typeof floatsRef.current = [];
+        for (const flow of cashFlows) {
+          if (seenCashRef.current.has(flow.id) || !flow.delta) continue;
+          seenCashRef.current.add(flow.id);
+          spawned.push({
+            id: flow.id,
+            playerId: flow.playerId,
+            amount: flow.delta,
+            born: now,
+            tileId: flow.tileId,
+            tag: flow.reason || undefined,
+          });
+        }
+        if (spawned.length) floatsRef.current = [...floatsRef.current, ...spawned].slice(-16);
+      }
       if (!holdFloatsRef.current && view.lastAction && view.lastAction.id !== lastActionId.current) {
         lastActionId.current = view.lastAction.id;
         const crit = (view.lastAction.text ?? "").includes("夜市暴击");
-        floatsRef.current = view.lastAction.deltas
-          .filter((d) => d.amount !== 0)
-          .map((d, i) => ({
-            id: `${view.lastAction!.id}-${i}`,
-            playerId: d.playerId,
-            amount: d.amount,
-            born: now,
-            tileId: d.tileId,
-            tag: crit ? "🎆 夜市暴击 ×2.8！" : undefined,
-          }));
+        if (crit) {
+          floatsRef.current = floatsRef.current.map((f) =>
+            f.playerId === view.lastAction?.actorId || f.playerId === view.lastAction?.targetId
+              ? { ...f, tag: "🎆 夜市暴击 ×2.8！" }
+              : f,
+          );
+        }
+        if (!(view.cashFlows ?? []).length) {
+          floatsRef.current = view.lastAction.deltas
+            .filter((d) => d.amount !== 0)
+            .map((d, i) => ({
+              id: `${view.lastAction!.id}-${i}`,
+              playerId: d.playerId,
+              amount: d.amount,
+              born: now,
+              tileId: d.tileId,
+              tag: crit ? "🎆 夜市暴击 ×2.8！" : d.reason,
+            }));
+        }
       }
-      floatsRef.current = floatsRef.current.filter((f) => now - f.born < 1800);
+      floatsRef.current = floatsRef.current.filter((f) => now - f.born < 2200);
       drawFloatLayer(ctx, view, floatsRef.current, now);
 
       ctx.restore();
