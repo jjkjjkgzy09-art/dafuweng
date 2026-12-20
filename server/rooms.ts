@@ -4,6 +4,7 @@ import {
   BOT_NICKNAMES,
   duplicateNicknameError,
   isNicknameTaken,
+  nicknamesEqual,
   pickUniqueNickname,
   sanitizeNickname,
 } from "../shared/nicknames";
@@ -96,6 +97,35 @@ function nicknameConflict(state: GameState, name: string, exceptId?: string): st
   return null;
 }
 
+function isOriginalHuman(player: { isBot: boolean }): boolean {
+  return !player.isBot;
+}
+
+function needsAiControl(player: { isBot: boolean; connected: boolean }): boolean {
+  return player.isBot || !player.connected;
+}
+
+function sessionForPlayer(room: Room, playerId: string): SeatSession | undefined {
+  for (const session of room.sessions.values()) {
+    if (session.playerId === playerId) return session;
+  }
+  return undefined;
+}
+
+function pushSystemChat(state: GameState, text: string) {
+  state.chat = [
+    ...state.chat,
+    {
+      id: `sys_${Date.now()}`,
+      playerId: "system",
+      name: "系统",
+      text,
+      kind: "system",
+      at: Date.now(),
+    },
+  ];
+}
+
 export class RoomManager {
   rooms = new Map<string, Room>();
   tokenIndex = new Map<string, SeatSession>();
@@ -125,9 +155,10 @@ export class RoomManager {
   joinRoom(code: string, name: string, avatar: AvatarId): { room?: Room; session?: SeatSession; error?: string } {
     const room = this.rooms.get(code.toUpperCase());
     if (!room) return { error: "房间不存在" };
+    const clean = sanitizeNickname(name);
+    if (room.state.phase === "playing") return this.rejoinPlaying(room, clean);
     if (room.state.phase !== "lobby") return { error: "对局已经开始，无法加入" };
     if (room.state.players.length >= MAX_PLAYERS) return { error: "房间已满" };
-    const clean = sanitizeNickname(name);
     const conflict = nicknameConflict(room.state, clean);
     if (conflict) return { error: conflict };
     const playerId = `p_${makeToken().slice(0, 10)}`;
@@ -137,18 +168,32 @@ export class RoomManager {
     const session: SeatSession = { token: makeToken(), playerId, roomCode: room.code };
     room.sessions.set(session.token, session);
     this.tokenIndex.set(session.token, session);
-    room.state.chat = [
-      ...room.state.chat,
-      {
-        id: `sys_${Date.now()}`,
-        playerId: "system",
-        name: "系统",
-        text: `${player.name} 加入了房间`,
-        kind: "system",
-        at: Date.now(),
-      },
-    ];
+    pushSystemChat(room.state, `${player.name} 加入了房间`);
     return { room, session };
+  }
+
+  private rejoinPlaying(room: Room, clean: string): { room?: Room; session?: SeatSession; error?: string } {
+    const match = room.state.players.find((p) => isOriginalHuman(p) && nicknamesEqual(p.name, clean));
+    if (match) {
+      if (match.connected) return { error: "该昵称正在对局中，无法重复加入" };
+      match.connected = true;
+      match.isBot = false;
+      let session = sessionForPlayer(room, match.id);
+      if (!session) {
+        session = { token: makeToken(), playerId: match.id, roomCode: room.code };
+        room.sessions.set(session.token, session);
+        this.tokenIndex.set(session.token, session);
+      }
+      pushSystemChat(room.state, `${match.name} 重新回到了对局`);
+      return { room, session };
+    }
+    const reclaimable = room.state.players.filter((p) => isOriginalHuman(p) && !p.connected).map((p) => p.name);
+    if (reclaimable.length) {
+      return {
+        error: `对局已开始，若你是中途退出的玩家，请用原昵称（${reclaimable.join("、")}）重新加入房间`,
+      };
+    }
+    return { error: "对局已经开始，无法加入" };
   }
 
   reconnect(token: string): { room?: Room; session?: SeatSession; error?: string } {
@@ -159,6 +204,7 @@ export class RoomManager {
     const player = room.state.players.find((p) => p.id === session.playerId);
     if (!player) return { error: "座位不存在" };
     player.connected = true;
+    player.isBot = false;
     return { room, session };
   }
 
@@ -301,7 +347,7 @@ export class RoomManager {
     if (room.state.phase !== "playing") return;
     if (isStockMarketOpen(room.state)) {
       const botsPending = room.state.players.some(
-        (p) => p.isBot && !p.bankrupt && !room.state.stockMarket?.confirmations[p.id],
+        (p) => needsAiControl(p) && !p.bankrupt && !room.state.stockMarket?.confirmations[p.id],
       );
       if (botsPending) {
         room.aiTimer = setTimeout(() => {
@@ -320,7 +366,7 @@ export class RoomManager {
     }
     const cur = currentPlayer(room.state);
     if (!cur) return;
-    const needsAi = cur.isBot || !cur.connected;
+    const needsAi = needsAiControl(cur);
     if (needsAi) {
       const hops = room.state.lastMove?.path.length ?? 0;
       const delay =
@@ -368,7 +414,7 @@ export class RoomManager {
       return;
     }
     player.connected = false;
-    player.isBot = true;
+    player.isBot = false;
   }
 
   view(room: Room): GameState {

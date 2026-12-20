@@ -66,6 +66,7 @@ io.on("connection", (socket) => {
     socket.join(result.room.code);
     cb?.({ ok: true, session: result.session, state: { ...rooms.view(result.room), youId: result.session.playerId } });
     emitRoom(result.room);
+    rooms.schedule(result.room);
   });
 
   socket.on("reconnectSession", (payload: { token?: string }, cb) => {

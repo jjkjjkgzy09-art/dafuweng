@@ -174,7 +174,8 @@ export function runAiStockMarket(state: GameState): boolean {
   if (!isStockMarketOpen(state) || state.stockMarket?.step !== "trading") return false;
   let acted = false;
   for (const me of state.players) {
-    if (!me.isBot || me.bankrupt) continue;
+    if (me.bankrupt) continue;
+    if (!me.isBot && me.connected) continue;
     if (state.stockMarket.confirmations[me.id]) continue;
     tryStockTrade(state, me);
     if (actionStockConfirm(state, me.id) === null) acted = true;
