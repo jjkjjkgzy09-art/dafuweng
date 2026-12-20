@@ -10,8 +10,10 @@ import {
   TAUNTS,
   avatarEmojiOf,
   contrastInkOf,
+  isStockMarketUnlocked,
   lotterySalesOpen,
   playerColorOf,
+  stockMarketLockedHint,
 } from "../../shared/constants";
 import {
   isStockMarketTrading,
@@ -318,7 +320,19 @@ export function GameHud({
   const gate = upgradeGate(myTurn, Boolean(state.upgradedThisTurn));
   const landed = me ? tileById(me.position) : null;
   const promptKey = me && state.lastMove?.playerId === youId ? `${state.lastMove.to}-${state.round}-${state.turnIndex}` : null;
-  const special = myTurn && landed ? SPECIAL_PROMPTS[landed.kind] : undefined;
+  const stockUnlocked = isStockMarketUnlocked(state.round);
+  const special =
+    myTurn && landed
+      ? landed.kind === "stock" && !stockUnlocked
+        ? {
+            title: "股市尚未开市",
+            text: stockMarketLockedHint(state.round),
+            cta: "查看股市",
+            panel: "stock" as Panel,
+            hint: stockMarketLockedHint(state.round),
+          }
+        : SPECIAL_PROMPTS[landed.kind]
+      : undefined;
   const showSpecialPrompt = Boolean(special && promptKey && promptDismissed !== promptKey && panel === "none" && !diceFx && !landingHold);
   const openDrawer = (next: Panel) => {
     if (promptKey) setPromptDismissed(promptKey);
@@ -908,7 +922,7 @@ export function GameHud({
             机会卡 {me?.cards.length ?? 0}
           </button>
           <button data-testid="open-stock" onClick={() => (panel === "stock" ? closeDrawer() : openDrawer("stock"))}>
-            股市
+            {stockUnlocked ? "股市" : "🔒股市"}
           </button>
           <button data-testid="open-bank" onClick={() => (panel === "bank" ? closeDrawer() : openDrawer("bank"))}>
             银行
@@ -1135,7 +1149,13 @@ export function GameHud({
 
       {panel === "stock" ? (
         <Sheet
-          title={canTradeNow ? "📈 全球股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"}
+          title={
+            canTradeNow
+              ? "📈 全球股市交易 · 可 3 倍杠杆"
+              : stockUnlocked
+                ? "📈 股市行情 · 只读"
+                : "📈 股市行情 · 未开市"
+          }
           testId="stock-panel"
           extraClass="stock-sheet"
           wide
@@ -1172,7 +1192,11 @@ export function GameHud({
             )}
           </div>
           <MarketIndexChart history={state.marketHistory ?? [1000]} />
-          {stockTradingOpen ? (
+          {!stockUnlocked ? (
+            <p className="lottery-closed" data-testid="stock-trade-locked">
+              {stockMarketLockedHint(state.round)}
+            </p>
+          ) : stockTradingOpen ? (
             <p className="sheet-hint" data-testid="stock-trade-open">
               全球股市已开盘：所有未破产玩家都可买卖或使用 3 倍杠杆。完成后请确认。
               {stockConfirmed ? " 你已确认本轮交易。" : ""}

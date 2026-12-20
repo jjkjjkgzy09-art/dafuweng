@@ -17,6 +17,7 @@ import {
   LOTTERY_MIN,
   LOTTERY_TICKET_PRICE,
   LOTTERY_WIN_COUNT,
+  isStockMarketUnlocked,
   lotterySalesOpen,
   MARKET_CARD_PRICE,
   MAX_BUILDING_LEVEL,
@@ -30,7 +31,11 @@ import {
   STARTING_CARDS,
   STARTING_CASH,
   STOCK_LEVERAGE,
+  STOCK_MARKET_LOCKED_TRADE_MSG,
   STOCK_MARKET_TIMEOUT_MS,
+  STOCK_MARKET_UNLOCK_ANNOUNCEMENT,
+  STOCK_MARKET_UNLOCK_ROUND,
+  stockMarketLockedNotice,
   TAX_TILE_MIN,
   TAX_TILE_RATE,
   TURN_TIMEOUT_MS,
@@ -1091,6 +1096,26 @@ function stockMarketTurnBlockMessage(state: GameState): string | null {
   return "全球股市交易进行中，请等待全员确认后再继续回合";
 }
 
+function announceStockMarketUnlock(state: GameState) {
+  const text = STOCK_MARKET_UNLOCK_ANNOUNCEMENT;
+  log(state, text);
+  banner(state, { title: "📈 全球股市正式开市", text, tone: "jackpot" });
+  noteAction(state, {
+    kind: "event",
+    actorId: "system",
+    actorName: "股市",
+    targetId: null,
+    targetName: null,
+    tileId: null,
+    tileName: "股市",
+    cardId: null,
+    cardName: null,
+    amount: 0,
+    title: "📈 全球股市正式开市",
+    text,
+  });
+}
+
 function eligibleStockConfirmations(state: GameState): Record<string, boolean> {
   const confirmations: Record<string, boolean> = {};
   for (const p of stockMarketEligiblePlayers(state.players)) confirmations[p.id] = false;
@@ -1298,6 +1323,7 @@ function closeStockMarket(state: GameState, reason: string) {
 
 export function openGlobalStockMarket(state: GameState, trigger: PlayerState): void {
   if (state.phase !== "playing") return;
+  if (!isStockMarketUnlocked(state.round)) return;
   tickStocks(state, false);
   celebrateFloatHype(state);
   const timeoutMs = stockMarketTimeoutMs();
@@ -1333,6 +1359,7 @@ export function actionStockConfirm(state: GameState, playerId: string): string |
   if (!p) return "无法确认";
   if (p.bankrupt) return "破产玩家无需确认股市交易";
   if (state.phase !== "playing") return "对局未开始";
+  if (!isStockMarketUnlocked(state.round)) return STOCK_MARKET_LOCKED_TRADE_MSG;
   const market = state.stockMarket;
   if (!market || market.step !== "trading") return "当前没有进行中的全球股市交易";
   if (market.confirmations[playerId]) return "你已确认本轮交易";
@@ -1605,6 +1632,7 @@ function advanceTurn(state: GameState) {
     }
     if (state.round > 1 && state.round % GLOBAL_EVENT_EVERY === 0) applyGlobalEvent(state);
     log(state, `—— 第 ${state.round} 轮 ——`);
+    if (state.round === STOCK_MARKET_UNLOCK_ROUND) announceStockMarketUnlock(state);
   }
   beginTurn(state);
 }
@@ -1816,6 +1844,12 @@ function applyCommerceEvent(state: GameState, p: PlayerState, ev: CommerceEventD
   }
 
   if (ev.id === "secretary") {
+    if (!isStockMarketUnlocked(state.round)) {
+      const text = `${header}但全球股市尚未开市，事件取消。`;
+      log(state, text);
+      noteCommerceAction(state, p, `商业风云 · ${ev.name}`, text);
+      return "done";
+    }
     p.commerce.pendingForcedSell = true;
     const text = `${actorLabel(p)} 抽中「帅哥秘书的谗言」。下一次任意玩家踩中股市、行情更新后且自由交易开始前，将强制卖出其市值最高可交易持仓的 5%（至少 1 股）。`;
     noteCommerceAction(state, p, "商业风云 · 帅哥秘书的谗言", text);
@@ -2137,6 +2171,12 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       text = state.event?.text ?? `${actorLabel(p)} 踩中⚡全服大事件格。`;
       break;
     case "stock": {
+      if (!isStockMarketUnlocked(state.round)) {
+        title = "📈 股市尚未开市";
+        text = stockMarketLockedNotice(state.round);
+        log(state, text);
+        break;
+      }
       title = "📈 全球股市开盘！";
       text = `${actorLabel(p)} 踩中📈股市，全场行情即将刷新，所有未破产玩家进入同步交易。`;
       break;
@@ -2240,6 +2280,10 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
     noteCardDraw(state, p, cardId, landedMarket ? "在黑市摸到" : "抽中");
   }
   if (def.kind === "stock") {
+    if (!isStockMarketUnlocked(state.round)) {
+      finishTurnAfterLanding(state, p);
+      return;
+    }
     openGlobalStockMarket(state, p);
     const wave = stockWaveText(state);
     noteAction(state, {
@@ -3016,6 +3060,7 @@ export function actionStock(
   const p = playerById(state, playerId);
   if (!p || p.bankrupt) return "无法交易";
   if (state.phase !== "playing") return "对局未开始";
+  if (!isStockMarketUnlocked(state.round)) return STOCK_MARKET_LOCKED_TRADE_MSG;
   if (state.stockMarket?.step === "preOpen") return "股市开盘准备中，暂不能交易";
   if (state.stockMarket?.confirmations[playerId]) return "你已确认本轮交易，不能再买卖";
   if (!canTradeStocks(state, playerId)) {
