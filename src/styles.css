@@ -679,7 +679,8 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   border-width: 2px;
 }
 .camera-controls button[data-testid="fit-board"],
-.camera-controls button[data-testid="center-me"] {
+.camera-controls button[data-testid="center-me"],
+.camera-controls button[data-testid="follow-turn"] {
   width: auto;
   min-width: 32px;
   padding: 0 6px;
@@ -1235,7 +1236,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     top: auto;
     left: calc(8px + var(--safe-left));
     right: auto;
-    bottom: calc(196px + var(--safe-bottom));
+    bottom: calc(208px + var(--safe-bottom));
     transform: none;
     display: flex;
     flex-direction: row;
@@ -1245,7 +1246,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     left: calc(8px + var(--safe-left));
     right: calc(8px + var(--safe-right));
     width: auto;
-    bottom: calc(128px + var(--safe-bottom));
+    bottom: calc(138px + var(--safe-bottom));
     min-height: 58px;
     max-height: 62px;
   }
@@ -2174,4 +2175,87 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   .fx-market-stage b { font-size: 18px; }
   .fx-jail-stamp b { font-size: 24px; }
   .fx-flip-card { height: min(300px, 42dvh); }
+}
+
+@media (max-width: 720px) {
+  .utility-row button { flex: none; white-space: nowrap; padding: 0 5px; }
+  .utility-row .my-color-badge { flex: none; border-radius: 12px; }
+  .utility-row .my-color-badge span { white-space: nowrap; padding: 1px 5px; }
+  .utility-row .my-color-dot { display: none; }
+  .utility-row .stock-god-chip { min-width: 0; overflow: hidden; padding: 2px 5px; }
+  .turn-hint { width: max-content; font-size: 12px; padding: 4px 8px; }
+  .camera-controls button { min-height: 35px; }
+}
+
+.tour-controls { display: contents; }
+.tile-rules summary { cursor: pointer; padding: 7px 0; font-weight: 700; }
+@media (max-width: 720px) {
+  .asset-strip {
+    min-height: 30px; font-size: 13px; gap: 6px; padding: 4px 7px;
+    justify-content: safe center; overflow-x: auto; scrollbar-width: none;
+  }
+  .asset-strip .asset-sep { display: none; }
+  .utility-row { top: calc(40px + var(--safe-top)); height: 32px; }
+  .utility-row button { height: 32px; font-size: 13px; }
+  .utility-row .my-color-badge span, .utility-row .stock-god-chip { font-size: 12px; }
+  .turn-hint { top: calc(79px + var(--safe-top)); font-size: 14px; border-width: 2px; }
+  .event-status-badge { top: calc(120px + var(--safe-top)); }
+  .commerce-status-stack { top: calc(154px + var(--safe-top)); }
+  .tour-controls {
+    display: flex; position: absolute; bottom: calc(7px + var(--safe-bottom));
+    left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right));
+    flex-direction: column; gap: 8px; z-index: var(--z-hud-chrome);
+  }
+  .tour-controls .action-dock, .tour-controls .camera-controls, .tour-controls .world-channel {
+    position: static; transform: none; width: 100%; border-radius: 8px;
+  }
+  .tour-controls .camera-controls { width: max-content; gap: 6px; }
+  .tour-controls .camera-controls button:not(.sr-only) { min-width: 40px; height: 38px; font-size: 14px; }
+  .tour-controls .world-channel { min-height: 70px; max-height: 70px; padding: 4px 8px; }
+  .world-channel-line { font-size: 14px; line-height: 18px; }
+  .world-channel-tag { font-size: 13px; }
+  .world-channel-line.rank-3 { opacity: .73; }
+  .tour-controls .action-dock { padding: 6px; gap: 6px; border-width: 2px; max-height: 42dvh; overflow-y: auto; }
+  .action-dock button.big { width: 100%; min-height: 40px; font-size: 17px; padding: 5px 12px; }
+  .panel-btns { gap: 5px; }
+  .panel-btns button { min-height: 36px; font-size: 14px; padding: 4px 1px; font-weight: 700; }
+  .panel-btns button:last-child { grid-column: span 2; }
+  .tile-inspect.tile-card { top: calc(122px + var(--safe-top)); font-size: 16px; gap: 8px; }
+  .tile-card-head b { font-size: 19px; }
+  .tile-card small, .tile-card p, .tile-card-owner, .tile-card button, .buy-box, .buy-box button {
+    font-size: 15px; line-height: 1.5;
+  }
+  .tile-card button { min-height: 36px; }
+  .tile-card-head { position: sticky; top: -10px; background: var(--parchment); }
+  .tile-rules { pointer-events: auto; }
+}
+
+/* Draw results and map expansion can occur together on round 51.
+   Keep background decisions mounted, but not readable or tappable underneath. */
+.game-root:has(.fx-overlay.is-manual) .hud :is(.tile-prompt, .tile-inspect, .cash-flow-stack) {
+  visibility: hidden;
+}
+.fx-overlay.is-manual { pointer-events: auto; }
+.fx-overlay.fx-commerceEvent { background: rgba(43, 27, 20, .56); }
+.fx-lottery-stage {
+  background: #492e24;
+  border: 3px solid #ffcf7d;
+  border-radius: 12px;
+  padding: 18px 10px;
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+@media (max-width: 720px) {
+  .cash-flow-stack { top: calc(125px + var(--safe-top)); }
+}
+.tour-opening { display: grid; gap: 7px; justify-items: center; }
+.tour-opening b { font-size: 15px; color: #87562c; }
+.opening-skyline { display: flex; align-items: end; justify-content: center; }
+.opening-skyline img { width: min(19vw, 78px); aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; }
+.opening-skyline img:nth-child(2) { width: min(25vw, 100px); }
+@media (prefers-reduced-motion: no-preference) {
+  .opening-skyline img { animation: townRise .38s ease-out both; }
+  .opening-skyline img:nth-child(2) { animation-delay: .10s; }
+  .opening-skyline img:nth-child(3) { animation-delay: .20s; }
+  @keyframes townRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 }

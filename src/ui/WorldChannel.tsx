@@ -78,7 +78,9 @@ export function WorldChannel({
       seen.add(state.lastAction.id);
     }
     if (state.banner && !seen.has(state.banner.id)) {
-      feed.push(lineFromBanner(state.banner));
+      const banner = lineFromBanner(state.banner);
+      // The server can send the same announcement as a banner and an action.
+      if (feed.at(-1)?.text !== banner.text) feed.push(banner);
     }
     for (const preview of previews) {
       if (!seen.has(preview.id)) feed.push(preview);
