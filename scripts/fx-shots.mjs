@@ -56,13 +56,23 @@ try {
     if (payload.fx === "cardDraw") await page.getByTestId("fx-card-draw").waitFor({ timeout: 4000 });
     if (payload.fx === "blackmarket") await page.getByTestId("fx-blackmarket").waitFor({ timeout: 4000 });
     if (payload.fx === "globalEvent") await page.getByTestId("fx-global-event").waitFor({ timeout: 4000 });
+    if (payload.fx === "lotteryDraw") await page.getByTestId("fx-lottery-draw").waitFor({ timeout: 4000 });
   };
 
   const dismissFx = async () => {
-    const overlay = page.getByTestId("special-fx-overlay");
-    if (await overlay.count()) {
+    for (let i = 0; i < 8; i++) {
+      const overlay = page.getByTestId("special-fx-overlay");
+      if (!(await overlay.count())) return;
       await overlay.click({ position: { x: 195, y: 420 }, force: true });
-      await overlay.waitFor({ state: "hidden", timeout: 2500 });
+      try {
+        await overlay.waitFor({ state: "hidden", timeout: 1800 });
+        return;
+      } catch {
+        await page.waitForTimeout(180);
+      }
+    }
+    if (await page.getByTestId("special-fx-overlay").count()) {
+      throw new Error("special FX overlay did not dismiss");
     }
   };
 
@@ -77,6 +87,16 @@ try {
   const cardText = await page.getByTestId("fx-card-draw").innerText();
   if (!cardText.includes("查税卡") || !cardText.includes("25%")) {
     throw new Error(`card draw overlay incomplete: ${cardText}`);
+  }
+  const cardWho = await page.getByTestId("fx-card-who").innerText();
+  if (!cardWho.includes("暴富小能手") || !cardWho.includes("抽中了机会卡")) {
+    throw new Error(`card draw missing player header: ${cardWho}`);
+  }
+  const overlayZ = await page.getByTestId("special-fx-overlay").evaluate((el) => Number(getComputedStyle(el).zIndex));
+  if (overlayZ < 90) throw new Error(`fx overlay z-index too low: ${overlayZ}`);
+  if (await page.getByTestId("live-broadcast").count()) {
+    const hidden = await page.getByTestId("live-broadcast").evaluate((el) => getComputedStyle(el).display === "none");
+    if (!hidden) throw new Error("live-broadcast still visible over special FX overlay");
   }
   await shot(page, "fx_card_draw_390x844.png");
   await dismissFx();
@@ -115,12 +135,102 @@ try {
   });
   await page.getByTestId("fx-global-shuffle").waitFor({ timeout: 2000 });
   await page.getByTestId("fx-global-revealed").waitFor({ timeout: 2500 });
+  // Capture at least 1.0s after reveal so the 0.45s burst flash has fully ended.
+  await page.waitForTimeout(1100);
   const eventText = await page.getByTestId("fx-global-revealed").innerText();
   if (!eventText.includes("楼市暴涨") || !eventText.includes("过路费")) {
     throw new Error(`global event reveal incomplete: ${eventText}`);
   }
+  const burstState = await page.locator(".fx-burst").evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { opacity: Number(style.opacity), animationFillMode: style.animationFillMode };
+  });
+  if (burstState.opacity > 0.02) {
+    throw new Error(`fx-burst still visible after flash: ${JSON.stringify(burstState)}`);
+  }
   await shot(page, "fx_global_event_390x844.png");
   await dismissFx();
+
+  await preview({
+    fx: "lotteryDraw",
+    actorName: "暴富小能手",
+    lotteryRound: 2,
+    winningNumbers: [2, 4, 7, 9],
+    jackpot: 3600,
+    lotteryWinners: [{ id: "preview", name: "暴富小能手", amount: 3600 }],
+    fxTitle: "🎟️ 第 2 轮彩票开奖",
+    fxText: "暴富小能手 中奖，各得 ¥3,600。",
+  });
+  await page.waitForTimeout(700);
+  const lotteryFxText = await page.getByTestId("fx-lottery-draw").innerText();
+  if (!lotteryFxText.includes("第 2 轮彩票开奖") || !lotteryFxText.includes("暴富小能手")) {
+    throw new Error(`lottery draw overlay incomplete: ${lotteryFxText}`);
+  }
+  await shot(page, "fx_lottery_draw_390x844.png");
+  await dismissFx();
+
+  await page.getByTestId("open-lottery").click();
+  await page.getByTestId("lottery-panel").waitFor();
+  await page.getByTestId("lottery-number").fill("7");
+  await page.getByTestId("buy-lottery").click();
+  await page.getByTestId("lottery-history").waitFor();
+  await shot(page, "fx_lottery_history_390x844.png");
+  await page.getByTestId("close-panel").click();
+  await page.getByTestId("lottery-panel").waitFor({ state: "hidden" });
+
+  await page.getByTestId("open-history-dock").click();
+  await page.getByTestId("history-panel").waitFor();
+  const historyText = await page.getByTestId("action-history").innerText();
+  if (!historyText.includes("全部") || !historyText.includes("购买彩票")) {
+    throw new Error(`action history incomplete: ${historyText}`);
+  }
+  await page.getByTestId("history-filter-0").click();
+  await shot(page, "fx_action_history_390x844.png");
+  await page.getByTestId("close-panel").click();
+  await page.getByTestId("history-panel").waitFor({ state: "hidden" });
+
+  let ownedCity = false;
+  for (let step = 0; step < 40; step++) {
+    await dismissFx();
+    if (await page.getByTestId("lottery-prompt-skip").count()) {
+      await page.getByTestId("lottery-prompt-skip").click({ force: true });
+      await page.waitForTimeout(120);
+    }
+    if (await page.getByTestId("buy-city").count()) {
+      await page.getByTestId("buy-city").click();
+      await page.waitForTimeout(240);
+    }
+    if (await page.getByTestId("build-picker").count()) {
+      await page.getByTestId("build-type-residential").click();
+      await page.getByTestId("confirm-build").click();
+      await page.waitForTimeout(240);
+    }
+    if (await page.getByTestId("skip-upgrade").count()) {
+      await page.getByTestId("skip-upgrade").click();
+      await page.waitForTimeout(160);
+    }
+    const propsText = await page.getByTestId("asset-props").innerText();
+    if (/房产\s*[1-9]/.test(propsText.replace(/\s+/g, " "))) {
+      ownedCity = true;
+      break;
+    }
+    if (await page.getByTestId("roll-dice").count()) {
+      await page.getByTestId("roll-dice").click();
+      await page.waitForTimeout(1100);
+      continue;
+    }
+    if (await page.getByTestId("end-turn").count()) {
+      await page.getByTestId("end-turn").click();
+      await page.waitForTimeout(900);
+    } else {
+      await page.waitForTimeout(400);
+    }
+  }
+  if (!ownedCity) throw new Error("failed to buy a city for owned-tile screenshot");
+  await dismissFx();
+  await page.getByTestId("center-me").click();
+  await page.waitForTimeout(300);
+  await shot(page, "fx_owned_tiles_390x844.png");
 
   await page.getByTestId("open-game-menu").click();
   await page.getByTestId("game-menu-sheet").waitFor();

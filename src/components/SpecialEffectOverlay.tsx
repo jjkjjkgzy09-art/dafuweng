@@ -8,7 +8,8 @@ const FX_MS: Record<SpecialFxKind, number> = {
   cardDraw: 2400,
   blackmarket: 2400,
   jail: 2500,
-  globalEvent: 3300,
+  globalEvent: 4400,
+  lotteryDraw: 3600,
 };
 
 const SHUFFLE_MS = 1100;
@@ -25,6 +26,11 @@ export interface FxPreviewPayload {
   eventName?: string;
   fxTitle?: string;
   fxText?: string;
+  cardMode?: ActionEvent["cardMode"];
+  winningNumbers?: number[];
+  jackpot?: number;
+  lotteryWinners?: ActionEvent["lotteryWinners"];
+  lotteryRound?: number;
 }
 
 declare global {
@@ -63,7 +69,7 @@ function isFxAction(action: ActionEvent): action is ActionEvent & { fx: SpecialF
 function previewToAction(payload: FxPreviewPayload, fallbackActor: { id: string; name: string }): ActionEvent {
   return {
     id: `preview_${payload.fx}_${Date.now()}`,
-    kind: payload.fx === "cardDraw" ? "card" : payload.fx === "blackmarket" ? "land" : "event",
+    kind: payload.fx === "cardDraw" ? "card" : payload.fx === "blackmarket" ? "land" : payload.fx === "lotteryDraw" ? "lottery" : "event",
     actorId: payload.actorId ?? fallbackActor.id,
     actorName: payload.actorName ?? fallbackActor.name,
     targetId: null,
@@ -84,6 +90,13 @@ function previewToAction(payload: FxPreviewPayload, fallbackActor: { id: string;
     fxText: payload.fxText ?? null,
     eventId: payload.eventId ?? (payload.fx === "globalEvent" ? "boom" : null),
     eventName: payload.eventName ?? (payload.fx === "globalEvent" ? "楼市暴涨" : null),
+    winningNumbers: payload.winningNumbers ?? (payload.fx === "lotteryDraw" ? [2, 4, 7, 9] : null),
+    jackpot: payload.jackpot ?? (payload.fx === "lotteryDraw" ? 3600 : null),
+    lotteryWinners:
+      payload.lotteryWinners ??
+      (payload.fx === "lotteryDraw" ? [{ id: "preview", name: payload.actorName ?? "暴富小能手", amount: 3600 }] : null),
+    lotteryRound: payload.lotteryRound ?? (payload.fx === "lotteryDraw" ? 2 : null),
+    cardMode: payload.cardMode ?? (payload.fx === "cardDraw" ? "draw" : null),
   };
 }
 
@@ -108,6 +121,9 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
   const emoji = actor ? avatarEmojiOf(actor.avatar) : "🎲";
   const drawnEvent = globalEventById(active?.eventId) ?? GLOBAL_EVENT_CARDS[0]!;
   const shuffleCard = GLOBAL_EVENT_CARDS[shuffleIndex % GLOBAL_EVENT_CARDS.length]!;
+  const cardVerb = active?.cardMode === "use" || (active?.fxTitle ?? "").includes("使用了") ? "使用了机会卡" : "抽中了机会卡";
+  const lotteryNums = active?.winningNumbers?.length ? active.winningNumbers : [2, 4, 7, 9];
+  const lotteryWinners = active?.lotteryWinners ?? [];
 
   const dismiss = () => {
     if (!active || leaving) return;
@@ -177,6 +193,7 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
     if (next.fx === "blackmarket") sfx.market();
     if (next.fx === "jail") sfx.jail();
     if (next.fx === "globalEvent") sfx.event();
+    if (next.fx === "lotteryDraw") sfx.jackpot();
   }, [active, queue]);
 
   useEffect(() => {
@@ -229,17 +246,18 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
 
       {active.fx === "cardDraw" ? (
         <div className="fx-card-stage" data-testid="fx-card-draw">
-          <div className="fx-who">
-            <i className="avatar-badge" style={{ background: tint, borderColor: tint }}>
-              {emoji}
-            </i>
-            <b>{active.actorName}</b>
-            <span>抽中机会卡</span>
-          </div>
           <div className="fx-flip-card">
             <div className="fx-flip-inner">
               <div className="fx-card-face fx-card-back">机会卡</div>
               <div className="fx-card-face fx-card-front">
+                <div className="fx-card-who" data-testid="fx-card-who">
+                  <i className="avatar-badge" style={{ background: tint, borderColor: tint }}>
+                    {emoji}
+                  </i>
+                  <b>
+                    {emoji} {active.actorName} {cardVerb}
+                  </b>
+                </div>
                 <em>{active.cardIcon ?? "🃏"}</em>
                 <strong>
                   {active.cardIcon ?? "🃏"} {active.cardName ?? "机会卡"}
@@ -291,7 +309,7 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
 
       {active.fx === "globalEvent" ? (
         <div className="fx-event-stage" data-testid="fx-global-event">
-          <div className="fx-caution">⚠️ 全服大事件触发！</div>
+          <div className="fx-caution"><span>⚠️ 全服大事件触发！</span></div>
           {!revealed ? (
             <div className="fx-event-card is-cycling" data-testid="fx-global-shuffle">
               <em>{shuffleCard.icon}</em>
@@ -303,15 +321,43 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
             <div className="fx-event-card is-locked" data-testid="fx-global-revealed">
               <div className="fx-burst" />
               <em>{drawnEvent.icon}</em>
-              <strong>{drawnEvent.name}</strong>
+              <strong>{active.eventName ?? drawnEvent.name}</strong>
               <p>{active.fxText ?? drawnEvent.impact}</p>
               <span>
                 {active.actorName && active.actorId !== "system" ? `${active.actorName} 踩中⚡大事件` : "全服同步生效"}
               </span>
             </div>
           )}
-          <div className="fx-caution">⚠️ 全服大事件触发！</div>
+          <div className="fx-caution"><span>⚠️ 全服大事件触发！</span></div>
           <small className="fx-skip-hint">点任意处跳过</small>
+        </div>
+      ) : null}
+
+      {active.fx === "lotteryDraw" ? (
+        <div className="fx-lottery-stage" data-testid="fx-lottery-draw">
+          <b>{active.fxTitle ?? `🎟️ 第 ${active.lotteryRound ?? "?"} 轮彩票开奖`}</b>
+          <div className="fx-lottery-balls" data-testid="fx-lottery-balls">
+            {lotteryNums.map((n, i) => (
+              <i key={`${n}-${i}`} style={{ ["--i" as string]: i }}>
+                {n}
+              </i>
+            ))}
+          </div>
+          <p className="fx-lottery-jackpot">奖池 ¥{(active.jackpot ?? 0).toLocaleString("zh-CN")}</p>
+          {lotteryWinners.length ? (
+            <ul className="fx-lottery-winners" data-testid="fx-lottery-winners">
+              {lotteryWinners.map((w) => (
+                <li key={`${w.id}-${w.amount}`}>
+                  {w.name} 抱走 ¥{w.amount.toLocaleString("zh-CN")}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="fx-lottery-rollover" data-testid="fx-lottery-rollover">
+              {active.fxText ?? `无人中奖，奖池滚存至 ¥${(active.jackpot ?? 0).toLocaleString("zh-CN")}`}
+            </p>
+          )}
+          <small>点任意处跳过</small>
         </div>
       ) : null}
     </div>

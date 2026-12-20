@@ -9,9 +9,12 @@ import {
 import { SIGNATURES } from "../shared/properties.ts";
 import { GLOBAL_EVENT_CARDS } from "../shared/events.ts";
 import {
+  actionBuy,
   actionBuyCard,
   actionEndGame,
+  actionEndTurn,
   actionLottery,
+  actionRoll,
   actionUpgrade,
   createLobbyState,
   drawLotteryNumbers,
@@ -92,6 +95,17 @@ assert(state.lastAction?.cardName, "card draw missing cardName");
 assert(state.lastAction?.cardIcon, "card draw missing cardIcon");
 assert(state.lastAction?.cardDesc, "card draw missing cardDesc");
 assert(state.lastAction?.actorId === me.id, "card draw missing player id");
+assert(state.lastAction?.cardMode === "draw", `card draw missing cardMode, got ${state.lastAction?.cardMode}`);
+assert(Array.isArray(state.lotteryHistory) && state.lotteryHistory.length === 0, "new game lotteryHistory must start empty");
+assert(Array.isArray(state.actionFeed) && state.actionFeed.length >= 1, "card draw should append actionFeed");
+
+me.cash = 1_000_000;
+state.turnPhase = "preRoll";
+for (let i = 0; i < 130; i++) {
+  const err = actionBuyCard(state, me.id);
+  assert(err === null, `bulk card buy ${i} failed: ${err}`);
+}
+assert(state.actionFeed.length === 120, `actionFeed should retain 120 events, got ${state.actionFeed.length}`);
 
 const multi = createLobbyState("TEST02", "h0");
 multi.players.push(makePlayer("h0", "房主", "panda", 0, true, false));
@@ -101,6 +115,34 @@ assert(!startGame(multi), "multi-human room should start");
 const denied = actionEndGame(multi, "h1");
 assert(typeof denied === "string", `non-host in multi-human room should not end the game, got ${denied}`);
 assert(multi.phase === "playing", "denied endGame must leave the match playing");
+const doublesState = createLobbyState("TEST03", "d0");
+for (let i = 0; i < 6; i++) {
+  doublesState.players.push(makePlayer(`d${i}`, `双骰${i}`, "panda", i, i === 0, i > 0));
+}
+assert(!startGame(doublesState), "doubles test game should start");
+const roller = doublesState.players[0];
+doublesState.turnIndex = 0;
+doublesState.turnPhase = "preRoll";
+roller.position = 8;
+roller.jailTurns = 0;
+roller.hospitalTurns = 0;
+const originalRandom = Math.random;
+Math.random = () => 0.2; // randInt(1,6) => 2
+const rolled = actionRoll(doublesState, roller.id);
+Math.random = originalRandom;
+assert(rolled === null, `doubles roll should succeed, got ${rolled}`);
+assert(doublesState.dice?.[0] === 2 && doublesState.dice?.[1] === 2, `expected doubles 2+2, got ${doublesState.dice}`);
+if (doublesState.turnPhase === "awaitBuy") {
+  assert(actionBuy(doublesState, roller.id, false) === null, "skip buy after doubles should succeed");
+}
+assert(doublesState.turnPhase === "postRoll" || doublesState.turnPhase === "awaitUpgrade" || doublesState.turnPhase === "awaitBuild", `after doubles landing expected post-roll phase, got ${doublesState.turnPhase}`);
+const endedTurn = actionEndTurn(doublesState, roller.id);
+assert(endedTurn === null, `ending turn after doubles should succeed, got ${endedTurn}`);
+assert(doublesState.turnIndex !== 0, `doubles must not keep the same player, turnIndex=${doublesState.turnIndex}`);
+assert(doublesState.turnPhase === "preRoll", `next player should be ready to roll, got ${doublesState.turnPhase}`);
+const secondRoll = actionRoll(doublesState, roller.id);
+assert(typeof secondRoll === "string", `same player must not roll twice after doubles, got ${secondRoll}`);
+
 const ended = actionEndGame(state, me.id);
 assert(ended === null, `host endGame should settle, got ${ended}`);
 assert(state.phase === "ended", `endGame should set phase ended, got ${state.phase}`);

@@ -49,6 +49,8 @@ import type {
   ChatMessage,
   GameState,
   LogEntry,
+  LotteryDrawRecord,
+  LotteryWinnerShare,
   PlayerState,
   PropertyKind,
   SpecialFxKind,
@@ -117,6 +119,7 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     pending: null,
     lastAction: null,
     actionFeed: [],
+    lotteryHistory: [],
     winnerId: null,
     chat: [],
     remoteDice: null,
@@ -184,7 +187,21 @@ function noteAction(
   state: GameState,
   partial: Omit<
     ActionEvent,
-    "id" | "at" | "deltas" | "cardIcon" | "cardDesc" | "fx" | "fxTitle" | "fxText" | "eventId" | "eventName"
+    | "id"
+    | "at"
+    | "deltas"
+    | "cardIcon"
+    | "cardDesc"
+    | "fx"
+    | "fxTitle"
+    | "fxText"
+    | "eventId"
+    | "eventName"
+    | "winningNumbers"
+    | "jackpot"
+    | "lotteryWinners"
+    | "lotteryRound"
+    | "cardMode"
   > & {
     deltas?: CashDelta[];
     cardIcon?: string | null;
@@ -194,6 +211,11 @@ function noteAction(
     fxText?: string | null;
     eventId?: string | null;
     eventName?: string | null;
+    winningNumbers?: number[] | null;
+    jackpot?: number | null;
+    lotteryWinners?: LotteryWinnerShare[] | null;
+    lotteryRound?: number | null;
+    cardMode?: "draw" | "use" | null;
   },
 ) {
   const cardId = partial.cardId ?? null;
@@ -208,12 +230,17 @@ function noteAction(
     fxText: partial.fxText ?? null,
     eventId: partial.eventId ?? null,
     eventName: partial.eventName ?? null,
+    winningNumbers: partial.winningNumbers ?? null,
+    jackpot: partial.jackpot ?? null,
+    lotteryWinners: partial.lotteryWinners ?? null,
+    lotteryRound: partial.lotteryRound ?? null,
+    cardMode: partial.cardMode ?? null,
     id: uid("act"),
     at: Date.now(),
     deltas: partial.deltas ?? takeDeltas(state),
   };
   state.lastAction = event;
-  state.actionFeed = [...state.actionFeed.slice(-24), event];
+  state.actionFeed = [...state.actionFeed.slice(-119), event];
 }
 
 function noteCardDraw(state: GameState, p: PlayerState, cardId: CardId, source: string) {
@@ -234,10 +261,20 @@ function noteCardDraw(state: GameState, p: PlayerState, cardId: CardId, source: 
     title: `${p.name} 抽中机会卡`,
     text: `${actorLabel(p)} ${source}「${def.icon}${def.name}」：${def.desc}`,
     fx: "cardDraw",
-    fxTitle: `${def.icon} ${def.name}`,
+    fxTitle: `${p.name} 抽中了机会卡`,
     fxText: def.desc,
+    cardMode: "draw",
     deltas: [],
   });
+}
+
+function cardUseFx(p: PlayerState, text: string) {
+  return {
+    fx: "cardDraw" as const,
+    fxTitle: `${p.name} 使用了机会卡`,
+    fxText: text,
+    cardMode: "use" as const,
+  };
 }
 
 function noteBlackMarket(state: GameState, p: PlayerState) {
@@ -664,14 +701,17 @@ function drawLottery(state: GameState) {
   const winSet = new Set(nums);
   const winners = state.lottery.tickets.filter((t) => winSet.has(t.number));
   const drawn = nums.join("、");
-  if (winners.length) {
-    const prize = Math.floor(state.lottery.jackpot / winners.length);
+    const pool = state.lottery.jackpot;
+    if (winners.length) {
+    const prize = Math.floor(pool / winners.length);
     const winnerIds: string[] = [];
+    const winnerShares: LotteryWinnerShare[] = [];
     for (const w of winners) {
       const p = playerById(state, w.playerId);
       if (p && !p.bankrupt) {
         credit(p, prize, state);
         winnerIds.push(p.id);
+        winnerShares.push({ id: p.id, name: p.name, amount: prize });
         log(state, `${p.name} 彩票 ${w.number} 中奖 ${money(prize)}！`);
       }
     }
@@ -683,6 +723,13 @@ function drawLottery(state: GameState) {
     state.lottery.lastWinnerIds = winnerIds;
     state.lottery.lastPrize = prize;
     state.lottery.jackpot = LOTTERY_BASE_JACKPOT;
+    const record: LotteryDrawRecord = {
+      round: state.round,
+      winningNumbers: nums,
+      jackpot: pool,
+      winners: winnerShares,
+    };
+    state.lotteryHistory = [...state.lotteryHistory, record];
     noteAction(state, {
       kind: "lottery",
       actorId: winnerIds[0] ?? "system",
@@ -696,6 +743,13 @@ function drawLottery(state: GameState) {
       amount: prize,
       title: "超级彩票开奖",
       text: `开出 ${drawn}（1~10 选4 · 40%中奖率）。${names} 中奖，各得 ${yuan(prize)}。`,
+      fx: "lotteryDraw",
+      fxTitle: `🎟️ 第 ${state.round} 轮彩票开奖`,
+      fxText: `${names} 中奖，各得 ${yuan(prize)}。`,
+      winningNumbers: nums,
+      jackpot: pool,
+      lotteryWinners: winnerShares,
+      lotteryRound: state.round,
     });
   } else {
     log(state, `彩票开出 ${drawn}，无人中奖，奖池滚雪球。`);
@@ -708,6 +762,11 @@ function drawLottery(state: GameState) {
       text: `本期中奖号 ${drawn}，无人中奖，奖池涨到 ${money(state.lottery.jackpot)}！`,
       tone: "info",
     });
+    const rolloverText = `无人中奖，奖池滚存至 ${yuan(state.lottery.jackpot)}`;
+    state.lotteryHistory = [
+      ...state.lotteryHistory,
+      { round: state.round, winningNumbers: nums, jackpot: state.lottery.jackpot, winners: [] },
+    ];
     noteAction(state, {
       kind: "lottery",
       actorId: "system",
@@ -720,7 +779,14 @@ function drawLottery(state: GameState) {
       cardName: null,
       amount: 0,
       title: "彩票开奖 · 无人中奖",
-      text: `开出 ${drawn}（1~10 选4 · 40%中奖率）。无人中奖，奖池滚存至 ${yuan(state.lottery.jackpot)}。`,
+      text: `开出 ${drawn}（1~10 选4 · 40%中奖率）。${rolloverText}。`,
+      fx: "lotteryDraw",
+      fxTitle: `🎟️ 第 ${state.round} 轮彩票开奖`,
+      fxText: rolloverText,
+      winningNumbers: nums,
+      jackpot: state.lottery.jackpot,
+      lotteryWinners: [],
+      lotteryRound: state.round,
     });
   }
   state.lottery.tickets = [];
@@ -1240,6 +1306,7 @@ export function startGame(state: GameState): string | null {
   };
   state.lastAction = null;
   state.actionFeed = [];
+  state.lotteryHistory = [];
   log(state, "对局开始！暴富还是破产，一夜之间见分晓。");
   banner(state, { title: "开局大吉", text: "六位玩家就位，骰子已经饥渴难耐！", tone: "info" });
   state.focusTileId = 0;
@@ -1273,13 +1340,10 @@ export function actionRoll(state: GameState, playerId: string): string | null {
   state.dice = [d1, d2];
   const steps = d1 + d2;
   const doubles = d2 !== 0 && d1 === d2;
-  let escapedJail = false;
 
   if (p.jailTurns > 0) {
     if (doubles) {
       p.jailTurns = 0;
-      p.doublesCount = 0;
-      escapedJail = true;
       log(state, `${p.name} 摇出双倍 ${d1}+${d2}，摇骰子出狱成功！`);
       banner(state, { title: "摇骰子出狱", text: `${p.name} 掷出双倍，离开监狱！`, tone: "info" });
     } else {
@@ -1300,22 +1364,6 @@ export function actionRoll(state: GameState, playerId: string): string | null {
   const { path } = moveAlong(state, p, steps);
   state.lastMove = { playerId: p.id, from, to: p.position, path };
   log(state, `${p.name} 掷出 ${d1}${d2 ? `+${d2}` : ""} = ${steps} 点，来到 ${tileById(p.position).name}。`);
-  if (!escapedJail && p.jailTurns <= 0 && doubles) {
-    p.doublesCount += 1;
-    if (p.doublesCount >= 3) {
-      p.doublesCount = 0;
-      p.jailTurns = JAIL_TURNS;
-      p.position = JAIL_TILE;
-      log(state, `${p.name} 连续三次双倍，被请去监狱！需摇骰子出狱。`);
-      banner(state, { title: "关进监狱", text: `${p.name} 连续三次双倍，关进监狱。摇骰子出狱！`, tone: "event" });
-      noteJail(state, p, "连续三次双倍被关进监狱");
-      state.turnPhase = "postRoll";
-      refreshNetWorth(state);
-      return null;
-    }
-  } else if (!doubles) {
-    p.doublesCount = 0;
-  }
   resolveLanding(state, p, true);
   return null;
 }
@@ -1489,6 +1537,7 @@ export function actionUseCard(
       title: `${def.name}发动`,
       text: `${actorLabel(p)} 使用了「${def.name}」→ 在 ${name} 放置${card === "roadblock" ? "路障" : "地雷"}。`,
       deltas: [],
+      ...cardUseFx(p, `${actorLabel(p)} 使用了「${def.name}」→ 在 ${name} 放置${card === "roadblock" ? "路障" : "地雷"}。`),
     });
     refreshNetWorth(state);
     return null;
@@ -1517,6 +1566,7 @@ export function actionUseCard(
         title: "均贫卡 · 全场",
         text: `${actorLabel(p)} 使用了「均贫卡」→ 全场现金平分成 ${yuan(each)}。`,
         deltas: [],
+        ...cardUseFx(p, `${actorLabel(p)} 使用了「均贫卡」→ 全场现金平分成 ${yuan(each)}。`),
       });
     } else {
       const t = opts.targetId ? playerById(state, opts.targetId) : undefined;
@@ -1543,6 +1593,7 @@ export function actionUseCard(
         title: "均贫卡",
         text: `${actorLabel(p)} 使用了「均贫卡」→ 对 ${actorLabel(t)}，双方现金变为 ${yuan(avg)}。`,
         deltas: [],
+        ...cardUseFx(p, `${actorLabel(p)} 使用了「均贫卡」→ 对 ${actorLabel(t)}，双方现金变为 ${yuan(avg)}。`),
       });
     }
     refreshNetWorth(state);
@@ -1583,6 +1634,10 @@ export function actionUseCard(
         { playerId: p.id, amount: -price, tileId },
         { playerId: owner.id, amount: price, tileId },
       ],
+      ...cardUseFx(
+        p,
+        `${actorLabel(p)} 使用了「强买卡」→ 以 ${yuan(price)} 抢走 ${actorLabel(owner)} 的 ${td.name}。${p.name} -${yuan(price)} · ${owner.name} +${yuan(price)}`,
+      ),
     });
     refreshNetWorth(state);
     return null;
@@ -1614,6 +1669,7 @@ export function actionUseCard(
       title: "拆迁卡",
       text: `${actorLabel(p)} 使用了「拆迁卡」→ ${td.name} 建筑降为 Lv${rt.level}。`,
       deltas: [],
+      ...cardUseFx(p, `${actorLabel(p)} 使用了「拆迁卡」→ ${td.name} 建筑降为 Lv${rt.level}。`),
     });
     refreshNetWorth(state);
     return null;
@@ -1641,6 +1697,7 @@ export function actionUseCard(
       amount: tax,
       title: "查税卡",
       text: `${actorLabel(p)} 使用了「查税卡」→ 对 ${actorLabel(t)} 征收 25% 现金税（${t.name} -${yuan(tax)}）`,
+      ...cardUseFx(p, `${actorLabel(p)} 使用了「查税卡」→ 对 ${actorLabel(t)} 征收 25% 现金税（${t.name} -${yuan(tax)}）`),
     });
     refreshNetWorth(state);
     return null;
@@ -1667,6 +1724,7 @@ export function actionUseCard(
       title: "遥控骰子",
       text: `${actorLabel(p)} 使用了「遥控骰子」→ 锁定 ${dice} 点。`,
       deltas: [],
+      ...cardUseFx(p, `${actorLabel(p)} 使用了「遥控骰子」→ 锁定 ${dice} 点。`),
     });
     return null;
   }
@@ -1692,6 +1750,7 @@ export function actionUseCard(
       title: "停留卡",
       text: `${actorLabel(p)} 使用了「停留卡」→ ${actorLabel(t)} 下回合原地再触发当前格。`,
       deltas: [],
+      ...cardUseFx(p, `${actorLabel(p)} 使用了「停留卡」→ ${actorLabel(t)} 下回合原地再触发当前格。`),
     });
     return null;
   }
@@ -1715,6 +1774,7 @@ export function actionUseCard(
       title: "嫁祸卡",
       text: `${actorLabel(p)} 使用了「嫁祸卡」→ 下一次倒霉将转嫁他人。`,
       deltas: [],
+      ...cardUseFx(p, `${actorLabel(p)} 使用了「嫁祸卡」→ 下一次倒霉将转嫁他人。`),
     });
     return null;
   }
@@ -1905,15 +1965,6 @@ export function actionEndTurn(state: GameState, playerId: string): string | null
   }
   if (state.turnPhase === "preRoll") return "请先掷骰";
   markLotteryPrompted(p, state.round);
-  const doubles = state.dice && state.dice[1] !== 0 && state.dice[0] === state.dice[1] && p.hospitalTurns === 0 && p.jailTurns === 0;
-  if (doubles && !p.bankrupt) {
-    log(state, `${p.name} 掷出双倍，再来一次！`);
-    state.turnPhase = "preRoll";
-    state.dice = null;
-    state.pending = null;
-    return null;
-  }
-  p.doublesCount = 0;
   advanceTurn(state);
   refreshNetWorth(state);
   return null;
