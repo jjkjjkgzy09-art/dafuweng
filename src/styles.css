@@ -20,7 +20,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   height: 100dvh;
-  background: #4f8f3e;
+  background: #6d8f52;
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -126,7 +126,9 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   position: relative;
   z-index: 0;
   touch-action: none;
+  image-rendering: -moz-crisp-edges;
   image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
