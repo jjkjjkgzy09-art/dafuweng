@@ -2,6 +2,7 @@ import { io, type Socket } from "socket.io-client";
 import type { AvatarId, ClientGameView, SessionPayload } from "../shared/types";
 
 const SESSION_KEY = "china-monopoly-session";
+const NICKNAME_KEY = "china-monopoly-nickname";
 
 export function roomCodeFromUrl(): string {
   return new URLSearchParams(location.search).get("room")?.toUpperCase() ?? "";
@@ -43,6 +44,24 @@ export function loadSession(): SessionPayload | null {
 export function saveSession(s: SessionPayload | null) {
   if (!s) clearClientSession();
   else localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+}
+
+export function loadNickname(): string {
+  try {
+    return localStorage.getItem(NICKNAME_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveNickname(name: string) {
+  const clean = String(name ?? "").trim();
+  if (!clean) return;
+  try {
+    localStorage.setItem(NICKNAME_KEY, clean);
+  } catch {
+    /* ignore quota / private mode */
+  }
 }
 
 export function createSocket(): Socket {

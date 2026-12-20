@@ -7,9 +7,11 @@ import {
   createSocket,
   joinRoom,
   leaveRoom,
+  loadNickname,
   loadSession,
   reconnectSession,
   roomCodeFromUrl,
+  saveNickname,
   saveSession,
   clearSavedSession,
 } from "./net";
@@ -24,7 +26,11 @@ import { Lobby, RoomLobby } from "./ui/Lobby";
 export default function App() {
   const socketRef = useRef<Socket | null>(null);
   const [ready, setReady] = useState(false);
-  const [name, setName] = useState("暴富小能手");
+  const [name, setNameState] = useState(() => loadNickname() || "暴富小能手");
+  const setName = (value: string) => {
+    setNameState(value);
+    saveNickname(value);
+  };
   const [avatar, setAvatar] = useState<AvatarId>("panda");
   const [code, setCode] = useState(() => roomCodeFromUrl());
   const [error, setError] = useState("");
@@ -182,6 +188,7 @@ export default function App() {
     }
     ignoreRoomStateRef.current = false;
     saveSession(res.session);
+    saveNickname(name);
     setState(res.state);
     setError("");
   };
@@ -196,6 +203,7 @@ export default function App() {
     }
     ignoreRoomStateRef.current = false;
     saveSession(res.session);
+    saveNickname(name);
     setState(res.state);
     setError("");
   };
@@ -308,7 +316,10 @@ export default function App() {
           onStart={() => emit("startGame")}
           onCopy={() => void copyWechatInvite(state.roomCode)}
           onLeave={() => void exitToLobby()}
-          onRename={(next) => emit("rename", { name: next })}
+          onRename={(next) => {
+            setName(next);
+            emit("rename", { name: next });
+          }}
         />
         {lobbyToast}
       </>
