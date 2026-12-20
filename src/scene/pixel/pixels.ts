@@ -57,13 +57,25 @@ export function rasterSprite(
 
 export function drawSprite(
   ctx: CanvasRenderingContext2D,
-  sprite: HTMLCanvasElement,
+  sprite: CanvasImageSource & { width: number; height: number },
   x: number,
   y: number,
   scale = 1,
 ) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(sprite, Math.round(x), Math.round(y), sprite.width * scale, sprite.height * scale);
+}
+
+export function drawSpriteFit(
+  ctx: CanvasRenderingContext2D,
+  sprite: CanvasImageSource & { width: number; height: number },
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
 export function outlineRect(

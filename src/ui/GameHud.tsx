@@ -14,6 +14,7 @@ import {
   playerColorOf,
 } from "../../shared/constants";
 import { MarketIndexChart, StockSparkline, formatYuanPnl, pnlPct } from "./StockCharts";
+import { PixelAvatar } from "./PixelAvatar";
 import { CARDS } from "../../shared/cards";
 import { TILES, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
@@ -116,7 +117,7 @@ function ActionHistoryPanel({
             title={p.name}
           >
             <i className="avatar-badge tiny" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
-              {avatarEmojiOf(p.avatar)}
+              <PixelAvatar id={p.avatar} />
             </i>
             {p.name}
           </button>
@@ -133,7 +134,7 @@ function ActionHistoryPanel({
                 <b>
                   {actor ? (
                     <i className="avatar-badge tiny" style={{ background: tintOf(actor), borderColor: tintOf(actor) }}>
-                      {avatarEmojiOf(actor.avatar)}
+                      <PixelAvatar id={actor.avatar} />
                     </i>
                   ) : null}
                   {action.title}
@@ -501,7 +502,7 @@ export function GameHud({
           >
             <i className="my-color-dot" style={{ background: tintOf(me) }} />
             <span>
-              {avatarEmojiOf(me.avatar)} 我的颜色
+              <PixelAvatar id={me.avatar} /> 我的颜色
             </span>
           </div>
         ) : null}
@@ -536,7 +537,7 @@ export function GameHud({
             >
               <b className="player-chip-name">
                 <i className="avatar-badge" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
-                  {avatarEmojiOf(p.avatar)}
+                  <PixelAvatar id={p.avatar} />
                 </i>
                 {p.name}
                 {p.id === youId ? "（你）" : ""}
@@ -575,7 +576,7 @@ export function GameHud({
       <div className="turn-hint" data-testid="turn-hint">
         {cur ? (
           <i className="avatar-badge tiny" style={{ background: tintOf(cur) }}>
-            {avatarEmojiOf(cur.avatar)}
+            <PixelAvatar id={cur.avatar} />
           </i>
         ) : null}
         {turnHint}
@@ -602,6 +603,7 @@ export function GameHud({
       {diceFx ? (
         <div className="dice-fx" data-testid="dice-fx">
           <div className="dice-fx-dice">
+            <img className="pixel-dice" src="/assets/sprites/ui/dice.png" alt="" />
             <span className="dice-cube">{diceFx.a}</span>
             {diceFx.b ? <span className="dice-cube delay">{diceFx.b}</span> : null}
           </div>
@@ -1148,7 +1150,7 @@ export function GameHud({
                 onClick={() => setInspectId(p.id)}
               >
                 <i className="avatar-badge tiny" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
-                  {avatarEmojiOf(p.avatar)}
+                  <PixelAvatar id={p.avatar} />
                 </i>
                 {p.id === youId ? "我" : p.name}
                 {state.stockGodId === p.id ? <i className="stock-god-badge">👑 股神</i> : null}
@@ -1308,7 +1310,7 @@ export function GameHud({
                 return (
                   <li key={p.id}>
                     <i className="avatar-badge" style={{ background: tintOf(p) }}>
-                      {avatarEmojiOf(p.avatar)}
+                      <PixelAvatar id={p.avatar} />
                     </i>
                     #{i + 1} {p.name} · 身家 ¥{p.netWorth.toLocaleString("zh-CN")} · 现金 ¥
                     {p.cash.toLocaleString("zh-CN")} · 房产 {props}
@@ -1420,7 +1422,7 @@ export function GameHud({
                 {owner ? (
                   <div className="tile-card-owner" style={{ borderColor: ownerColor }}>
                     <i className="avatar-badge" style={{ background: ownerColor }}>
-                      {avatarEmojiOf(owner.avatar)}
+                      <PixelAvatar id={owner.avatar} />
                     </i>
                     <span>
                       主人 {owner.name}

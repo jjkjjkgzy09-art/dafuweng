@@ -1,4 +1,5 @@
 import type { PropertyKind, SignatureVisual } from "../../../shared/types";
+import { getBuildingImage, getFlagImage, getPropertyBadge } from "./assets";
 import { makeCanvas, px, shadeRect } from "./pixels";
 
 const OUT = "#3b2414";
@@ -79,7 +80,6 @@ export function makeBuildingSprite(
     drawSignature(ctx, visual ?? "tea", lv, h);
   }
 
-  // owner roof trim
   px(ctx, 2, 30, 28, 2, ownerColor);
   px(ctx, 2, 30, 28, 1, OUT);
   for (let i = 0; i < lv; i++) {
@@ -135,7 +135,9 @@ export function getBuildingSprite(
   level: number,
   ownerColor: string,
   visual?: SignatureVisual,
-) {
+): HTMLCanvasElement | HTMLImageElement {
+  const png = getBuildingImage(level);
+  if (png) return png;
   const key = `${kind}-${level}-${ownerColor}-${visual ?? ""}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -144,12 +146,66 @@ export function getBuildingSprite(
   return sprite;
 }
 
+export function getOwnedPlotSprite(): HTMLCanvasElement | HTMLImageElement {
+  const png = getBuildingImage(0);
+  if (png) return png;
+  const { canvas, ctx } = makeCanvas(32, 24);
+  px(ctx, 2, 16, 28, 6, "#c9b48a");
+  px(ctx, 4, 10, 24, 8, "#7dce6a");
+  px(ctx, 14, 4, 2, 12, OUT);
+  px(ctx, 16, 4, 8, 5, "#e85d4c");
+  return canvas;
+}
+
+export function getTypeBadgeSprite(kind: PropertyKind | null | undefined): HTMLImageElement | null {
+  return getPropertyBadge(kind);
+}
+
 const flagCache = new Map<string, HTMLCanvasElement>();
 
+function parseHex(color: string): { r: number; g: number; b: number } {
+  const raw = color.replace("#", "");
+  const n = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+  return {
+    r: Number.parseInt(n.slice(0, 2), 16) || 0,
+    g: Number.parseInt(n.slice(2, 4), 16) || 0,
+    b: Number.parseInt(n.slice(4, 6), 16) || 0,
+  };
+}
+
+function tintFlagCloth(src: HTMLImageElement, ownerColor: string): HTMLCanvasElement {
+  const { canvas, ctx } = makeCanvas(src.width, src.height);
+  ctx.drawImage(src, 0, 0);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const tint = parseHex(ownerColor);
+  for (let i = 0; i < data.data.length; i += 4) {
+    const a = data.data[i + 3]!;
+    if (a < 16) continue;
+    const r = data.data[i]!;
+    const g = data.data[i + 1]!;
+    const b = data.data[i + 2]!;
+    const y = Math.floor(i / 4 / canvas.width);
+    const pink = r > 150 && b > 90 && g < 190 && r > g + 20;
+    if (!pink || y > canvas.height * 0.62) continue;
+    const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 210;
+    data.data[i] = Math.max(0, Math.min(255, Math.round(tint.r * lum)));
+    data.data[i + 1] = Math.max(0, Math.min(255, Math.round(tint.g * lum)));
+    data.data[i + 2] = Math.max(0, Math.min(255, Math.round(tint.b * lum)));
+  }
+  ctx.putImageData(data, 0, 0);
+  return canvas;
+}
+
 export function makeFlagSprite(level: number, ownerColor: string): HTMLCanvasElement {
-  const key = `${level}-${ownerColor}`;
+  const key = `${level}-${ownerColor}-png`;
   const hit = flagCache.get(key);
   if (hit) return hit;
+  const png = getFlagImage();
+  if (png) {
+    const tinted = tintFlagCloth(png, ownerColor);
+    flagCache.set(key, tinted);
+    return tinted;
+  }
   const { canvas, ctx } = makeCanvas(16, 20);
   px(ctx, 3, 2, 2, 16, OUT);
   px(ctx, 4, 3, 1, 14, "#8a5a32");

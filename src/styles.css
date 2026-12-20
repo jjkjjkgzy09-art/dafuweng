@@ -89,7 +89,30 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 }
 .avatar-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .avatar-pick button { display: grid; gap: 4px; justify-items: center; padding: 10px 6px; font-weight: 800; }
+.avatar-pick .pixel-avatar { width: 44px; height: 44px; }
 .avatar-pick span { font-size: 28px; }
+.pixel-avatar {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+.logo-avatar { width: 52px; height: 52px; }
+.avatar-badge .pixel-avatar,
+.my-color-badge .pixel-avatar {
+  width: 18px;
+  height: 18px;
+}
+.avatar-badge.tiny .pixel-avatar { width: 14px; height: 14px; }
+.pixel-dice {
+  width: 28px;
+  height: 28px;
+  image-rendering: pixelated;
+  vertical-align: middle;
+}
 .join-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .join-row button { white-space: nowrap; min-width: 96px; }
 .error { color: #8a2a22; font-weight: 700; }
@@ -173,6 +196,11 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+.my-color-badge span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-height: 24px;
   padding: 2px 8px;
   border: 2px solid #3b2414;
@@ -398,6 +426,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   font-size: 13px;
   line-height: 1;
   box-shadow: 0 0 0 2px #fff8ee;
+  overflow: hidden;
 }
 .avatar-badge.tiny { width: 18px; height: 18px; font-size: 11px; margin-right: 4px; }
 .turn-hint { display: flex; align-items: center; justify-content: center; gap: 4px; }

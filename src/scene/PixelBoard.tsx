@@ -12,8 +12,9 @@ import {
   tileCenter,
   tileRect,
 } from "./pixel/layout";
-import { getBuildingSprite, makeFlagSprite } from "./pixel/buildings";
-import { drawCrispText, drawSprite, ensurePixelFont, px } from "./pixel/pixels";
+import { loadPixelAssets } from "./pixel/assets";
+import { getBuildingSprite, getOwnedPlotSprite, getTypeBadgeSprite, makeFlagSprite } from "./pixel/buildings";
+import { drawCrispText, drawSprite, drawSpriteFit, ensurePixelFont, px } from "./pixel/pixels";
 import { getAvatarSprite, getIcon, specialIconName } from "./pixel/sprites";
 import {
   drawBoardWoodFrame,
@@ -125,23 +126,20 @@ function lerp(a: number, b: number, t: number) {
 
 function pawnStackOffset(slot: number, count: number) {
   if (count <= 1) return { x: 0, y: 0 };
-  const cols = count <= 2 ? count : 3;
-  const rows = Math.ceil(count / cols);
-  const col = slot % cols;
-  const row = Math.floor(slot / cols);
-  const gapX = count >= 4 ? 15 : 17;
-  const gapY = count >= 4 ? 12 : 14;
+  const spread = Math.min(22, 8 + count * 2.4);
+  const t = count === 1 ? 0.5 : slot / (count - 1);
+  const ang = -Math.PI * 0.92 + t * Math.PI * 0.84;
   return {
-    x: (col - (cols - 1) / 2) * gapX,
-    y: (row - (rows - 1) / 2) * gapY,
+    x: Math.cos(ang) * spread,
+    y: Math.sin(ang) * (count >= 4 ? 11 : 9) + 2,
   };
 }
 
 function pawnDrawScale(count: number) {
-  if (count <= 1) return 0.62;
-  if (count === 2) return 0.48;
-  if (count === 3) return 0.42;
-  return 0.34;
+  if (count <= 1) return 0.42;
+  if (count === 2) return 0.34;
+  if (count === 3) return 0.3;
+  return 0.26;
 }
 
 function pawnAnchor(index: number, slot: number, count: number) {
@@ -152,12 +150,12 @@ function pawnAnchor(index: number, slot: number, count: number) {
     count >= 4
       ? { x: 0, y: 0 }
       : rect.side === 0
-        ? { x: 0, y: 8 }
+        ? { x: 0, y: 14 }
         : rect.side === 2
-          ? { x: 0, y: -8 }
+          ? { x: 0, y: -14 }
           : rect.side === 1
-            ? { x: -8, y: 0 }
-            : { x: 8, y: 0 };
+            ? { x: -14, y: 0 }
+            : { x: 14, y: 0 };
   return { x: c.x + off.x + outward.x, y: c.y + off.y + outward.y };
 }
 
@@ -236,9 +234,10 @@ function drawBaseTilesLayer(ctx: CanvasRenderingContext2D, state: ClientGameView
     drawRegionBar(ctx, r.x, r.y, r.w, r.h, r.side, bar);
     if (def.kind !== "city") {
       const icon = getIcon(specialIconName(def.kind));
-      const ix = r.side === 1 ? r.x + 26 : r.side === 3 ? r.x + 20 : r.x + (r.w - 16) / 2;
-      const iy = r.side === 0 ? r.y + 12 : r.side === 2 ? r.y + 34 : r.y + 12;
-      drawSprite(ctx, icon, ix, iy, 1);
+      const size = icon.width > 24 ? 42 : 16;
+      const ix = r.x + (r.w - size) / 2;
+      const iy = r.side === 0 ? r.y + 4 : r.side === 2 ? r.y + 18 : r.y + 6;
+      drawSpriteFit(ctx, icon, ix, iy, size, size);
     }
   }
 }
@@ -254,36 +253,44 @@ function drawOwnershipLayer(ctx: CanvasRenderingContext2D, state: ClientGameView
     const r = tileRect(i);
     drawOwnerWash(ctx, r.x, r.y, r.w, r.h, color);
     const flag = makeFlagSprite(rt.level, color);
-    const fx = r.side === 1 ? r.x + 4 : r.x + r.w - 18;
-    const fy = r.side === 2 ? r.y + r.h - 22 : r.y + 3;
-    drawSprite(ctx, flag, fx, fy, 1);
+    drawSpriteFit(ctx, flag, r.x + r.w - 22, r.y + r.h - 22, 18, 18);
+    const avatar = getAvatarSprite(owner.avatar);
+    drawSpriteFit(ctx, avatar, r.x + 3, r.y + r.h - 19, 16, 16);
     if (rt.mortgaged) drawMortgageHatch(ctx, r.x, r.y, r.w, r.h);
   }
 }
 
 function buildingAnchor(index: number) {
   const r = tileRect(index);
-  if (r.side === 0) return { x: r.x + 4, y: r.y + r.h - 28 };
-  if (r.side === 2) return { x: r.x + 4, y: r.y + 4 };
-  if (r.side === 1) return { x: r.x + 4, y: r.y + r.h - 28 };
-  return { x: r.x + r.w - 28, y: r.y + r.h - 28 };
+  return { x: r.x + 8, y: r.y + 16, size: 46 };
 }
 
 function drawBuildingLayer(ctx: CanvasRenderingContext2D, state: ClientGameView) {
   for (let i = 0; i < BOARD_SIZE; i++) {
     const def = TILES[i]!;
     const rt = state.tiles[i]!;
-    if ((def.kind !== "city" && def.kind !== "rail") || !rt.ownerId || rt.level <= 0 || !rt.propertyType) continue;
+    if (def.kind !== "city" || !rt.ownerId) continue;
     const owner = ownerOf(state, rt);
     const color = ownerColorOf(owner);
     if (!color) continue;
     const visual = rt.propertyType === "signature" ? signatureOf(def.name)?.visual : undefined;
-    const sprite = getBuildingSprite(rt.propertyType, rt.level, color, visual);
+    const sprite =
+      rt.level <= 0 || !rt.propertyType
+        ? getOwnedPlotSprite()
+        : getBuildingSprite(rt.propertyType, rt.level, color, visual);
     const pos = buildingAnchor(i);
-    drawSprite(ctx, sprite, pos.x, pos.y, 0.7);
-    px(ctx, pos.x + 18, pos.y + 18, 12, 8, "#3b2414");
-    px(ctx, pos.x + 19, pos.y + 19, 10, 6, color);
-    drawCrispText(ctx, `L${rt.level}`, pos.x + 24, pos.y + 22, { size: 7, color: contrastInk(color), weight: "800" });
+    drawSpriteFit(ctx, sprite, pos.x, pos.y, pos.size, pos.size);
+    if (rt.level > 0 && rt.propertyType) {
+      const badge = getTypeBadgeSprite(rt.propertyType);
+      if (badge) drawSpriteFit(ctx, badge, pos.x - 1, pos.y + pos.size - 16, 15, 15);
+      px(ctx, pos.x + pos.size - 18, pos.y + pos.size - 13, 18, 11, "#3b2414");
+      px(ctx, pos.x + pos.size - 17, pos.y + pos.size - 12, 16, 9, color);
+      drawCrispText(ctx, `Lv${rt.level}`, pos.x + pos.size - 9, pos.y + pos.size - 8, {
+        size: 8,
+        color: contrastInk(color),
+        weight: "800",
+      });
+    }
   }
 }
 
@@ -291,11 +298,11 @@ function tileTextLayout(index: number, owned: boolean) {
   const r = tileRect(index);
   const nameX = r.x + r.w / 2;
   if (owned) {
-    const nameY = r.side === 0 ? r.y + 22 : r.side === 2 ? r.y + 34 : r.y + 24;
-    const statusY = r.side === 0 ? r.y + 40 : r.side === 2 ? r.y + 50 : r.y + 42;
+    const nameY = r.y + 11;
+    const statusY = r.y + 21;
     return { nameX, nameY, statusY, priceY: statusY };
   }
-  const nameY = r.side === 0 ? r.y + 40 : r.side === 2 ? r.y + 22 : r.y + 34;
+  const nameY = r.side === 0 ? r.y + 46 : r.side === 2 ? r.y + 16 : r.y + 46;
   return { nameX, nameY, statusY: nameY + 12, priceY: nameY + 12 };
 }
 
@@ -312,8 +319,11 @@ function drawDynamicTextLayer(ctx: CanvasRenderingContext2D, state: ClientGameVi
     const layout = tileTextLayout(i, owned);
     if (owned) {
       const plateW = Math.min(r.w - 8, 56);
-      px(ctx, layout.nameX - plateW / 2, layout.nameY - 8, plateW, 28, "#fff8ee");
-      px(ctx, layout.nameX - plateW / 2, layout.nameY - 8, plateW, 1, color ?? "#6b3e26");
+      px(ctx, layout.nameX - plateW / 2, layout.nameY - 8, plateW, 22, "#fff8ee");
+      px(ctx, layout.nameX - plateW / 2, layout.nameY - 8, plateW, 2, color ?? "#6b3e26");
+    } else if (def.kind !== "city") {
+      const plateW = Math.min(r.w - 8, 56);
+      px(ctx, layout.nameX - plateW / 2, layout.nameY - 8, plateW, def.price ? 24 : 14, "rgba(255,248,238,0.92)");
     }
     const ink = "#3b2414";
     drawCrispText(ctx, title, layout.nameX, layout.nameY, {
@@ -364,10 +374,29 @@ function drawZoomedOutLabels(
     const color = ownerColorOf(owner);
     const owned = Boolean(owner && color && (def.kind === "city" || def.kind === "rail"));
     const boxW = Math.max(22, Math.round(TILE * cam.zoom * 0.92));
-    const boxH = owner || def.price ? 20 : 14;
+    const special = def.kind !== "city";
+    const boxH = special ? Math.max(28, Math.round(TILE * cam.zoom * 0.95)) : owner || def.price ? 20 : 14;
     ctx.fillStyle = owned && color ? color : "rgba(246,234,208,0.94)";
     ctx.fillRect(Math.round(screen.x - boxW / 2), Math.round(screen.y - boxH / 2), boxW, boxH);
     const ink = owned && color ? contrastInk(color) : "#3b2414";
+    if (special) {
+      const icon = getIcon(specialIconName(def.kind));
+      const iconSize = Math.max(14, Math.round(boxH * 0.62));
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(
+        icon,
+        Math.round(screen.x - iconSize / 2),
+        Math.round(screen.y - boxH / 2 + 1),
+        iconSize,
+        iconSize,
+      );
+      drawCrispText(ctx, title, screen.x, screen.y + boxH / 2 - 6, {
+        size: Math.max(7, size - 2),
+        color: ink,
+        maxWidth: boxW - 2,
+      });
+      continue;
+    }
     drawCrispText(ctx, title, screen.x, screen.y - (owner || def.price ? 3 : 0), {
       size,
       color: ink,
@@ -620,6 +649,7 @@ export function PixelBoard({
 
   useEffect(() => {
     void ensurePixelFont();
+    void loadPixelAssets();
     townRef.current = buildTown();
   }, []);
 
@@ -841,6 +871,19 @@ export function PixelBoard({
       if (anyHopBusy !== hopBusyRef.current) {
         hopBusyRef.current = anyHopBusy;
         onHopBusyRef.current?.(anyHopBusy);
+      }
+
+      const stacked = new Map<number, number>();
+      for (const p of view.players) {
+        if (p.bankrupt) continue;
+        stacked.set(p.position, (stacked.get(p.position) ?? 0) + 1);
+      }
+      for (const [tileId, count] of stacked) {
+        if (count < 2) continue;
+        const c = tileCenter(tileId);
+        px(ctx, c.x + 10, c.y - 22, 18, 12, "#3b2414");
+        px(ctx, c.x + 11, c.y - 21, 16, 10, "#fff4c8");
+        drawCrispText(ctx, `×${count}`, c.x + 19, c.y - 16, { size: 8, color: "#3b2414", weight: "800" });
       }
 
       if (cam.zoom >= 0.72) drawDynamicTextLayer(ctx, view, cam.zoom);
