@@ -42,10 +42,10 @@ const SPECIAL_PROMPTS: Partial<
   },
   market: {
     title: "踩中黑市道具店",
-    text: "已经顺手摸到一张机会卡。还可以再花 600 元抽一张。",
+    text: "已经顺手摸到一张机会卡。本回合落地踩中黑市，可再花 600 元买 1 张。",
     cta: "黑市抽卡",
     panel: "cards",
-    hint: "踩中黑市！可打开机会卡继续抽卡",
+    hint: "踩中黑市！本回合可再买 1 张机会卡",
   },
   tax: {
     title: "刚交完税",
@@ -330,6 +330,14 @@ export function GameHud({
   );
   const lotteryRule = `逢第 3/6/9… 轮开放购买，3 轮后开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
   const canTradeNow = Boolean(me && tileById(me.position).kind === "stock");
+  const canBuyMarketCard = Boolean(
+    myTurn &&
+      me &&
+      tileById(me.position).kind === "market" &&
+      state.blackMarketLandedThisTurn &&
+      (state.blackMarketBuyLeft ?? 0) > 0 &&
+      (state.turnPhase === "preRoll" || state.turnPhase === "postRoll"),
+  );
   const tintOf = (p: { color?: string; seat: number }) => p.color || playerColorOf(p.seat);
   const humans = state.players.filter((p) => !p.isBot);
   const canSettle = state.phase === "playing" && (state.hostId === youId || humans.length <= 1);
@@ -382,7 +390,10 @@ export function GameHud({
     if (state.turnPhase === "awaitBuild") return "首次买地可直接盖 1 级建筑，或先留空地";
     if (state.turnPhase === "awaitUpgrade" || (state.turnPhase === "postRoll" && canUpgradeNow))
       return "回到自家地！可以升级这一块，或暂不升级";
-    if (special) return special.hint;
+    if (special) {
+      if (landed?.kind === "market" && !canBuyMarketCard) return "本回合黑市买卡已用完，点「结束回合」继续";
+      return special.hint;
+    }
     if (landed?.kind === "rest") return "收费停车区：已强制缴纳停车费 ¥1,000 放行";
     if (landed?.kind === "jail") return "路过监狱：这里只是参观，入狱后需摇骰子出狱";
     if ((me?.cash ?? 0) < 2500) return "现金不多，可打开银行办理贷款";
@@ -863,6 +874,15 @@ export function GameHud({
       {panel === "cards" && me ? (
         <Sheet title="机会卡 / 黑市道具店" testId="cards-panel" extraClass="cards-sheet" onClose={closeDrawer}>
           <p className="sheet-hint">掷骰前使用。路障/地雷/征地/拆迁请先点棋盘格子。右上角可随时返回棋盘。</p>
+          {canBuyMarketCard ? (
+            <p className="sheet-hint" data-testid="market-buy-open">
+              本回合已踩中黑市，可花 600 元再买 1 张机会卡。
+            </p>
+          ) : (
+            <p className="sheet-hint" data-testid="market-buy-closed">
+              黑市买卡只能在本回合踩中黑市道具店时购买，每次落地限购 1 张。
+            </p>
+          )}
           <div className="card-list">
             {me.cards.length === 0 ? (
               <div className="empty-cards" data-testid="empty-cards">
@@ -928,8 +948,8 @@ export function GameHud({
             <button className="primary" data-testid="play-card" disabled={!card} onClick={playCard}>
               使用卡牌
             </button>
-            <button data-testid="buy-card" onClick={onBuyCard}>
-              黑市买卡 600
+            <button data-testid="buy-card" disabled={!canBuyMarketCard} onClick={onBuyCard}>
+              {canBuyMarketCard ? "黑市买卡 600" : "黑市买卡（需踩中黑市）"}
             </button>
           </div>
         </Sheet>

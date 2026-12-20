@@ -5,6 +5,7 @@ import type { CardId, GameState, PlayerState, PropertyKind } from "../shared/typ
 import {
   actionBuy,
   actionBuyCard,
+  canBuyBlackMarketCard,
   actionEndTurn,
   actionLottery,
   actionLotterySkip,
@@ -141,9 +142,6 @@ export function runAiTurn(state: GameState): boolean {
       if (lotterySalesOpen(state.round) && me.cash >= 200 && Math.random() < buyChance) actionLottery(state, me.id);
       else actionLotterySkip(state, me.id);
     }
-    if (me.cash > MARKET_CARD_PRICE + 4000 && me.cards.length < 2 && Math.random() < 0.3) {
-      actionBuyCard(state, me.id);
-    }
     actionRoll(state, me.id);
     return true;
   }
@@ -175,6 +173,14 @@ export function runAiTurn(state: GameState): boolean {
   if (state.turnPhase === "postRoll") {
     if (!state.upgradedThisTurn) tryUpgrade(state, me);
     tryStockTrade(state, me);
+    if (
+      canBuyBlackMarketCard(state, me.id) &&
+      me.cash > MARKET_CARD_PRICE + 4000 &&
+      me.cards.length < 3 &&
+      Math.random() < 0.3
+    ) {
+      actionBuyCard(state, me.id);
+    }
     actionEndTurn(state, me.id);
     return true;
   }

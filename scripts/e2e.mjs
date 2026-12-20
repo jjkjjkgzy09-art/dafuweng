@@ -168,23 +168,28 @@ try {
       await a.getByTestId("card-target").selectOption({ index: 1 });
       await a.getByTestId("play-card").click();
     } else {
-      await a.getByTestId("buy-card").click();
-      await a.waitForTimeout(300);
-      const any = a.locator("[data-testid^=card-]").first();
-      if (await any.count()) {
-        const id = await any.getAttribute("data-testid");
-        await any.click();
-        if (id?.includes("roadblock") || id?.includes("bomb") || id?.includes("forcebuy") || id?.includes("demolish")) {
-          await a.getByTestId("card-tile").selectOption("3");
+      const buyCard = a.getByTestId("buy-card");
+      if ((await buyCard.count()) && (await buyCard.isEnabled())) {
+        await buyCard.click();
+        await a.waitForTimeout(300);
+        const any = a.locator("[data-testid^=card-]").first();
+        if (await any.count()) {
+          const id = await any.getAttribute("data-testid");
+          await any.click();
+          if (id?.includes("roadblock") || id?.includes("bomb") || id?.includes("forcebuy") || id?.includes("demolish")) {
+            await a.getByTestId("card-tile").selectOption("3");
+          }
+          if (id?.includes("equalize") || id?.includes("tax") || id?.includes("stay") || id?.includes("scapegoat")) {
+            const target = a.getByTestId("card-target");
+            if (await target.count()) await target.selectOption({ index: 1 });
+          }
+          if (id?.includes("remote")) {
+            await a.getByTestId("cards-panel").getByRole("button", { name: "4", exact: true }).click();
+          }
+          await a.getByTestId("play-card").click();
         }
-        if (id?.includes("equalize") || id?.includes("tax") || id?.includes("stay") || id?.includes("scapegoat")) {
-          const target = a.getByTestId("card-target");
-          if (await target.count()) await target.selectOption({ index: 1 });
-        }
-        if (id?.includes("remote")) {
-          await a.getByTestId("cards-panel").getByRole("button", { name: "4", exact: true }).click();
-        }
-        await a.getByTestId("play-card").click();
+      } else if (await a.getByTestId("close-panel").count()) {
+        await a.getByTestId("close-panel").click();
       }
     }
     await a.waitForTimeout(600);

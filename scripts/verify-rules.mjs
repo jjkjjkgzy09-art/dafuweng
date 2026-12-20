@@ -16,6 +16,7 @@ import { SIGNATURES, propertyCurrentValue } from "../shared/properties.ts";
 import { MARKET_INDEX_BASE, isStockSellHype, marketIndexOf, pickStockGod, playerStockNetPnl } from "../shared/stocks.ts";
 import { computeCityToll, nightmarketCritLabel, nightmarketRuleText, NIGHTMARKET_CRIT_MULT } from "../shared/tolls.ts";
 import { GLOBAL_EVENT_CARDS } from "../shared/events.ts";
+import { tileRuleText } from "../shared/tileInfo.ts";
 import {
   actionBuy,
   actionBuyCard,
@@ -27,6 +28,7 @@ import {
   actionStock,
   actionUpgrade,
   actionUseCard,
+  canBuyBlackMarketCard,
   createLobbyState,
   drawLotteryNumbers,
   makePlayer,
@@ -186,28 +188,89 @@ me.position = 1;
 const blockedSell = actionStock(state, me.id, "PANDA", 1, "sell", false);
 assert(typeof blockedSell === "string", `stock sell off-tile should fail, got ${blockedSell}`);
 
-state.round = 1;
-state.turnPhase = "preRoll";
-me.cash = Math.max(me.cash, 2000);
-const bought = actionBuyCard(state, me.id);
-assert(bought === null, `buy card should succeed, got ${bought}`);
-assert(state.lastAction?.fx === "cardDraw", `buy card should emit cardDraw fx, got ${state.lastAction?.fx}`);
-assert(state.lastAction?.cardId, "card draw missing cardId");
-assert(state.lastAction?.cardName, "card draw missing cardName");
-assert(state.lastAction?.cardIcon, "card draw missing cardIcon");
-assert(state.lastAction?.cardDesc, "card draw missing cardDesc");
-assert(state.lastAction?.actorId === me.id, "card draw missing player id");
-assert(state.lastAction?.cardMode === "draw", `card draw missing cardMode, got ${state.lastAction?.cardMode}`);
 assert(Array.isArray(state.lotteryHistory) && state.lotteryHistory.length === 0, "new game lotteryHistory must start empty");
-assert(Array.isArray(state.actionFeed) && state.actionFeed.length >= 1, "card draw should append actionFeed");
 
-me.cash = 1_000_000;
-state.turnPhase = "preRoll";
+const marketRule = tileRuleText(tileById(8));
+assert(marketRule.includes("踩中黑市"), `market rule should mention landing: ${marketRule}`);
+assert(marketRule.includes("限购 1 张"), `market rule should mention 1-card limit: ${marketRule}`);
+
+const marketState = createLobbyState("TEST03B", "m0");
+for (let i = 0; i < 6; i++) marketState.players.push(makePlayer(`m${i}`, `黑市${i}`, "fox", i, i === 0, i > 0));
+assert(!startGame(marketState), "black market test game should start");
+const shopper = marketState.players[0];
+marketState.turnIndex = 0;
+marketState.turnPhase = "preRoll";
+shopper.cash = 20000;
+shopper.position = 0;
+assert(!canBuyBlackMarketCard(marketState, shopper.id), "cannot buy black market card before landing");
+const offTileBuy = actionBuyCard(marketState, shopper.id);
+assert(typeof offTileBuy === "string" && offTileBuy.includes("黑市"), `buy off black market tile should fail, got ${offTileBuy}`);
+
+shopper.position = 8;
+marketState.blackMarketLandedThisTurn = false;
+marketState.blackMarketBuyLeft = 0;
+const standOnlyBuy = actionBuyCard(marketState, shopper.id);
+assert(typeof standOnlyBuy === "string" && standOnlyBuy.includes("黑市"), `starting turn on black market should not allow buy, got ${standOnlyBuy}`);
+
+shopper.position = 6;
+marketState.turnPhase = "preRoll";
+const originalRandomMarket = Math.random;
+Math.random = () => 0; // dice 1+1 = 2, from tile 6 onto black market tile 8
+const landMarket = actionRoll(marketState, shopper.id);
+Math.random = originalRandomMarket;
+assert(landMarket === null, `roll onto black market should succeed, got ${landMarket}`);
+assert(shopper.position === 8, `expected to land on black market tile 8, got ${shopper.position}`);
+assert(tileById(shopper.position).kind === "market", "landed tile must be black market");
+assert(marketState.blackMarketLandedThisTurn === true, "landing on black market should mark this turn");
+assert(marketState.blackMarketBuyLeft === 1, `black market buy left should be 1, got ${marketState.blackMarketBuyLeft}`);
+assert(canBuyBlackMarketCard(marketState, shopper.id), "landing on black market should allow 1 extra buy");
+const cardsAfterLand = shopper.cards.length;
+const cashAfterLand = shopper.cash;
+const bought = actionBuyCard(marketState, shopper.id);
+assert(bought === null, `buy card after landing on black market should succeed, got ${bought}`);
+assert(shopper.cards.length === cardsAfterLand + 1, "black market buy should add 1 card");
+assert(shopper.cash === cashAfterLand - 600, "black market buy should cost 600");
+assert(marketState.blackMarketBuyLeft === 0, "black market buy should consume the visit purchase");
+assert(!canBuyBlackMarketCard(marketState, shopper.id), "second buy on the same landing should be closed");
+assert(marketState.lastAction?.fx === "cardDraw", `buy card should emit cardDraw fx, got ${marketState.lastAction?.fx}`);
+assert(marketState.lastAction?.cardId, "card draw missing cardId");
+assert(marketState.lastAction?.cardName, "card draw missing cardName");
+assert(marketState.lastAction?.cardIcon, "card draw missing cardIcon");
+assert(marketState.lastAction?.cardDesc, "card draw missing cardDesc");
+assert(marketState.lastAction?.actorId === shopper.id, "card draw missing player id");
+assert(marketState.lastAction?.cardMode === "draw", `card draw missing cardMode, got ${marketState.lastAction?.cardMode}`);
+assert(Array.isArray(marketState.actionFeed) && marketState.actionFeed.length >= 1, "card draw should append actionFeed");
+const secondMarketBuy = actionBuyCard(marketState, shopper.id);
+assert(typeof secondMarketBuy === "string" && secondMarketBuy.includes("1 张"), `second black market buy should fail, got ${secondMarketBuy}`);
+
+assert(actionEndTurn(marketState, shopper.id) === null, "end turn after black market visit should succeed");
+assert(marketState.blackMarketLandedThisTurn === false, "ending turn should clear black market landing");
+assert(marketState.blackMarketBuyLeft === 0, "ending turn should clear black market buy left");
+for (let i = 1; i < 6; i++) {
+  marketState.turnIndex = i;
+  marketState.turnPhase = "postRoll";
+  const other = marketState.players[i];
+  const otherBuy = actionBuyCard(marketState, other.id);
+  assert(typeof otherBuy === "string", `other player buy without landing should fail, got ${otherBuy}`);
+  assert(actionEndTurn(marketState, other.id) === null, `player ${i} should be able to end turn`);
+}
+assert(marketState.turnIndex === 0, `should return to first player, got ${marketState.turnIndex}`);
+assert(shopper.position === 8, "shopper should still stand on black market next turn");
+assert(marketState.turnPhase === "preRoll", `next turn should start preRoll, got ${marketState.turnPhase}`);
+assert(!canBuyBlackMarketCard(marketState, shopper.id), "next turn standing on black market should not allow buy");
+const nextTurnBuy = actionBuyCard(marketState, shopper.id);
+assert(typeof nextTurnBuy === "string" && nextTurnBuy.includes("黑市"), `next turn buy without landing should fail, got ${nextTurnBuy}`);
+
+shopper.cash = 1_000_000;
+shopper.position = 8;
+marketState.turnPhase = "postRoll";
+marketState.blackMarketLandedThisTurn = true;
 for (let i = 0; i < 130; i++) {
-  const err = actionBuyCard(state, me.id);
+  marketState.blackMarketBuyLeft = 1;
+  const err = actionBuyCard(marketState, shopper.id);
   assert(err === null, `bulk card buy ${i} failed: ${err}`);
 }
-assert(state.actionFeed.length === 120, `actionFeed should retain 120 events, got ${state.actionFeed.length}`);
+assert(marketState.actionFeed.length === 120, `actionFeed should retain 120 events, got ${marketState.actionFeed.length}`);
 
 const seizeState = createLobbyState("TEST04", "s0");
 for (let i = 0; i < 6; i++) seizeState.players.push(makePlayer(`s${i}`, `征地${i}`, "panda", i, i === 0, i > 0));

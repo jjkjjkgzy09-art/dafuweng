@@ -70,7 +70,7 @@ export function tileRuleText(def: TileDef): string {
     case "lottery":
       return `超级彩票站。逢第 3/6/9… 轮开放购买，可花 ¥${LOTTERY_TICKET_PRICE} 买 1 张，1~10 选号。3 轮后开 4 个中奖号，中奖率 40%。多张中奖均分奖池，无人中奖则奖池滚存。`;
     case "market":
-      return "踩中黑市道具店会顺手摸到一张机会卡，还可以再花 ¥600 抽一张。机会卡要在自己掷骰前使用。";
+      return "踩中黑市道具店会顺手摸到一张机会卡。只有本回合落地踩中黑市时，才能再花 ¥600 买 1 张；每次落地限购 1 张。站在黑市上开始回合、或停在其他格子时都不能买。机会卡要在自己掷骰前使用。";
     case "tax":
       return `踩中税务局要按现金的 ${Math.round(TAX_TILE_RATE * 100)}% 交税，最少 ¥${TAX_TILE_MIN.toLocaleString("zh-CN")}。现金紧可以去银行抵押或贷款。`;
     case "hospital":
