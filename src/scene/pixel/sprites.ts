@@ -1,4 +1,5 @@
 import type { AvatarId, TileKind } from "../../../shared/types";
+import { getCharacterImage, getFacilityImage } from "./assets";
 import { rasterSprite } from "./pixels";
 
 const OUT = "#3b2414";
@@ -814,7 +815,9 @@ function ensureIcons() {
 
 const avatarCache = new Map<AvatarId, HTMLCanvasElement>();
 
-export function getAvatarSprite(id: AvatarId): HTMLCanvasElement {
+export function getAvatarSprite(id: AvatarId): HTMLCanvasElement | HTMLImageElement {
+  const png = getCharacterImage(id);
+  if (png) return png;
   const hit = avatarCache.get(id);
   if (hit) return hit;
   const sprite = rasterSprite(AVATAR_ROWS[id], CHAR_PAL, 4);
@@ -822,13 +825,18 @@ export function getAvatarSprite(id: AvatarId): HTMLCanvasElement {
   return sprite;
 }
 
-export function getIcon(name: string): HTMLCanvasElement {
+export function getIcon(name: string): HTMLCanvasElement | HTMLImageElement {
+  const png = getFacilityImage(name);
+  if (png) return png;
   ensureIcons();
   return ICONS[name] ?? ICONS.chance!;
 }
 
 export function specialIconName(kind: TileKind): string {
   if (kind === "city") return "chance";
+  if (kind === "rest") return "parking";
+  if (kind === "market") return "blackmarket";
+  if (kind === "swan") return "event";
   return kind;
 }
 

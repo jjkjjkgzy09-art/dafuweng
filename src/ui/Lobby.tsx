@@ -1,5 +1,6 @@
 import { AVATARS, avatarColorOf, contrastInkOf, playerColorOf } from "../../shared/constants";
 import type { AvatarId, ClientGameView } from "../../shared/types";
+import { PixelAvatar } from "./PixelAvatar";
 
 export function Lobby({
   name,
@@ -30,7 +31,7 @@ export function Lobby({
     <div className="lobby-screen" data-testid="lobby-home">
       <div className="lobby-card">
         <div className="logo-row">
-          <span className="logo-emoji">🐼</span>
+          <PixelAvatar id="panda" className="logo-avatar" title="熊猫团子" />
           <div>
             <h1>暴富还是破产</h1>
             <p>星露风像素小镇 · 六人实时联机</p>
@@ -58,7 +59,7 @@ export function Lobby({
                 style={{ background: color, color: contrastInkOf(color), borderColor: avatar === item.id ? "#3b2414" : color }}
                 onClick={() => setAvatar(item.id)}
               >
-                <span>{item.emoji}</span>
+                <PixelAvatar id={item.id} title={item.name} />
                 {item.name}
               </button>
             );
@@ -132,7 +133,7 @@ export function RoomLobby({
                 {p ? (
                   <>
                     <div className="seat-avatar avatar-badge" style={{ background: p.color || playerColorOf(p.seat) }}>
-                      {AVATARS.find((a) => a.id === p.avatar)?.emoji}
+                      <PixelAvatar id={p.avatar} />
                     </div>
                     <div>
                       <b>

@@ -128,13 +128,13 @@ export function drawOwnerWash(
   color: string,
 ) {
   ctx.fillStyle = color;
-  ctx.globalAlpha = 0.82;
+  ctx.globalAlpha = 0.2;
   ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
   ctx.globalAlpha = 1;
-  px(ctx, x + 2, y + 2, w - 4, 2, color);
-  px(ctx, x + 2, y + h - 4, w - 4, 2, color);
-  px(ctx, x + 2, y + 2, 2, h - 4, color);
-  px(ctx, x + w - 4, y + 2, 2, h - 4, color);
+  px(ctx, x + 2, y + 2, w - 4, 3, color);
+  px(ctx, x + 2, y + h - 5, w - 4, 3, color);
+  px(ctx, x + 2, y + 2, 3, h - 4, color);
+  px(ctx, x + w - 5, y + 2, 3, h - 4, color);
 }
 
 export function drawMortgageHatch(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
