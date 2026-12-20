@@ -65,3 +65,68 @@ export function weightedAvg(oldQty: number, oldAvg: number, addQty: number, addP
   if (total <= 0) return 0;
   return (oldQty * oldAvg + addQty * addPrice) / total;
 }
+
+export const STOCK_HYPE_SELL_PNL = 1500;
+export const STOCK_HYPE_SELL_RATE = 0.35;
+export const STOCK_HYPE_FLOAT_PNL = 2000;
+export const STOCK_HYPE_FLOAT_RATE = 0.35;
+
+export function holdingUnrealizedPnl(
+  holding: { shares: number; levShares: number; levDebt: number; spotAvgCost: number; marginAvgCost: number },
+  price: number,
+): number {
+  let pnl = 0;
+  if (holding.shares > 0) pnl += holding.shares * (price - (holding.spotAvgCost || price));
+  if (holding.levShares > 0) {
+    const equity = Math.max(0, holding.levShares * price - holding.levDebt);
+    const margin = holding.levShares * (holding.marginAvgCost || 0);
+    pnl += equity - margin;
+  }
+  return Math.round(pnl);
+}
+
+export function playerUnrealizedPnl(
+  stocks: { symbol: StockSymbol; price: number }[],
+  holdings: Record<StockSymbol, { shares: number; levShares: number; levDebt: number; spotAvgCost: number; marginAvgCost: number }>,
+): number {
+  let pnl = 0;
+  for (const s of stocks) pnl += holdingUnrealizedPnl(holdings[s.symbol], s.price);
+  return Math.round(pnl);
+}
+
+export function playerStockNetPnl(
+  realized: number,
+  stocks: { symbol: StockSymbol; price: number }[],
+  holdings: Record<StockSymbol, { shares: number; levShares: number; levDebt: number; spotAvgCost: number; marginAvgCost: number }>,
+): number {
+  return Math.round((realized || 0) + playerUnrealizedPnl(stocks, holdings));
+}
+
+export function pickStockGod(
+  players: { id: string; bankrupt: boolean; stockNetPnl: number }[],
+): { id: string; pnl: number } | null {
+  const ranked = players
+    .filter((p) => !p.bankrupt)
+    .slice()
+    .sort((a, b) => b.stockNetPnl - a.stockNetPnl);
+  const top = ranked[0];
+  if (!top || top.stockNetPnl <= 0) return null;
+  const tied = ranked.filter((p) => p.stockNetPnl === top.stockNetPnl);
+  if (tied.length !== 1) return { id: top.id, pnl: top.stockNetPnl };
+  return { id: top.id, pnl: top.stockNetPnl };
+}
+
+export function isStockSellHype(realized: number, cost: number): boolean {
+  if (realized <= 0) return false;
+  const rate = cost > 0 ? realized / cost : 0;
+  return realized >= STOCK_HYPE_SELL_PNL || rate >= STOCK_HYPE_SELL_RATE;
+}
+
+export function isStockFloatHype(unrealizedJump: number, priceRate: number): boolean {
+  return unrealizedJump >= STOCK_HYPE_FLOAT_PNL && priceRate >= STOCK_HYPE_FLOAT_RATE;
+}
+
+export function formatStockHypeLine(playerName: string, stockName: string, pnl: number, rate: number, verb: string): string {
+  const pct = Math.round(rate * 100);
+  return `🏆 ${playerName} ${verb}【${stockName}】狂赚 +¥${Math.round(pnl).toLocaleString("zh-CN")} (+${pct}%)！`;
+}

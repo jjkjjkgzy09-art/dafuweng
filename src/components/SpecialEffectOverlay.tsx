@@ -6,11 +6,17 @@ import { sfx } from "../audio";
 
 const FX_MS: Record<SpecialFxKind, number> = {
   cardDraw: 2400,
+  cardUse: 2600,
   blackmarket: 2400,
   jail: 2500,
   globalEvent: 4400,
   lotteryDraw: 3600,
+  stockHype: 2800,
 };
+
+function isImmediateFx(action: ActionEvent): boolean {
+  return action.fx === "cardUse" || action.cardMode === "use" || action.fx === "lotteryDraw";
+}
 
 const SHUFFLE_MS = 1100;
 
@@ -69,7 +75,7 @@ function isFxAction(action: ActionEvent): action is ActionEvent & { fx: SpecialF
 function previewToAction(payload: FxPreviewPayload, fallbackActor: { id: string; name: string }): ActionEvent {
   return {
     id: `preview_${payload.fx}_${Date.now()}`,
-    kind: payload.fx === "cardDraw" ? "card" : payload.fx === "blackmarket" ? "land" : payload.fx === "lotteryDraw" ? "lottery" : "event",
+    kind: payload.fx === "cardDraw" || payload.fx === "cardUse" ? "card" : payload.fx === "blackmarket" ? "land" : payload.fx === "lotteryDraw" ? "lottery" : "event",
     actorId: payload.actorId ?? fallbackActor.id,
     actorName: payload.actorName ?? fallbackActor.name,
     targetId: null,
@@ -96,12 +102,12 @@ function previewToAction(payload: FxPreviewPayload, fallbackActor: { id: string;
       payload.lotteryWinners ??
       (payload.fx === "lotteryDraw" ? [{ id: "preview", name: payload.actorName ?? "暴富小能手", amount: 3600 }] : null),
     lotteryRound: payload.lotteryRound ?? (payload.fx === "lotteryDraw" ? 2 : null),
-    cardMode: payload.cardMode ?? (payload.fx === "cardDraw" ? "draw" : null),
+    cardMode: payload.cardMode ?? (payload.fx === "cardDraw" ? "draw" : payload.fx === "cardUse" ? "use" : null),
     effects: null,
   };
 }
 
-export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
+export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: ClientGameView; holdLandingFx?: boolean }) {
   const [queue, setQueue] = useState<ActionEvent[]>([]);
   const [active, setActive] = useState<ActionEvent | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -122,7 +128,7 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
   const emoji = actor ? avatarEmojiOf(actor.avatar) : "🎲";
   const drawnEvent = globalEventById(active?.eventId) ?? GLOBAL_EVENT_CARDS[0]!;
   const shuffleCard = GLOBAL_EVENT_CARDS[shuffleIndex % GLOBAL_EVENT_CARDS.length]!;
-  const cardVerb = active?.cardMode === "use" || (active?.fxTitle ?? "").includes("使用了") ? "使用了机会卡" : "抽中了机会卡";
+  const isUse = active?.fx === "cardUse" || active?.cardMode === "use";
   const lotteryNums = active?.winningNumbers?.length ? active.winningNumbers : [2, 4, 7, 9];
   const lotteryWinners = active?.lotteryWinners ?? [];
 
@@ -171,16 +177,19 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
     const fresh: ActionEvent[] = [];
     for (const action of feed) {
       if (seen.has(action.id)) continue;
+      if (isFxAction(action) && holdLandingFx && !isImmediateFx(action)) continue;
       seen.add(action.id);
       if (isFxAction(action)) fresh.push(action);
     }
     if (state.lastAction && !seen.has(state.lastAction.id)) {
-      seen.add(state.lastAction.id);
-      if (isFxAction(state.lastAction)) fresh.push(state.lastAction);
+      if (!(isFxAction(state.lastAction) && holdLandingFx && !isImmediateFx(state.lastAction))) {
+        seen.add(state.lastAction.id);
+        if (isFxAction(state.lastAction)) fresh.push(state.lastAction);
+      }
     }
     saveSeen(room, seen);
     if (fresh.length) setQueue((q) => [...q, ...fresh]);
-  }, [state.roomCode, state.actionFeed, state.lastAction]);
+  }, [state.roomCode, state.actionFeed, state.lastAction, holdLandingFx]);
 
   useEffect(() => {
     if (active || queue.length === 0) return;
@@ -191,6 +200,8 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
     setRevealed(next.fx !== "globalEvent");
     setShuffleIndex(0);
     if (next.fx === "cardDraw") sfx.card();
+    if (next.fx === "cardUse") sfx.boom();
+    if (next.fx === "stockHype") sfx.jackpot();
     if (next.fx === "blackmarket") sfx.market();
     if (next.fx === "jail") sfx.jail();
     if (next.fx === "globalEvent") sfx.event();
@@ -246,17 +257,20 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
       ) : null}
 
       {active.fx === "cardDraw" ? (
-        <div className="fx-card-stage" data-testid="fx-card-draw">
+        <div className="fx-card-stage fx-card-draw-stage" data-testid="fx-card-draw">
+          <div className="fx-top-badge fx-badge-gold" data-testid="fx-card-who">
+            🎁 {active.actorName} 抽中机会卡！
+          </div>
           <div className="fx-flip-card">
             <div className="fx-flip-inner">
-              <div className="fx-card-face fx-card-back">机会卡</div>
+              <div className="fx-card-face fx-card-back">🎁 幸运盲盒</div>
               <div className="fx-card-face fx-card-front">
-                <div className="fx-card-who" data-testid="fx-card-who">
+                <div className="fx-card-who">
                   <i className="avatar-badge" style={{ background: tint, borderColor: tint }}>
                     {emoji}
                   </i>
                   <b>
-                    {emoji} {active.actorName} {cardVerb}
+                    {emoji} {active.actorName} 抽中了机会卡
                   </b>
                 </div>
                 <em>{active.cardIcon ?? "🃏"}</em>
@@ -267,6 +281,37 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
               </div>
             </div>
           </div>
+          <small>点任意处跳过</small>
+        </div>
+      ) : null}
+
+      {isUse && active.fx === "cardUse" ? (
+        <div className="fx-card-stage fx-card-use-stage" data-testid="fx-card-use">
+          <div className="fx-slash" aria-hidden="true" />
+          <div className="fx-lightning" aria-hidden="true" />
+          <div className="fx-top-badge fx-badge-strike" data-testid="fx-card-use-who">
+            ⚔️ {active.actorName} 发动【{active.cardName ?? "机会卡"}】
+          </div>
+          <div className="fx-use-card">
+            <div className="fx-lock-stamp" data-testid="fx-card-use-stamp">
+              锁定打击
+            </div>
+            <em>{active.cardIcon ?? "⚔️"}</em>
+            <strong>
+              {active.cardIcon ?? "🃏"} {active.cardName ?? "机会卡"}
+            </strong>
+            <p className="fx-use-target" data-testid="fx-card-use-target">
+              {active.fxText ?? active.text}
+            </p>
+          </div>
+          <small>点任意处跳过</small>
+        </div>
+      ) : null}
+
+      {active.fx === "stockHype" ? (
+        <div className="fx-hype-stage" data-testid="fx-stock-hype">
+          <div className="fx-top-badge fx-badge-gold">📈 股市大赚全球喜报</div>
+          <b>{active.fxText ?? active.text}</b>
           <small>点任意处跳过</small>
         </div>
       ) : null}

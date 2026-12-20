@@ -14,7 +14,7 @@ import {
   clearSavedSession,
 } from "./net";
 import { PixelBoard, type CameraCommand } from "./scene/PixelBoard";
-import { DICE_FX_MS } from "../shared/constants";
+import { DICE_FX_MS, HOP_SETTLE_MS } from "../shared/constants";
 import { copyText, wechatInviteText } from "./share";
 import { SpecialEffectOverlay } from "./components/SpecialEffectOverlay";
 import { GameHud } from "./ui/GameHud";
@@ -35,8 +35,15 @@ export default function App() {
   const [bubbles, setBubbles] = useState<Record<string, string>>({});
   const [diceFx, setDiceFx] = useState<{ a: number; b: number; total: number } | null>(null);
   const [holdHop, setHoldHop] = useState(false);
+  const [hopBusy, setHopBusy] = useState(false);
+  const [settledMoveKey, setSettledMoveKey] = useState("");
   const diceKeyRef = useRef("");
   const ignoreRoomStateRef = useRef(false);
+  const hopSeenRef = useRef(false);
+  const moveKey = state?.lastMove?.path.length
+    ? `${state.lastMove.playerId}-${state.lastMove.from}-${state.lastMove.to}-${state.round}-${state.lastMove.path.join(",")}`
+    : "";
+  const landingHold = Boolean(moveKey) && settledMoveKey !== moveKey;
 
   const youId = state?.youId ?? "";
 
@@ -169,6 +176,8 @@ export default function App() {
     setCameraCmd(null);
     setDiceFx(null);
     setHoldHop(false);
+    setHopBusy(false);
+    setSettledMoveKey("");
     setError("");
     if (socketRef.current) {
       try {
@@ -205,6 +214,28 @@ export default function App() {
       setHoldHop(false);
     }, DICE_FX_MS);
   }, [state?.dice, state?.lastMove, state?.round, state?.turnIndex]);
+
+  useEffect(() => {
+    hopSeenRef.current = false;
+  }, [moveKey]);
+
+  useEffect(() => {
+    if (hopBusy) hopSeenRef.current = true;
+  }, [hopBusy]);
+
+  useEffect(() => {
+    if (!landingHold) return;
+    if (hopBusy || holdHop || !hopSeenRef.current) return;
+    const t = window.setTimeout(() => setSettledMoveKey(moveKey), HOP_SETTLE_MS);
+    return () => window.clearTimeout(t);
+  }, [landingHold, hopBusy, holdHop, moveKey]);
+
+  useEffect(() => {
+    if (!landingHold || !state?.lastMove?.path.length) return;
+    const ms = DICE_FX_MS + state.lastMove.path.length * 160 + HOP_SETTLE_MS + 900;
+    const t = window.setTimeout(() => setSettledMoveKey(moveKey), ms);
+    return () => window.clearTimeout(t);
+  }, [landingHold, state?.lastMove, moveKey]);
 
   const lobbyToast = toast ? (
     <div className="toast global-toast" data-testid="toast">
@@ -259,10 +290,12 @@ export default function App() {
           onSelectTile={(id) => setSelectedTile((cur) => (cur === id ? null : id))}
           bubbles={bubblesMemo}
           holdHop={holdHop}
+          holdFloats={landingHold}
           cameraCmd={cameraCmd}
+          onHopBusy={setHopBusy}
         />
       </div>
-      <SpecialEffectOverlay state={state} />
+      <SpecialEffectOverlay state={state} holdLandingFx={landingHold} />
       <GameHud
         state={state}
         youId={youId}
@@ -270,6 +303,7 @@ export default function App() {
         selectedTile={selectedTile}
         toast={toast}
         diceFx={diceFx}
+        landingHold={landingHold}
         onMute={() => {
           const next = !muted;
           setMutedState(next);

@@ -15,10 +15,10 @@ import {
 } from "../../shared/constants";
 import { MarketIndexChart, StockSparkline, formatYuanPnl, pnlPct } from "./StockCharts";
 import { CARDS } from "../../shared/cards";
-import { REGIONS, TILES, tileById } from "../../shared/board";
+import { TILES, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
-import { computeCityToll } from "../../shared/tolls";
+import { computeCityToll, nightmarketRuleText } from "../../shared/tolls";
 import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
 
@@ -201,6 +201,7 @@ export function GameHud({
   selectedTile,
   toast,
   diceFx,
+  landingHold = false,
   onMute,
   onCamera,
   onRoll,
@@ -231,6 +232,7 @@ export function GameHud({
   selectedTile: number | null;
   toast: string;
   diceFx: { a: number; b: number; total: number } | null;
+  landingHold?: boolean;
   onMute: () => void;
   onCamera: (type: "fit" | "me" | "in" | "out") => void;
   onRoll: () => void;
@@ -290,7 +292,7 @@ export function GameHud({
   const landed = me ? tileById(me.position) : null;
   const promptKey = me && state.lastMove?.playerId === youId ? `${state.lastMove.to}-${state.round}-${state.turnIndex}` : null;
   const special = myTurn && landed ? SPECIAL_PROMPTS[landed.kind] : undefined;
-  const showSpecialPrompt = Boolean(special && promptKey && promptDismissed !== promptKey && panel === "none" && !diceFx);
+  const showSpecialPrompt = Boolean(special && promptKey && promptDismissed !== promptKey && panel === "none" && !diceFx && !landingHold);
   const openDrawer = (next: Panel) => {
     if (promptKey) setPromptDismissed(promptKey);
     setPanel(next);
@@ -319,6 +321,7 @@ export function GameHud({
       salesOpen &&
       me.lotteryPromptedRound !== state.round &&
       !diceFx &&
+      !landingHold &&
       panel === "none" &&
       state.turnPhase !== "awaitBuy" &&
       state.turnPhase !== "awaitBuild" &&
@@ -344,7 +347,7 @@ export function GameHud({
   }, [youId, state.players]);
 
   useEffect(() => {
-    if (!myTurn || !me || diceFx) return;
+    if (!myTurn || !me || diceFx || landingHold) return;
     if (state.lastMove?.playerId !== youId) return;
     if (tileById(me.position).kind !== "stock") return;
     if (state.turnPhase !== "postRoll") return;
@@ -353,7 +356,7 @@ export function GameHud({
     setStockAutoKey(key);
     setPromptDismissed(promptKey);
     setPanel("stock");
-  }, [myTurn, me, diceFx, state.lastMove, state.round, state.turnIndex, state.turnPhase, youId, stockAutoKey, promptKey]);
+  }, [myTurn, me, diceFx, landingHold, state.lastMove, state.round, state.turnIndex, state.turnPhase, youId, stockAutoKey, promptKey]);
 
   useEffect(() => {
     setBannerHidden(false);
@@ -445,7 +448,7 @@ export function GameHud({
         </button>
       ) : null}
 
-      {state.lastAction && !broadcastHidden ? (
+      {state.lastAction && !broadcastHidden && !landingHold ? (
         <button
           type="button"
           className="live-broadcast"
@@ -502,6 +505,15 @@ export function GameHud({
             </span>
           </div>
         ) : null}
+        {state.stockGodId ? (
+          <div className="stock-god-chip" data-testid="board-stock-god">
+            👑 股神 {state.players.find((p) => p.id === state.stockGodId)?.name ?? ""}
+          </div>
+        ) : (
+          <div className="stock-god-chip is-empty" data-testid="board-stock-god">
+            👑 股神虚位以待
+          </div>
+        )}
         <span className="sr-only" data-testid="jackpot-label">
           奖池 {state.lottery.jackpot.toLocaleString("zh-CN")}
         </span>
@@ -528,6 +540,7 @@ export function GameHud({
                 </i>
                 {p.name}
                 {p.id === youId ? "（你）" : ""}
+                {state.stockGodId === p.id ? <i className="stock-god-badge" data-testid={`stock-god-badge-${p.seat}`}>👑 股神</i> : null}
               </b>
               <span>{p.bankrupt ? "破产" : `${p.cash.toLocaleString("zh-CN")} 元`}</span>
               <small>身家 {p.netWorth.toLocaleString("zh-CN")}</small>
@@ -664,7 +677,7 @@ export function GameHud({
             {(me?.jailTurns ?? 0) > 0 ? "摇骰子出狱" : "掷骰子"}
           </button>
         ) : null}
-        {myTurn && state.turnPhase === "awaitBuy" && state.pending?.type === "buy" ? (
+        {myTurn && !landingHold && state.turnPhase === "awaitBuy" && state.pending?.type === "buy" ? (
           <div className="buy-box" data-testid="buy-prompt">
             <span>
               购买 {tileById(state.pending.tileId).name}？{state.pending.price} 元
@@ -677,12 +690,15 @@ export function GameHud({
             </button>
           </div>
         ) : null}
-        {myTurn && state.turnPhase === "awaitUpgrade" && state.pending?.type === "upgrade" ? (
+        {myTurn && !landingHold && state.turnPhase === "awaitUpgrade" && state.pending?.type === "upgrade" ? (
           <div className="upgrade-home-prompt" data-testid="upgrade-home-prompt">
             <b>
               回到自家 {tileById(state.pending.tileId).name} (Lv{state.pending.fromLevel})！花 ¥
               {state.pending.cost.toLocaleString("zh-CN")} 升级到 Lv{state.pending.toLevel}？
             </b>
+            {state.tiles[state.pending.tileId]?.propertyType === "nightmarket" ? (
+              <small data-testid="upgrade-nightmarket-rule">{nightmarketRuleText()}</small>
+            ) : null}
             <div className="row">
               <button
                 className="upgrade-cta"
@@ -697,7 +713,7 @@ export function GameHud({
             </div>
           </div>
         ) : null}
-        {myTurn && state.turnPhase === "postRoll" ? (
+        {myTurn && !landingHold && state.turnPhase === "postRoll" ? (
           <div className="turn-actions">
             <button className="primary big" data-testid="end-turn" onClick={onEndTurn}>
               结束回合
@@ -761,7 +777,7 @@ export function GameHud({
         />
       ) : null}
 
-      {myTurn && state.turnPhase === "awaitBuild" && buildTileId !== null ? (
+      {myTurn && !landingHold && state.turnPhase === "awaitBuild" && buildTileId !== null ? (
         <Sheet
           title={`选择 ${tileById(buildTileId).name} 的房产类型`}
           testId="build-picker"
@@ -791,6 +807,7 @@ export function GameHud({
                   </span>
                   <em>建造 ¥{cost.toLocaleString("zh-CN")}</em>
                   <small className="type-tag">{signature ? "城市限定" : pt.tag}</small>
+                  {pt.id === "nightmarket" ? <small data-testid="build-nightmarket-rule">{nightmarketRuleText()}</small> : null}
                 </button>
               );
             })}
@@ -800,7 +817,12 @@ export function GameHud({
             const picked = PROPERTY_TYPES.find((pt) => pt.id === pickedType);
             const sig = signatureOf(city);
             const previewTitle = pickedType === "signature" ? sig?.name ?? picked?.name ?? "城市限定" : picked?.name ?? "";
-            const previewDesc = pickedType === "signature" ? sig?.desc ?? picked?.desc ?? "" : picked?.desc ?? "";
+            const previewDesc =
+              pickedType === "signature"
+                ? sig?.desc ?? picked?.desc ?? ""
+                : pickedType === "nightmarket"
+                  ? nightmarketRuleText()
+                  : picked?.desc ?? "";
             const previewToll = computeCityToll(
               {
                 ...state,
@@ -925,6 +947,16 @@ export function GameHud({
 
       {panel === "stock" ? (
         <Sheet title={canTradeNow ? "📈 股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"} testId="stock-panel" wide onClose={closeDrawer}>
+          <div className="stock-god-bar" data-testid="stock-god-bar">
+            {state.stockGodId ? (
+              <>
+                👑 当前股神：{state.players.find((p) => p.id === state.stockGodId)?.name ?? "—"}（股市净赚 +¥
+                {Math.round(state.stockGodPnl ?? 0).toLocaleString("zh-CN")}）
+              </>
+            ) : (
+              <>👑 股神席位虚位以待</>
+            )}
+          </div>
           <MarketIndexChart history={state.marketHistory ?? [1000]} />
           {canTradeNow ? (
             <p className="sheet-hint" data-testid="stock-trade-open">
@@ -1119,6 +1151,7 @@ export function GameHud({
                   {avatarEmojiOf(p.avatar)}
                 </i>
                 {p.id === youId ? "我" : p.name}
+                {state.stockGodId === p.id ? <i className="stock-god-badge">👑 股神</i> : null}
               </button>
             ))}
           </div>
@@ -1136,12 +1169,6 @@ export function GameHud({
               机会卡 <b>{inspectPlayer.cards.length}</b> 张
             </span>
           </div>
-          {Object.values(REGIONS).map((r) => (
-            <div key={r.name} className="region-line">
-              <i style={{ background: r.color }} />
-              {r.name}
-            </div>
-          ))}
           <b>名下房产</b>
           {inspectCities.length === 0 ? <p className="empty-cards">暂无房产</p> : null}
           {inspectCities.map((t) => {
@@ -1378,6 +1405,12 @@ export function GameHud({
                   {info.def.price ? ` · 地价 ¥${info.def.price.toLocaleString("zh-CN")}` : ""}
                 </small>
                 <p>{info.rule}</p>
+                {info.def.kind === "city" ? (
+                  <p data-testid="tile-nightmarket-rule">🎡 夜市游乐场：{nightmarketRuleText()}</p>
+                ) : null}
+                {rt.propertyType === "nightmarket" ? (
+                  <p data-testid="tile-nightmarket-built">当前建筑夜市游乐场 · {nightmarketRuleText()}</p>
+                ) : null}
                 {info.def.kind === "city" && signatureOf(info.def.name) ? (
                   <p data-testid="tile-signature-desc">
                     {signatureOf(info.def.name)!.icon}

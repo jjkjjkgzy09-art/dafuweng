@@ -39,7 +39,7 @@ export const PROPERTY_TYPES: PropertyTypeDef[] = [
     id: "nightmarket",
     name: "夜市游乐场",
     icon: "🎡",
-    desc: "过路费随幸运骰剧烈波动，可能只要零头，也可能暴击清仓。",
+    desc: "幸运骰 1～6。16.7% 概率触发夜市暴击，过路费直接 ×2.8 倍；掷出 1 则 ×0.25；其余 ×(0.45+点数×0.28)。各等级暴击倍率相同。",
     tag: "租金波动",
     costMult: 1,
   },
