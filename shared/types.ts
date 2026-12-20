@@ -22,6 +22,7 @@ export type TileKind =
   | "swan"
   | "stock"
   | "lottery"
+  | "commerce"
   | "market"
   | "tax"
   | "hospital"
@@ -43,7 +44,15 @@ export type StockSymbol = "PANDA" | "HOTPOT" | "MILKTEA" | "SPACE" | "GOLD";
 
 export type GamePhase = "lobby" | "playing" | "ended";
 
-export type TurnPhase = "preRoll" | "awaitBuy" | "awaitBuild" | "awaitUpgrade" | "awaitPay" | "postRoll" | "ended";
+export type TurnPhase =
+  | "preRoll"
+  | "awaitBuy"
+  | "awaitBuild"
+  | "awaitUpgrade"
+  | "awaitPay"
+  | "awaitRailTransfer"
+  | "postRoll"
+  | "ended";
 
 export type PropertyKind =
   | "residential"
@@ -263,7 +272,13 @@ export interface PendingPay {
   creditorId: string | null;
 }
 
-export type PendingAction = PendingBuy | PendingBuild | PendingUpgrade | PendingPay | null;
+export interface PendingRailTransfer {
+  type: "railTransfer";
+  fromTileId: number;
+  destinations: number[];
+}
+
+export type PendingAction = PendingBuy | PendingBuild | PendingUpgrade | PendingPay | PendingRailTransfer | null;
 
 export interface GlobalEventState {
   id: string;
@@ -311,6 +326,8 @@ export interface GameState {
   upgradedThisTurn: boolean;
   blackMarketLandedThisTurn: boolean;
   blackMarketBuyLeft: number;
+  railTransferUsedThisTurn: boolean;
+  railLandedByMove: boolean;
   focusTileId: number | null;
   focusTileAt: number;
   stockGodId: string | null;

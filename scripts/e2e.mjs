@@ -198,15 +198,23 @@ try {
 
   let built = false;
   for (let step = 0; step < 120 && !built; step++) {
-    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count())
+    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count())
       ? a
       : b;
+    if (await page.getByTestId("rail-transfer-stay").count()) {
+      await page.getByTestId("rail-transfer-stay").click();
+      await page.waitForTimeout(300);
+      continue;
+    }
     if (await page.getByTestId("buy-city").count()) {
       await shot(page, "buy_city_prompt.png");
       const buyText = await page.getByTestId("buy-prompt").innerText();
       await page.getByTestId("buy-city").click();
       if (buyText.includes("站")) {
         await page.waitForTimeout(400);
+        if (await page.getByTestId("rail-transfer-stay").count()) {
+          await page.getByTestId("rail-transfer-stay").click();
+        }
         continue;
       }
       await page.getByTestId("build-picker").waitFor({ timeout: 8000 });

@@ -1,6 +1,7 @@
 import { BOARD_SIZE, MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
 import { TILES, tileById } from "../shared/board";
 import { buildCost, propertyCurrentValue } from "../shared/properties";
+import { RAIL_PRICE, railTollForOwner, tileAssetPrice } from "../shared/rails";
 import type { CardId, GameState, PlayerState, PropertyKind } from "../shared/types";
 import {
   actionBuy,
@@ -9,6 +10,7 @@ import {
   actionEndTurn,
   actionLottery,
   actionLotterySkip,
+  actionRailTransfer,
   actionRoll,
   actionSkipBuild,
   actionSkipUpgrade,
@@ -73,7 +75,7 @@ function tryUseCard(state: GameState, me: PlayerState) {
   if (cards.includes("forcebuy") && me.cash > 5000) {
     const target = TILES.find((t) => {
       const rt = state.tiles[t.id]!;
-      const price = propertyCurrentValue(t.name, t.price ?? 2200, rt.level, rt.propertyType);
+      const price = propertyCurrentValue(t.name, tileAssetPrice(t.kind, t.price), rt.level, rt.propertyType);
       return (t.kind === "city" || t.kind === "rail") && rt.ownerId && rt.ownerId !== me.id && me.cash > price + 2000;
     });
     if (target && tryCard("forcebuy", { tileId: target.id })) return;
@@ -118,6 +120,23 @@ function tryStockTrade(state: GameState, me: PlayerState) {
   }
 }
 
+function pickAiRailTransfer(state: GameState, me: PlayerState, destinations: number[]): number | null {
+  const affordable = destinations.find((id) => {
+    const rt = state.tiles[id]!;
+    return !rt.ownerId && me.cash >= RAIL_PRICE + 2200;
+  });
+  if (affordable !== undefined) return affordable;
+  const own = destinations.find((id) => state.tiles[id]!.ownerId === me.id);
+  if (own !== undefined) return own;
+  const safe = destinations.find((id) => {
+    const rt = state.tiles[id]!;
+    if (!rt.ownerId || rt.ownerId === me.id || rt.mortgaged) return true;
+    return me.cash > railTollForOwner(state, rt.ownerId) + 2500;
+  });
+  if (safe !== undefined && Math.random() < 0.35) return safe;
+  return null;
+}
+
 function tryUpgrade(state: GameState, me: PlayerState) {
   const tileId = me.position;
   const def = TILES[tileId];
@@ -150,6 +169,12 @@ export function runAiTurn(state: GameState): boolean {
     const price = state.pending.price;
     const accept = me.cash >= price + 2200;
     actionBuy(state, me.id, accept);
+    return true;
+  }
+
+  if (state.turnPhase === "awaitRailTransfer" && state.pending?.type === "railTransfer") {
+    const dest = pickAiRailTransfer(state, me, state.pending.destinations);
+    actionRailTransfer(state, me.id, dest);
     return true;
   }
 
@@ -193,6 +218,10 @@ export function autoHumanTimeout(state: GameState): boolean {
   if (!me || me.isBot) return false;
   if (state.turnPhase === "awaitBuy") {
     actionBuy(state, me.id, false);
+    return true;
+  }
+  if (state.turnPhase === "awaitRailTransfer") {
+    actionRailTransfer(state, me.id, null);
     return true;
   }
   if (state.turnPhase === "awaitBuild") {

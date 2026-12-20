@@ -843,6 +843,7 @@ export function specialIconName(kind: TileKind): string {
   if (kind === "rest") return "parking";
   if (kind === "market") return "blackmarket";
   if (kind === "swan") return "event";
+  if (kind === "commerce") return "chance";
   return kind;
 }
 

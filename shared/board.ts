@@ -81,12 +81,20 @@ function stock(id: number): TileDef {
   return special(id, "股市", "📈股市", "stock", "#fa5252");
 }
 
+function rail(id: number, name: string, short: string): TileDef {
+  return { id, name, short, kind: "rail", color: "#845ef7", price: 2200 };
+}
+
+function commerce(id: number): TileDef {
+  return special(id, "商业风云", "💼风云", "commerce", "#e67700");
+}
+
 export const TILES: TileDef[] = [
   special(0, "起点", "🏁起点", "start", "#ff8fab"),
   city(1, "北京", "jingjinji"),
   special(2, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
   city(3, "天津", "jingjinji"),
-  special(4, "北京南站", "🚄京南", "rail", "#845ef7"),
+  rail(4, "北京南站", "🚄京南"),
   city(5, "保定", "jingjinji"),
   stock(6),
   city(7, "哈尔滨", "dongbei"),
@@ -98,9 +106,9 @@ export const TILES: TileDef[] = [
   city(13, "青岛", "haibin"),
   city(14, "厦门", "haibin"),
   special(15, "监狱", "⛓️监狱", "jail", "#868e96"),
-  stock(16),
+  commerce(16),
   city(17, "牡丹江", "dongbei"),
-  special(18, "上海虹桥站", "🚄虹桥", "rail", "#845ef7"),
+  rail(18, "上海虹桥站", "🚄虹桥"),
   city(19, "台北", "haibin"),
   city(20, "上海", "yangtze"),
   special(21, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
@@ -110,33 +118,33 @@ export const TILES: TileDef[] = [
   city(25, "苏州", "yangtze"),
   stock(26),
   city(27, "多伦多", "overseas"),
-  special(28, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
+  commerce(28),
   city(29, "东京", "overseas"),
   special(30, "收费停车区", "🅿️停车区", "rest", "#20c997"),
   city(31, "纽约", "overseas"),
-  special(32, "广州南站", "🚄广南", "rail", "#845ef7"),
+  rail(32, "广州南站", "🚄广南"),
   city(33, "墨尔本", "overseas"),
   city(34, "深圳", "gba"),
   city(35, "广州", "gba"),
-  stock(36),
+  commerce(36),
   city(37, "香港", "gba"),
   special(38, "黑市道具店", "🛒黑市", "market", "#495057"),
   city(39, "澳门", "gba"),
   city(40, "武汉", "huazhong"),
-  special(41, "超级彩票站", "🎟️彩票", "lottery", "#fab005"),
+  commerce(41),
   city(42, "长沙", "huazhong"),
   city(43, "郑州", "huazhong"),
   special(44, "全服大事件", "⚡大事件", "swan", "#212529"),
   special(45, "医院", "🏥医院", "hospital", "#ff6b6b"),
   stock(46),
   city(47, "西安", "xibei"),
-  special(48, "成都东站", "🚄成东", "rail", "#845ef7"),
+  commerce(48),
   city(49, "兰州", "xibei"),
   city(50, "乌鲁木齐", "xibei"),
   special(51, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
   city(52, "成都", "chuanyu"),
   city(53, "重庆", "chuanyu"),
-  special(54, "全服大事件", "⚡大事件", "swan", "#212529"),
+  commerce(54),
   city(55, "昆明", "xinan"),
   stock(56),
   city(57, "桂林", "xinan"),
@@ -193,7 +201,7 @@ export function isStockTile(index: number): boolean {
   return tileById(index).kind === "stock";
 }
 
-/** 非城市、非四角的特殊事件格：奇遇 / 大事件 / 股市 / 黑市 / 税务 / 彩票 / 高铁。 */
+/** 非城市、非四角的特殊事件格：奇遇 / 大事件 / 股市 / 黑市 / 税务 / 商业风云 / 高铁。 */
 export function isSpecialEventTile(index: number): boolean {
   const def = tileById(index);
   return def.kind !== "city" && !isCorner(index);

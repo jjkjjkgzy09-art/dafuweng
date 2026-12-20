@@ -548,6 +548,8 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .panel-btns { justify-content: center; }
 .panel-btns button { min-width: 64px; }
 .buy-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.rail-transfer-box { flex-direction: column; }
+.rail-transfer-box small { font-size: 12px; opacity: 0.86; text-align: center; }
 .taunt-bar {
   position: absolute;
   left: calc(10px + var(--safe-left));

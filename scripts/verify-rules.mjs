@@ -11,8 +11,9 @@ import {
   STARTING_CARDS,
   lotterySalesOpen,
 } from "../shared/constants.ts";
-import { CORNER_TILES, SIDE_TILES, STOCK_TILE_IDS, TILES, cityTileByName, isCorner, isSpecialEventTile, tileById } from "../shared/board.ts";
+import { CORNER_TILES, RAIL_IDS, SIDE_TILES, STOCK_TILE_IDS, TILES, cityTileByName, isCorner, isSpecialEventTile, tileById } from "../shared/board.ts";
 import { SIGNATURES, propertyCurrentValue } from "../shared/properties.ts";
+import { RAIL_PRICE, chainedRailToll, currentRailToll, railTollRuleText, tileAssetPrice } from "../shared/rails.ts";
 import { MARKET_INDEX_BASE, isStockSellHype, marketIndexOf, pickStockGod, playerStockNetPnl } from "../shared/stocks.ts";
 import { computeCityToll, nightmarketCritLabel, nightmarketRuleText, NIGHTMARKET_CRIT_MULT } from "../shared/tolls.ts";
 import { GLOBAL_EVENT_CARDS } from "../shared/events.ts";
@@ -23,6 +24,8 @@ import {
   actionEndGame,
   actionEndTurn,
   actionLottery,
+  actionMortgage,
+  actionRailTransfer,
   actionRoll,
   actionSkipBuild,
   actionStock,
@@ -32,7 +35,9 @@ import {
   createLobbyState,
   drawLotteryNumbers,
   makePlayer,
+  railToll,
   refreshNetWorth,
+  snapshot,
   startGame,
 } from "../server/game.ts";
 
@@ -72,10 +77,50 @@ for (const [city, desc] of Object.entries(newCities)) {
   assert(SIGNATURES[city].desc === desc, `${city} signature desc mismatch: ${SIGNATURES[city].desc}`);
 }
 assert(TILES.some((t) => t.region === "overseas" && t.name === "东京"), "overseas region missing");
-assert(TILES.filter((t) => t.kind === "stock").length === 6, `expected 6 stock tiles, got ${TILES.filter((t) => t.kind === "stock").length}`);
-assert(STOCK_TILE_IDS.length === 6, "STOCK_TILE_IDS must list 6 tiles");
-const stockGaps = STOCK_TILE_IDS.map((id, i) => (STOCK_TILE_IDS[(i + 1) % 6] - id + BOARD_SIZE) % BOARD_SIZE);
-assert(stockGaps.every((g) => g === 10), `stock tiles must be evenly spaced by 10, got ${stockGaps}`);
+const CITY_PRICES = {
+  北京: 3800, 天津: 2200, 保定: 1700, 上海: 4000, 杭州: 2800, 南京: 2600, 苏州: 2400,
+  深圳: 3900, 广州: 3400, 香港: 4200, 澳门: 3000, 成都: 2700, 重庆: 2500, 哈尔滨: 1800,
+  沈阳: 1900, 大连: 2100, 牡丹江: 1650, 威海: 2000, 武汉: 2600, 长沙: 2200, 郑州: 2000,
+  西安: 2300, 兰州: 1500, 乌鲁木齐: 1700, 厦门: 2400, 青岛: 2300, 台北: 2800, 昆明: 1900,
+  三亚: 2600, 桂林: 1900, 拉萨: 1700, 多伦多: 3600, 东京: 4100, 纽约: 4400, 墨尔本: 3500,
+};
+assert(TILES.filter((t) => t.kind === "city").length === 35, `expected 35 cities, got ${TILES.filter((t) => t.kind === "city").length}`);
+for (const [name, price] of Object.entries(CITY_PRICES)) {
+  const tile = cityTileByName(name);
+  assert(tile, `missing city ${name}`);
+  assert(tile.price === price, `${name} price changed: ${tile.price} != ${price}`);
+  assert(SIGNATURES[name], `missing signature for ${name}`);
+}
+assert(TILES.filter((t) => t.kind === "stock").length === 4, `expected 4 stock tiles, got ${TILES.filter((t) => t.kind === "stock").length}`);
+assert(STOCK_TILE_IDS.length === 4, "STOCK_TILE_IDS must list 4 tiles");
+assert(TILES.filter((t) => t.kind === "rail").length === 3, `expected 3 rail tiles, got ${TILES.filter((t) => t.kind === "rail").length}`);
+assert(RAIL_IDS.length === 3, "RAIL_IDS must list 3 tiles");
+assert(tileById(RAIL_IDS[0]).name === "北京南站" || TILES.some((t) => t.kind === "rail" && t.name === "北京南站"), "北京南站 missing");
+assert(TILES.some((t) => t.kind === "rail" && t.name === "上海虹桥站"), "上海虹桥站 missing");
+assert(TILES.some((t) => t.kind === "rail" && t.name === "广州南站"), "广州南站 missing");
+assert(!TILES.some((t) => t.name === "成都东站"), "成都东站 must be removed");
+assert(TILES.filter((t) => t.kind === "chance").length === 3, `expected 3 chance tiles, got ${TILES.filter((t) => t.kind === "chance").length}`);
+assert(TILES.filter((t) => t.kind === "swan").length === 2, `expected 2 event tiles, got ${TILES.filter((t) => t.kind === "swan").length}`);
+assert(TILES.filter((t) => t.kind === "lottery").length === 0, `expected 0 lottery board tiles, got ${TILES.filter((t) => t.kind === "lottery").length}`);
+assert(TILES.filter((t) => t.kind === "commerce").length === 6, `expected 6 commerce tiles, got ${TILES.filter((t) => t.kind === "commerce").length}`);
+assert(TILES.filter((t) => t.kind === "market").length === 2, `expected 2 market tiles, got ${TILES.filter((t) => t.kind === "market").length}`);
+assert(TILES.filter((t) => t.kind === "start").length === 1, "start tile count");
+assert(TILES.filter((t) => t.kind === "jail").length === 1, "jail tile count");
+assert(TILES.filter((t) => t.kind === "rest").length === 1, "parking tile count");
+assert(TILES.filter((t) => t.kind === "hospital").length === 1, "hospital tile count");
+assert(TILES.filter((t) => t.kind === "tax").length === 1, "tax tile count");
+assert(35 + 4 + 3 + 3 + 2 + 0 + 6 + 2 + 5 === 60, "tile count formula must equal 60");
+assert(TILES.length === 60, "board must stay 60 tiles");
+const commerceRule = tileRuleText(TILES.find((t) => t.kind === "commerce"));
+assert(commerceRule.includes("1–3") && commerceRule.includes("4–6"), `commerce rule missing dice split: ${commerceRule}`);
+assert(commerceRule.includes("商业危机") && commerceRule.includes("商业机遇"), `commerce rule missing event types: ${commerceRule}`);
+for (const rail of TILES.filter((t) => t.kind === "rail")) {
+  assert(rail.price === RAIL_PRICE, `${rail.name} price ${rail.price} != ${RAIL_PRICE}`);
+  assert(tileAssetPrice(rail.kind, rail.price) === RAIL_PRICE, `${rail.name} asset price mismatch`);
+}
+assert(chainedRailToll(1) === 400 && chainedRailToll(2) === 1600 && chainedRailToll(3) === 3600, "chained rail toll table mismatch");
+assert(chainedRailToll(2, true) === 3200, "travel boost must double chained rail toll");
+assert(railTollRuleText().includes("1,600") || railTollRuleText().includes("1600"), `rail toll rule missing chained amounts: ${railTollRuleText()}`);
 
 const specialIds = TILES.filter((t) => isSpecialEventTile(t.id)).map((t) => t.id);
 assert(specialIds.length === 21, `expected 21 special event tiles, got ${specialIds.length}`);
@@ -426,5 +471,164 @@ const normal = computeCityToll(nightState, hangzhou.id, visitor, true);
 Math.random = originalRandom2;
 assert(normal.critMult === null, "non-crit nightmarket roll should not mark crit");
 assert(normal.note.includes("夜市幸运骰"), `normal nightmarket note mismatch: ${normal.note}`);
+
+function startSix(code) {
+  const s = createLobbyState(code, `${code}-0`);
+  for (let i = 0; i < 6; i++) s.players.push(makePlayer(`${code}-${i}`, `测试${i}`, "panda", i, i === 0, i > 0));
+  assert(!startGame(s), `${code} should start`);
+  s.turnIndex = 0;
+  s.turnPhase = "preRoll";
+  s.players[0].jailTurns = 0;
+  s.players[0].hospitalTurns = 0;
+  return s;
+}
+
+function rollExact(state, player, from, d1, d2) {
+  player.position = from;
+  player.cash = Math.max(player.cash, 30000);
+  state.turnIndex = player.seat;
+  state.turnPhase = "preRoll";
+  state.pending = null;
+  const original = Math.random;
+  const seq = [(d1 - 1) / 6 + 0.01, (d2 - 1) / 6 + 0.01];
+  let i = 0;
+  Math.random = () => seq[Math.min(i++, seq.length - 1)];
+  const err = actionRoll(state, player.id);
+  Math.random = original;
+  return err;
+}
+
+const lotteryLoop = startSix("LOT3");
+assert(TILES.every((t) => t.kind !== "lottery"), "lottery board tiles must stay removed");
+for (let round = 1; round <= 2; round++) {
+  for (let i = 0; i < 6; i++) {
+    lotteryLoop.turnIndex = i;
+    lotteryLoop.turnPhase = "postRoll";
+    lotteryLoop.pending = null;
+    assert(actionEndTurn(lotteryLoop, lotteryLoop.players[i].id) === null, `end turn round ${round} player ${i}`);
+  }
+}
+assert(lotteryLoop.round === 3, `expected round 3 after two full loops, got ${lotteryLoop.round}`);
+assert(lotteryLoop.lotteryHistory.length >= 1, "lottery must still draw on round 3 with 0 board tiles");
+assert((lotteryLoop.lottery.lastWinningNumbers ?? []).length === 4, "round 3 lottery draw must produce 4 numbers");
+assert(lotteryLoop.lottery.jackpot >= 3000, "jackpot rollover/base must remain after empty draw");
+lotteryLoop.round = 3;
+lotteryLoop.players[0].lotteryPromptedRound = 0;
+assert(actionLottery(lotteryLoop, lotteryLoop.players[0].id, 6) === null, "lottery buy must still work on round 3 without board tiles");
+
+const commerceState = startSix("COM1");
+const commercePlayer = commerceState.players[0];
+assert(rollExact(commerceState, commercePlayer, 14, 1, 1) === null, "roll onto commerce should succeed");
+assert(commercePlayer.position === 16, `expected commerce tile 16, got ${commercePlayer.position}`);
+assert(tileById(16).kind === "commerce", "tile 16 must be commerce");
+assert(commerceState.turnPhase === "postRoll", `commerce landing must not stall, got ${commerceState.turnPhase}`);
+assert(String(commerceState.lastAction?.title ?? "").includes("商业风云") || commerceState.log.some((l) => l.text.includes("商业风云")), "commerce landing must notify");
+
+const stayState = startSix("RAIL1");
+const stayPlayer = stayState.players[0];
+assert(rollExact(stayState, stayPlayer, 0, 2, 2) === null, "roll onto 北京南站 should succeed");
+assert(stayPlayer.position === 4, `expected rail tile 4, got ${stayPlayer.position}`);
+assert(stayState.turnPhase === "awaitBuy", `unowned rail should prompt buy, got ${stayState.turnPhase}`);
+assert(stayState.pending?.price === RAIL_PRICE, `rail buy price ${stayState.pending?.price} != ${RAIL_PRICE}`);
+assert(actionBuy(stayState, stayPlayer.id, false) === null, "skip rail buy should succeed");
+assert(stayState.turnPhase === "awaitRailTransfer", `after rail settlement should offer transfer, got ${stayState.turnPhase}`);
+const staySnap = snapshot(stayState);
+assert(staySnap.pending?.type === "railTransfer", "reconnect snapshot must keep rail transfer pending");
+assert(staySnap.turnPhase === "awaitRailTransfer", "reconnect snapshot must keep awaitRailTransfer");
+assert(staySnap.railLandedByMove === true, "reconnect snapshot must keep railLandedByMove");
+assert(actionRailTransfer(stayState, stayPlayer.id, null) === null, "stay at current rail should succeed");
+assert(stayPlayer.position === 4, "stay must keep current station");
+assert(stayState.turnPhase === "postRoll", `stay should finish into postRoll, got ${stayState.turnPhase}`);
+assert(stayState.pending === null, "stay must clear transfer pending");
+
+const buyDest = startSix("RAIL2");
+const buyerRail = buyDest.players[0];
+assert(rollExact(buyDest, buyerRail, 0, 2, 2) === null, "roll to rail for transfer-buy");
+assert(actionBuy(buyDest, buyerRail.id, false) === null, "skip first rail buy");
+assert(actionRailTransfer(buyDest, buyerRail.id, 18) === null, "transfer to unowned 上海虹桥站 should succeed");
+assert(buyerRail.position === 18, `transfer should arrive at 18, got ${buyerRail.position}`);
+assert(buyDest.turnPhase === "awaitBuy", `unowned destination should prompt buy, got ${buyDest.turnPhase}`);
+assert(buyDest.pending?.tileId === 18, "destination buy tile mismatch");
+assert(actionBuy(buyDest, buyerRail.id, true) === null, "buy destination rail should succeed");
+assert(buyDest.tiles[18].ownerId === buyerRail.id, "destination rail ownership missing");
+assert(buyDest.turnPhase !== "awaitRailTransfer", "destination arrival must not offer a second transfer");
+assert(buyDest.railTransferUsedThisTurn === true, "transfer flag must stay used after destination buy");
+assert(actionRailTransfer(buyDest, buyerRail.id, 32) !== null, "second transfer in the same turn must fail");
+
+const enemyState = startSix("RAIL3");
+const rider = enemyState.players[0];
+const railOwner = enemyState.players[1];
+enemyState.tiles[18].ownerId = railOwner.id;
+enemyState.tiles[32].ownerId = railOwner.id;
+assert(railToll(enemyState, railOwner.id) === 1600, `owner with 2 rails should charge 1600, got ${railToll(enemyState, railOwner.id)}`);
+assert(currentRailToll(enemyState, 18) === 1600, "current rail toll helper mismatch");
+assert(rollExact(enemyState, rider, 0, 2, 2) === null, "roll to first rail for enemy transfer");
+assert(actionBuy(enemyState, rider.id, false) === null, "skip first rail");
+const riderCash = rider.cash;
+const ownerCash = railOwner.cash;
+assert(actionRailTransfer(enemyState, rider.id, 18) === null, "transfer to enemy rail should succeed");
+assert(rider.cash === riderCash - 1600, `enemy chained toll expected 1600, cash ${rider.cash} from ${riderCash}`);
+assert(railOwner.cash === ownerCash + 1600, "owner should receive chained rail toll");
+assert(enemyState.turnPhase !== "awaitRailTransfer", "enemy destination must not reopen transfer");
+
+const selfState = startSix("RAIL4");
+const selfRider = selfState.players[0];
+selfState.tiles[18].ownerId = selfRider.id;
+assert(rollExact(selfState, selfRider, 0, 2, 2) === null, "roll to rail for self transfer");
+assert(actionBuy(selfState, selfRider.id, false) === null, "skip first rail before self transfer");
+const selfCash = selfRider.cash;
+assert(actionRailTransfer(selfState, selfRider.id, 18) === null, "transfer to own rail should succeed");
+assert(selfRider.cash === selfCash, "own destination rail must charge ¥0");
+assert(selfState.turnPhase === "postRoll", "self destination should end in postRoll");
+
+const mortState = startSix("RAIL5");
+const mortRider = mortState.players[0];
+const mortOwner = mortState.players[1];
+mortState.tiles[18].ownerId = mortOwner.id;
+mortState.tiles[18].mortgaged = true;
+assert(currentRailToll(mortState, 18) === 0, "mortgaged rail current toll must be 0");
+assert(rollExact(mortState, mortRider, 0, 2, 2) === null, "roll to rail for mortgaged transfer");
+assert(actionBuy(mortState, mortRider.id, false) === null, "skip first rail before mortgaged transfer");
+const mortCash = mortRider.cash;
+assert(actionRailTransfer(mortState, mortRider.id, 18) === null, "transfer to mortgaged rail should succeed");
+assert(mortRider.cash === mortCash, "mortgaged destination must charge ¥0");
+
+const salaryState = startSix("RAIL6");
+const salaryPlayer = salaryState.players[0];
+salaryState.tiles[32].ownerId = salaryPlayer.id;
+assert(rollExact(salaryState, salaryPlayer, 28, 2, 2) === null, "roll onto 广州南站");
+assert(salaryPlayer.position === 32, `expected 广州南站, got ${salaryPlayer.position}`);
+assert(salaryState.turnPhase === "awaitRailTransfer", "own rail landing should offer transfer");
+const salaryCash = salaryPlayer.cash;
+salaryState.tiles[10].trap = "bomb";
+salaryState.tiles[10].trapOwnerId = salaryState.players[1].id;
+assert(actionRailTransfer(salaryState, salaryPlayer.id, 4) === null, "transfer across start should succeed");
+assert(salaryPlayer.position === 4, "transfer must land on destination rail");
+assert(salaryPlayer.cash === salaryCash, "transfer must not pay passing-start salary or intermediate fees");
+assert(salaryPlayer.hospitalTurns === 0, "transfer must not trigger intermediate bomb");
+assert(salaryState.tiles[10].trap === "bomb", "intermediate bomb must remain untriggered");
+assert(salaryState.turnPhase === "awaitBuy", "unowned destination after transfer should prompt buy");
+assert(actionBuy(salaryState, salaryPlayer.id, false) === null, "skip destination buy");
+assert(salaryState.turnPhase !== "awaitRailTransfer", "no second transfer after destination settlement");
+
+const valueState = startSix("RAIL7");
+const valuePlayer = valueState.players[0];
+assert(rollExact(valueState, valuePlayer, 0, 2, 2) === null, "roll to rail for valuation");
+const cashBeforeRailBuy = valuePlayer.cash;
+assert(actionBuy(valueState, valuePlayer.id, true) === null, "buy rail at listed price");
+assert(valueState.turnPhase === "awaitRailTransfer", "after buying rail should offer transfer");
+assert(actionRailTransfer(valueState, valuePlayer.id, null) === null, "stay after buying rail");
+refreshNetWorth(valueState);
+assert(valuePlayer.cash === cashBeforeRailBuy - RAIL_PRICE, `rail purchase cash mismatch: ${valuePlayer.cash}`);
+assert(valuePlayer.netWorth === cashBeforeRailBuy, `rail valuation must use purchase price, netWorth=${valuePlayer.netWorth}`);
+const cashBeforeMortgage = valuePlayer.cash;
+const worthBeforeMortgage = valuePlayer.netWorth;
+assert(actionMortgage(valueState, valuePlayer.id, 4, true) === null, "mortgage rail should succeed");
+assert(valuePlayer.cash === cashBeforeMortgage + RAIL_PRICE * 0.5, `mortgage payout must be 50% of ${RAIL_PRICE}`);
+refreshNetWorth(valueState);
+assert(valuePlayer.netWorth === worthBeforeMortgage, `mortgaged rail valuation mismatch, netWorth=${valuePlayer.netWorth}`);
+const redeemCost = Math.round(RAIL_PRICE * 0.5 * 1.1);
+assert(actionMortgage(valueState, valuePlayer.id, 4, false) === null, "redeem rail should succeed");
+assert(valuePlayer.cash === cashBeforeMortgage + RAIL_PRICE * 0.5 - redeemCost, "redeem cost must use rail purchase base");
 
 console.log("VERIFY RULES OK");
