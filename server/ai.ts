@@ -1,11 +1,14 @@
 import { BOARD_SIZE, MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
 import { TILES, tileById } from "../shared/board";
+import { discountedUpgradeCost } from "../shared/commerce";
+import { computeCityToll } from "../shared/tolls";
 import { buildCost, propertyCurrentValue } from "../shared/properties";
 import { RAIL_PRICE, railTollForOwner, tileAssetPrice } from "../shared/rails";
 import type { CardId, GameState, PlayerState, PropertyKind } from "../shared/types";
 import {
   actionBuy,
   actionBuyCard,
+  actionCommerceSelect,
   canBuyBlackMarketCard,
   actionEndTurn,
   actionLottery,
@@ -90,8 +93,8 @@ function tryUseCard(state: GameState, me: PlayerState) {
   if (cards.includes("remote")) {
     if (tryCard("remote", { dice: 1 + Math.floor(Math.random() * 6) })) return;
   }
-  if (cards.includes("scapegoat") && Math.random() < 0.35) {
-    tryCard("scapegoat", {});
+  if (cards.includes("scapegoat") && rival && Math.random() < 0.35) {
+    tryCard("scapegoat", { targetId: rival.id });
   }
 }
 
@@ -123,6 +126,11 @@ function tryStockTrade(state: GameState, me: PlayerState) {
   }
 }
 
+function pickAiCommerceProperty(state: GameState, me: PlayerState, tileIds: number[]): number {
+  const ranked = [...tileIds].sort((a, b) => computeCityToll(state, b, null, false).toll - computeCityToll(state, a, null, false).toll);
+  return ranked[0] ?? tileIds[0]!;
+}
+
 function pickAiRailTransfer(state: GameState, me: PlayerState, destinations: number[]): number | null {
   const affordable = destinations.find((id) => {
     const rt = state.tiles[id]!;
@@ -146,7 +154,7 @@ function tryUpgrade(state: GameState, me: PlayerState) {
   const rt = state.tiles[tileId];
   if (!def || def.kind !== "city" || !rt || rt.ownerId !== me.id || rt.mortgaged || rt.level >= 4) return;
   const kind = rt.propertyType ?? pickBuildType(state, me, tileId);
-  const cost = buildCost(rt.level + 1, kind, def.name);
+  const cost = discountedUpgradeCost(buildCost(rt.level + 1, kind, def.name), Boolean(me.commerce?.upgradeDiscount));
   if (me.cash > cost + 2800) {
     actionUpgrade(state, me.id, tileId, rt.level <= 0 ? kind : undefined);
   }
@@ -195,10 +203,16 @@ export function runAiTurn(state: GameState): boolean {
     return true;
   }
 
+  if (state.turnPhase === "awaitCommerceSelect" && state.pending?.type === "commerceSelect") {
+    const tileId = pickAiCommerceProperty(state, me, state.pending.tileIds);
+    actionCommerceSelect(state, me.id, tileId);
+    return true;
+  }
+
   if (state.turnPhase === "awaitBuild" && state.pending?.type === "build") {
     const tileId = state.pending.tileId;
     const kind = pickBuildType(state, me, tileId);
-    const cost = buildCost(1, kind, tileById(tileId).name);
+    const cost = discountedUpgradeCost(buildCost(1, kind, tileById(tileId).name), Boolean(me.commerce?.upgradeDiscount));
     if (!state.upgradedThisTurn && me.cash >= cost + 1800) actionUpgrade(state, me.id, tileId, kind);
     else actionSkipBuild(state, me.id);
     return true;
@@ -240,6 +254,11 @@ export function autoHumanTimeout(state: GameState): boolean {
   }
   if (state.turnPhase === "awaitRailTransfer") {
     actionRailTransfer(state, me.id, null);
+    return true;
+  }
+  if (state.turnPhase === "awaitCommerceSelect" && state.pending?.type === "commerceSelect") {
+    const tileId = pickAiCommerceProperty(state, me, state.pending.tileIds);
+    actionCommerceSelect(state, me.id, tileId);
     return true;
   }
   if (state.turnPhase === "awaitBuild") {

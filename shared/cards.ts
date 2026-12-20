@@ -86,7 +86,7 @@ export const CARDS: Record<CardId, CardDef> = {
   scapegoat: {
     id: "scapegoat",
     name: "嫁祸卡",
-    desc: "将下一次负面效果或住院转嫁给指定对手。",
+    desc: "指定一名对手。你下一次本应住院的效果转嫁给该对手，使用一次后消失。金钱损失仍由你自己承担。",
     icon: "🐐",
     needsTarget: true,
     needsTile: false,

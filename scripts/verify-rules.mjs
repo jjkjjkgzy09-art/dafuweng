@@ -19,8 +19,18 @@ import { computeCityToll, nightmarketCritLabel, nightmarketRuleText, NIGHTMARKET
 import { GLOBAL_EVENT_CARDS } from "../shared/events.ts";
 import { tileRuleText } from "../shared/tileInfo.ts";
 import {
+  applyCommerceTollAdjustments,
+  cashPercentDelta,
+  commercePoolOfDie,
+  eligibleCommerceEvents,
+  forcedSellShares,
+} from "../shared/commerce.ts";
+import { buildCost } from "../shared/properties.ts";
+import { CARDS } from "../shared/cards.ts";
+import {
   actionBuy,
   actionBuyCard,
+  actionCommerceSelect,
   actionEndGame,
   actionEndTurn,
   actionLottery,
@@ -28,10 +38,14 @@ import {
   actionRailTransfer,
   actionRoll,
   actionSkipBuild,
+  actionSkipUpgrade,
   actionStock,
   actionStockConfirm,
   actionUpgrade,
   actionUseCard,
+  applyCommerceEventById,
+  cityToll,
+  resolveCommerceLanding,
   canBuyBlackMarketCard,
   canTradeStocks,
   createLobbyState,
@@ -120,6 +134,13 @@ assert(TILES.length === 60, "board must stay 60 tiles");
 const commerceRule = tileRuleText(TILES.find((t) => t.kind === "commerce"));
 assert(commerceRule.includes("1–3") && commerceRule.includes("4–6"), `commerce rule missing dice split: ${commerceRule}`);
 assert(commerceRule.includes("商业危机") && commerceRule.includes("商业机遇"), `commerce rule missing event types: ${commerceRule}`);
+assert(CARDS.scapegoat.needsTarget === true, "scapegoat card must require a designated opponent");
+assert(CARDS.scapegoat.desc.includes("住院") && CARDS.scapegoat.desc.includes("金钱损失"), `scapegoat copy mismatch: ${CARDS.scapegoat.desc}`);
+assert(commercePoolOfDie(1) === "crisis" && commercePoolOfDie(3) === "crisis", "dice 1-3 must route to crisis pool");
+assert(commercePoolOfDie(4) === "opportunity" && commercePoolOfDie(6) === "opportunity", "dice 4-6 must route to opportunity pool");
+assert(cashPercentDelta(10000) === 500, "5% of 10000 should be 500");
+assert(cashPercentDelta(40000) === 1200, "5% cash events must cap at 1200");
+assert(forcedSellShares(1) === 1 && forcedSellShares(20) === 1 && forcedSellShares(21) === 2, "forced sell must ceil 5% with min 1");
 for (const rail of TILES.filter((t) => t.kind === "rail")) {
   assert(rail.price === RAIL_PRICE, `${rail.name} price ${rail.price} != ${RAIL_PRICE}`);
   assert(tileAssetPrice(rail.kind, rail.price) === RAIL_PRICE, `${rail.name} asset price mismatch`);
@@ -544,8 +565,12 @@ const commercePlayer = commerceState.players[0];
 assert(rollExact(commerceState, commercePlayer, 14, 1, 1) === null, "roll onto commerce should succeed");
 assert(commercePlayer.position === 16, `expected commerce tile 16, got ${commercePlayer.position}`);
 assert(tileById(16).kind === "commerce", "tile 16 must be commerce");
-assert(commerceState.turnPhase === "postRoll", `commerce landing must not stall, got ${commerceState.turnPhase}`);
+assert(
+  commerceState.turnPhase === "postRoll" || commerceState.turnPhase === "awaitCommerceSelect",
+  `commerce landing must resolve or wait for 网红探店 selection, got ${commerceState.turnPhase}`,
+);
 assert(String(commerceState.lastAction?.title ?? "").includes("商业风云") || commerceState.log.some((l) => l.text.includes("商业风云")), "commerce landing must notify");
+assert(commerceState.log.some((l) => l.text.includes("个人事件骰")), "commerce landing must roll an independent event die");
 
 const stayState = startSix("RAIL1");
 const stayPlayer = stayState.players[0];
@@ -743,5 +768,291 @@ assert(timeoutStockMarket(timeoutState) === true, "timeout must auto-confirm rem
 assert(timeoutState.stockMarket === null, "timeout must close the market");
 assert(timeoutState.turnPhase === "postRoll", "timeout must resume the paused turn");
 assert(actionEndTurn(timeoutState, timeoutPlayer.id) === null, "game must continue after timeout resume");
+
+function giveCity(state, player, tileId, level = 1, propertyType = "residential") {
+  state.tiles[tileId].ownerId = player.id;
+  state.tiles[tileId].level = level;
+  state.tiles[tileId].propertyType = propertyType;
+  state.tiles[tileId].mortgaged = false;
+}
+
+function adjustedToll(state, tileId, visitor) {
+  const base = computeCityToll(state, tileId, visitor, false).toll;
+  return applyCommerceTollAdjustments(state, tileId, visitor, base).toll;
+}
+
+function cycleToPlayer(state, player) {
+  const current = state.players[state.turnIndex];
+  state.turnPhase = "postRoll";
+  state.pending = null;
+  assert(actionEndTurn(state, current.id) === null, `end current turn before cycling to ${player.name}`);
+  let guard = 0;
+  while (state.players[state.turnIndex]?.id !== player.id && guard < 12) {
+    const cur = state.players[state.turnIndex];
+    state.turnPhase = "postRoll";
+    state.pending = null;
+    state.players[cur.seat].hospitalTurns = 0;
+    state.players[cur.seat].hotelTurns = 0;
+    state.players[cur.seat].jailTurns = 0;
+    assert(actionEndTurn(state, cur.id) === null, `end turn to reach ${player.name}`);
+    guard += 1;
+  }
+  assert(state.players[state.turnIndex]?.id === player.id, `failed to cycle to ${player.name}`);
+}
+
+const dieRoute = startSix("COM2");
+const diePlayer = dieRoute.players[0];
+diePlayer.position = 16;
+assert(resolveCommerceLanding(dieRoute, diePlayer, 2) === "done" || dieRoute.turnPhase === "awaitCommerceSelect", "crisis die should resolve");
+assert(dieRoute.log.some((l) => l.text.includes("事件骰 2") && l.text.includes("商业危机")), "die 2 must enter crisis pool");
+const dieOpp = startSix("COM3");
+dieOpp.players[0].position = 16;
+resolveCommerceLanding(dieOpp, dieOpp.players[0], 5);
+assert(dieOpp.log.some((l) => l.text.includes("事件骰 5") && l.text.includes("商业机遇")), "die 5 must enter opportunity pool");
+
+const eligEmpty = startSix("COM4");
+const emptyP = eligEmpty.players[0];
+const oppEmpty = eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").map((e) => e.id);
+const criEmpty = eligibleCommerceEvents(eligEmpty, emptyP, "crisis").map((e) => e.id);
+assert(!oppEmpty.includes("influencer") && !oppEmpty.includes("celebrity"), "no-property player must exclude 网红探店/明星代言");
+assert(!criEmpty.includes("secretary") && !criEmpty.includes("badreview"), "no-stock/property player must exclude 秘书/差评");
+assert(oppEmpty.includes("subsidy") && criEmpty.includes("leak"), "unconditional commerce events must stay eligible");
+giveCity(eligEmpty, emptyP, 1, 1, "residential");
+assert(eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").some((e) => e.id === "influencer"), "active property unlocks 网红探店");
+assert(!eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").some((e) => e.id === "celebrity"), "residential must not unlock 明星代言");
+giveCity(eligEmpty, emptyP, 3, 1, "nightmarket");
+assert(eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").some((e) => e.id === "celebrity"), "nightmarket unlocks 明星代言");
+emptyP.stocks.PANDA.shares = 8;
+assert(eligibleCommerceEvents(eligEmpty, emptyP, "crisis").some((e) => e.id === "secretary"), "tradable stock unlocks 帅哥秘书的谗言");
+eligEmpty.tiles[1].mortgaged = true;
+eligEmpty.tiles[3].mortgaged = true;
+assert(!eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").some((e) => e.id === "influencer"), "mortgaged property must not count as active");
+
+const redrawState = startSix("COM5");
+const redrawPlayer = redrawState.players[0];
+redrawPlayer.position = 16;
+const redrawOutcome = resolveCommerceLanding(redrawState, redrawPlayer, 1, "secretary");
+assert(redrawOutcome === "done", "forced ineligible secretary should redraw to an eligible crisis event");
+assert(!redrawPlayer.commerce.pendingForcedSell, "ineligible secretary must not register forced sell");
+assert(redrawState.log.some((l) => l.text.includes("商业危机")), "redraw must stay inside the crisis pool");
+
+const subsidyState = startSix("COM6");
+const subsidyP = subsidyState.players[0];
+const subsidyCash = subsidyP.cash;
+assert(applyCommerceEventById(subsidyState, subsidyP.id, "subsidy", 6) === "done", "商业补贴 should apply");
+assert(subsidyP.cash === subsidyCash + 800, `商业补贴 must grant 800, cash ${subsidyP.cash}`);
+
+const refundState = startSix("COM7");
+const refundP = refundState.players[0];
+refundP.cash = 40000;
+assert(applyCommerceEventById(refundState, refundP.id, "taxrefund", 6) === "done", "意外退税 should apply");
+assert(refundP.cash === 41200, `意外退税 cap expected 41200, got ${refundP.cash}`);
+
+const leakState = startSix("COM8");
+const leakP = leakState.players[0];
+const leakCash = leakP.cash;
+assert(applyCommerceEventById(leakState, leakP.id, "leak", 1) === "done", "商铺漏水 should apply");
+assert(leakP.cash === leakCash - 600, "商铺漏水 must charge 600");
+
+const prState = startSix("COM9");
+const prP = prState.players[0];
+const prCash = prP.cash;
+assert(applyCommerceEventById(prState, prP.id, "prcrisis", 1) === "done", "公关危机 should apply");
+assert(prP.cash === prCash - 800, "公关危机 must charge 800");
+
+const accState = startSix("COM10");
+const accP = accState.players[0];
+accP.cash = 10000;
+assert(applyCommerceEventById(accState, accP.id, "accounting", 1) === "done", "财务核算失误 should apply");
+assert(accP.cash === 9500, `财务核算失误 expected 9500, got ${accP.cash}`);
+
+const renoState = startSix("COM11");
+const renoP = renoState.players[0];
+giveCity(renoState, renoP, 1, 1, "signature");
+renoP.position = 1;
+renoP.cash = 30000;
+renoState.turnPhase = "postRoll";
+assert(applyCommerceEventById(renoState, renoP.id, "renovation", 6) === "done", "装修优惠 should apply");
+assert(renoP.commerce.upgradeDiscount === true, "装修优惠 must set upgrade discount");
+const renoBase = buildCost(2, "signature", "北京");
+const renoCash = renoP.cash;
+assert(actionUpgrade(renoState, renoP.id, 1) === null, "discounted upgrade should succeed");
+assert(renoP.cash === renoCash - Math.round(renoBase * 0.5), `装修优惠 must half upgrade cost, paid ${renoCash - renoP.cash} vs ${Math.round(renoBase * 0.5)}`);
+assert(renoP.commerce.upgradeDiscount === false, "装修优惠 must consume after successful upgrade");
+renoState.upgradedThisTurn = false;
+renoState.tiles[1].level = 2;
+const renoCash2 = renoP.cash;
+const renoBase2 = buildCost(3, "signature", "北京");
+assert(actionUpgrade(renoState, renoP.id, 1) === null, "second upgrade should succeed at full price");
+assert(renoP.cash === renoCash2 - renoBase2, "second upgrade must not stay discounted");
+
+const infState = startSix("COM12");
+const infP = infState.players[0];
+const infVisitor = infState.players[1];
+giveCity(infState, infP, 1, 2, "residential");
+infP.position = 16;
+infState.turnIndex = 0;
+assert(applyCommerceEventById(infState, infP.id, "influencer", 6) === "pending", "网红探店 must wait for property selection");
+assert(infState.turnPhase === "awaitCommerceSelect", "网红探店 must enter awaitCommerceSelect");
+const infSnap = snapshot(infState);
+assert(infSnap.pending?.type === "commerceSelect" && infSnap.pending.tileIds.includes(1), "reconnect snapshot must keep 网红探店 pending selection");
+assert(actionCommerceSelect(infState, infP.id, 1) === null, "selecting own property should succeed");
+assert(infP.commerce.propertyTollMods.some((m) => m.tileId === 1 && m.eventId === "influencer"), "网红探店 buff missing");
+const infBase = computeCityToll(infState, 1, infVisitor, false).toll;
+assert(adjustedToll(infState, 1, infVisitor) === Math.round(infBase * 1.25), "网红探店 must raise toll by 25%");
+assert(cityToll(infState, 1) === Math.round(infBase * 1.25), "cityToll helper must include 网红探店");
+cycleToPlayer(infState, infP);
+assert(infP.commerce.propertyTollMods.length === 0, "网红探店 must expire right before the player's next turn");
+assert(adjustedToll(infState, 1, infVisitor) === computeCityToll(infState, 1, infVisitor, false).toll, "expired 网红探店 must restore toll");
+
+const celebState = startSix("COM13");
+const celebP = celebState.players[0];
+const celebVisitor = celebState.players[1];
+giveCity(celebState, celebP, 1, 2, "nightmarket");
+giveCity(celebState, celebP, 3, 1, "residential");
+assert(applyCommerceEventById(celebState, celebP.id, "celebrity", 6) === "done", "明星代言 should apply");
+assert(celebP.commerce.nightmarketBoost === true, "明星代言 buff missing");
+const nightBase = computeCityToll(celebState, 1, celebVisitor, false).toll;
+const homeBase = computeCityToll(celebState, 3, celebVisitor, false).toll;
+assert(adjustedToll(celebState, 1, celebVisitor) === Math.round(nightBase * 1.2), "明星代言 must raise nightmarket toll 20%");
+assert(adjustedToll(celebState, 3, celebVisitor) === homeBase, "明星代言 must not change non-nightmarket toll");
+cycleToPlayer(celebState, celebP);
+assert(celebP.commerce.nightmarketBoost === false, "明星代言 must expire before next turn");
+
+const reviewState = startSix("COM14");
+const reviewP = reviewState.players[0];
+const reviewVisitor = reviewState.players[1];
+giveCity(reviewState, reviewP, 1, 2, "residential");
+assert(applyCommerceEventById(reviewState, reviewP.id, "badreview", 1) === "done", "网络差评风波 should apply");
+assert(reviewP.commerce.propertyTollMods.some((m) => m.eventId === "badreview"), "差评 buff missing");
+const reviewTile = reviewP.commerce.propertyTollMods[0].tileId;
+const reviewBase = computeCityToll(reviewState, reviewTile, reviewVisitor, false).toll;
+assert(adjustedToll(reviewState, reviewTile, reviewVisitor) === Math.round(reviewBase * 0.75), "差评 must cut toll 25%");
+cycleToPlayer(reviewState, reviewP);
+assert(reviewP.commerce.propertyTollMods.length === 0, "网络差评风波 must expire before next turn");
+
+const regularState = startSix("COM15");
+const regularOwner = regularState.players[1];
+const regularVisitor = regularState.players[0];
+giveCity(regularState, regularOwner, 1, 1, "residential");
+assert(applyCommerceEventById(regularState, regularOwner.id, "regulars", 6) === "done", "老客户回馈 should apply");
+regularVisitor.cards = ["remote"];
+regularVisitor.position = 0;
+regularVisitor.cash = 30000;
+regularOwner.cash = 30000;
+regularState.turnIndex = 0;
+regularState.turnPhase = "preRoll";
+assert(actionUseCard(regularState, regularVisitor.id, "remote", { dice: 1 }) === null, "remote dice to land on Beijing");
+const regularBase = computeCityToll(regularState, 1, regularVisitor, false).toll;
+const regularOwnerCash = regularOwner.cash;
+assert(actionRoll(regularState, regularVisitor.id) === null, "visitor should land on owner property");
+assert(regularVisitor.position === 1, `expected Beijing tile 1, got ${regularVisitor.position}`);
+assert(regularOwner.cash === regularOwnerCash + Math.round(regularBase * 1.3), `老客户回馈 should boost first received toll, owner cash ${regularOwner.cash}`);
+assert(regularOwner.commerce.nextRentReceiveBonus === false, "老客户回馈 must consume after first received toll");
+
+const suckerState = startSix("COM16");
+const suckerOwner = suckerState.players[1];
+const suckerVisitor = suckerState.players[0];
+giveCity(suckerState, suckerOwner, 1, 1, "residential");
+assert(applyCommerceEventById(suckerState, suckerVisitor.id, "sucker", 1) === "done", "冤大头客户 should apply");
+suckerVisitor.cards = ["remote"];
+suckerVisitor.cash = 30000;
+suckerOwner.cash = 30000;
+suckerVisitor.position = 0;
+suckerState.turnIndex = 0;
+suckerState.turnPhase = "preRoll";
+assert(actionUseCard(suckerState, suckerVisitor.id, "remote", { dice: 1 }) === null, "remote dice for sucker landing");
+const suckerBase = computeCityToll(suckerState, 1, suckerVisitor, false).toll;
+const suckerCash = suckerVisitor.cash;
+assert(actionRoll(suckerState, suckerVisitor.id) === null, "sucker visitor should land on property");
+assert(suckerVisitor.position === 1, `sucker should land on Beijing, got ${suckerVisitor.position}`);
+assert(suckerVisitor.commerce.nextRentPayPenalty === false, "冤大头客户 must consume after first paid toll");
+assert(suckerVisitor.cash === suckerCash - Math.round(suckerBase * 1.2), `冤大头客户 should increase paid toll, cash ${suckerVisitor.cash}`);
+
+const secState = startSix("COM17");
+const secP = secState.players[0];
+const secTrigger = secState.players[1];
+secP.stocks.PANDA.shares = 10;
+secP.stocks.PANDA.spotAvgCost = 50;
+secP.stocks.HOTPOT.shares = 40;
+secP.stocks.HOTPOT.spotAvgCost = 20;
+for (const s of secState.stocks) {
+  s.halted = true;
+  if (s.symbol === "PANDA") s.price = 100;
+  if (s.symbol === "HOTPOT") s.price = 30;
+}
+assert(10 * 100 === 1000 && 40 * 30 === 1200, "fixture market values");
+assert(applyCommerceEventById(secState, secP.id, "secretary", 1) === "done", "帅哥秘书的谗言 should register");
+assert(secP.commerce.pendingForcedSell === true, "secretary pending flag missing");
+secTrigger.cash = 40000;
+openGlobalStockMarket(secState, secTrigger);
+assert(secP.commerce.pendingForcedSell === false, "forced sell must consume once");
+assert(secP.stocks.HOTPOT.shares === 38, `highest total-value holding must sell ceil(5%) min 1: expected 38, got ${secP.stocks.HOTPOT.shares}`);
+assert(secP.stocks.PANDA.shares === 10, "forced sell must not pick higher unit price over higher total value");
+assert(secState.stockMarket?.step === "trading", "forced sell must finish before free trading");
+assert(secState.log.some((l) => l.text.includes("帅哥秘书的谗言") && l.text.includes("强制卖出")), "forced sell must broadcast");
+
+const secGone = startSix("COM18");
+const goneP = secGone.players[0];
+goneP.stocks.PANDA.shares = 5;
+assert(applyCommerceEventById(secGone, goneP.id, "secretary", 1) === "done", "secretary pending for no-op test");
+goneP.stocks.PANDA.shares = 0;
+openGlobalStockMarket(secGone, secGone.players[1]);
+assert(secGone.stockMarket?.step === "trading", "missing holdings must not stall stock trading");
+assert(goneP.commerce.pendingForcedSell === false, "no-op forced sell must still clear");
+assert(secGone.log.some((l) => l.text.includes("无可交易股票持仓")), "no-op forced sell must explain why");
+
+const goatState = startSix("COM19");
+const goat = goatState.players[0];
+const goatTarget = goatState.players[1];
+goat.cards = ["scapegoat"];
+goatState.turnPhase = "preRoll";
+assert(typeof actionUseCard(goatState, goat.id, "scapegoat", {}) === "string", "scapegoat must require a designated opponent");
+assert(actionUseCard(goatState, goat.id, "scapegoat", { targetId: goatTarget.id }) === null, "scapegoat with target should succeed");
+assert(goat.scapegoatTargetId === goatTarget.id, "scapegoat must store designated opponent");
+goat.cash = 30000;
+goatTarget.cash = 30000;
+goatState.tiles[3].trap = "bomb";
+goatState.tiles[3].trapOwnerId = goatTarget.id;
+const goatCash = goat.cash;
+assert(rollExact(goatState, goat, 1, 1, 1) === null, "caster should land on bomb");
+assert(goat.hospitalTurns === 0, "scapegoat caster must not be hospitalized");
+assert(goatTarget.hospitalTurns === 2, "designated opponent must receive hospitalization");
+assert(goat.cash < goatCash, "monetary bomb loss must stay on the caster");
+assert(goat.scapegoatTargetId === null, "scapegoat must consume after one hospitalization");
+goat.hospitalTurns = 0;
+goatTarget.hospitalTurns = 0;
+goat.position = 1;
+goatState.turnIndex = 0;
+goatState.turnPhase = "preRoll";
+goatState.tiles[3].trap = "bomb";
+goatState.tiles[3].trapOwnerId = goatTarget.id;
+assert(rollExact(goatState, goat, 1, 1, 1) === null, "second bomb after consume");
+assert(goat.hospitalTurns === 2, "after scapegoat is consumed, caster must hospitalize normally");
+
+const couponState = startSix("COM20");
+const couponP = couponState.players[0];
+couponP.cash = 30000;
+couponP.position = 0;
+couponState.turnIndex = 0;
+couponState.turnPhase = "preRoll";
+const originalCouponRandom = Math.random;
+const couponSeq = [0.01, 0.01, 0.9];
+let couponI = 0;
+Math.random = () => couponSeq[Math.min(couponI++, couponSeq.length - 1)];
+assert(actionRoll(couponState, couponP.id) === null, "roll onto chance for coupon");
+Math.random = originalCouponRandom;
+assert(couponP.position === 2, `expected chance tile 2, got ${couponP.position}`);
+assert(couponP.cash === 30500, `装修优惠券 must grant +500, cash ${couponP.cash}`);
+assert(couponP.commerce.upgradeDiscount === true, "装修优惠券 must apply next-upgrade half price");
+giveCity(couponState, couponP, 1, 1, "signature");
+couponP.position = 1;
+couponState.turnPhase = "postRoll";
+couponState.upgradedThisTurn = false;
+const couponBase = buildCost(2, "signature", "北京");
+const couponCash = couponP.cash;
+assert(actionUpgrade(couponState, couponP.id, 1) === null, "coupon discounted upgrade should succeed");
+assert(couponP.cash === couponCash - Math.round(couponBase * 0.5), "命运奇遇装修优惠券 must half the next upgrade");
+assert(couponP.commerce.upgradeDiscount === false, "coupon discount must consume after upgrade");
 
 console.log("VERIFY RULES OK");

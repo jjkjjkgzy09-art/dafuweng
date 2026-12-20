@@ -38,6 +38,27 @@ import {
 } from "../shared/constants";
 import { RAIL_IDS, TILES, regionTiles, tileById } from "../shared/board";
 import { CARDS, cardDescOf, cardIconOf, randomCard } from "../shared/cards";
+import {
+  COMMERCE_BADREVIEW_MULT,
+  COMMERCE_EVENT_BY_ID,
+  COMMERCE_INFLUENCER_MULT,
+  COMMERCE_LEAK_FEE,
+  COMMERCE_PR_FEE,
+  COMMERCE_SUBSIDY,
+  activeNightmarketsOf,
+  activePropertiesOf,
+  applyCommerceTollAdjustments,
+  cashPercentDelta,
+  clearTurnScopedCommerceBuffs,
+  commercePoolOfDie,
+  discountedUpgradeCost,
+  eligibleCommerceEvents,
+  emptyCommerceBuffs,
+  forcedSellShares,
+  listTradableHoldings,
+  type CommerceEventDef,
+  type CommerceEventId,
+} from "../shared/commerce";
 import { GLOBAL_EVENT_CARDS } from "../shared/events";
 import {
   STOCK_HISTORY_LIMIT,
@@ -192,6 +213,8 @@ export function makePlayer(
     stocks: emptyHoldings(),
     loan: 0,
     scapegoat: false,
+    scapegoatTargetId: null,
+    commerce: emptyCommerceBuffs(),
     stayOnTile: false,
     hotelTurns: 0,
     doublesCount: 0,
@@ -485,7 +508,8 @@ function railCount(state: GameState, ownerId: string): number {
 }
 
 export function cityToll(state: GameState, tileId: number): number {
-  return computeCityToll(state, tileId, null, false).toll;
+  const base = computeCityToll(state, tileId, null, false).toll;
+  return applyCommerceTollAdjustments(state, tileId, null, base).toll;
 }
 
 export function railToll(state: GameState, ownerId: string): number {
@@ -786,6 +810,8 @@ function bankrupt(state: GameState, p: PlayerState, reason: string) {
     }
   }
   p.stocks = emptyHoldings();
+  p.commerce = emptyCommerceBuffs();
+  clearScapegoat(p);
   pruneStockMarketConfirmations(state);
   log(state, `${p.name} 破产出局！${reason}`);
   banner(state, { title: "破产清算", text: `${p.name} 资产清零，含泪离场！`, tone: "bankrupt" });
@@ -879,18 +905,29 @@ export function actionEndGame(state: GameState, playerId: string): string | null
   return null;
 }
 
+function clearScapegoat(p: PlayerState) {
+  p.scapegoat = false;
+  p.scapegoatTargetId = null;
+}
+
 function sendHospital(state: GameState, p: PlayerState, why: string) {
-  if (p.scapegoat) {
-    const others = alive(state).filter((o) => o.id !== p.id);
-    if (others.length) {
-      const victim = pick(others);
-      p.scapegoat = false;
-      log(state, `${p.name} 发动嫁祸，${why} 转到了 ${victim.name} 身上！`);
-      banner(state, { title: "嫁祸成功", text: `${p.name} 把倒霉事甩给了 ${victim.name}！`, tone: "sabotage" });
+  if (p.scapegoat && p.scapegoatTargetId) {
+    const victim = playerById(state, p.scapegoatTargetId);
+    clearScapegoat(p);
+    if (victim && !victim.bankrupt && victim.id !== p.id) {
+      log(state, `${p.name} 发动嫁祸，${why} 的住院转到了 ${victim.name} 身上！金钱损失仍由 ${p.name} 承担。`);
+      banner(state, {
+        title: "嫁祸成功",
+        text: `${p.name} 把住院转给了 ${victim.name}！金钱损失仍由 ${p.name} 承担。`,
+        tone: "sabotage",
+      });
       victim.hospitalTurns = HOSPITAL_TURNS;
       victim.position = HOSPITAL_TILE;
       return;
     }
+    log(state, `${p.name} 的嫁祸卡失效：指定对手已无法住院，住院仍由自己承担。`);
+  } else if (p.scapegoat) {
+    clearScapegoat(p);
   }
   p.hospitalTurns = HOSPITAL_TURNS;
   p.position = HOSPITAL_TILE;
@@ -991,6 +1028,105 @@ function allEligibleConfirmed(state: GameState): boolean {
   return stockMarketEligiblePlayers(state.players).every((p) => market.confirmations[p.id]);
 }
 
+function settleSpotSell(state: GameState, p: PlayerState, symbol: StockSymbol, qty: number): { realized: number; proceeds: number; sellCost: number } | null {
+  const stock = state.stocks.find((s) => s.symbol === symbol);
+  const h = p.stocks[symbol];
+  if (!stock || !h || h.shares < qty || qty <= 0) return null;
+  const realized = Math.round(qty * (stock.price - (h.spotAvgCost || stock.price)));
+  const sellCost = qty * (h.spotAvgCost || stock.price);
+  const proceeds = qty * stock.price;
+  p.stockRealizedPnl = (p.stockRealizedPnl ?? 0) + realized;
+  h.shares -= qty;
+  p.cash += proceeds;
+  if (h.shares === 0) h.spotAvgCost = 0;
+  pushDelta(state, p.id, proceeds);
+  return { realized, proceeds, sellCost };
+}
+
+function settleLeverageSell(state: GameState, p: PlayerState, symbol: StockSymbol, qty: number): { realized: number; proceeds: number; sellCost: number } | null {
+  const stock = state.stocks.find((s) => s.symbol === symbol);
+  const h = p.stocks[symbol];
+  if (!stock || !h || h.levShares < qty || qty <= 0) return null;
+  const proceedsGross = qty * stock.price;
+  const debtPart = Math.round(h.levDebt * (qty / h.levShares));
+  const equity = Math.max(0, proceedsGross - debtPart);
+  const marginCost = qty * (h.marginAvgCost || 0);
+  const realized = Math.round(equity - marginCost);
+  p.stockRealizedPnl = (p.stockRealizedPnl ?? 0) + realized;
+  p.cash += equity;
+  h.levShares -= qty;
+  h.levDebt -= debtPart;
+  if (h.levShares === 0) {
+    h.levDebt = 0;
+    h.levEntry = 0;
+    h.marginAvgCost = 0;
+  }
+  pushDelta(state, p.id, equity);
+  return { realized, proceeds: equity, sellCost: marginCost };
+}
+
+function executePendingForcedSells(state: GameState) {
+  for (const p of state.players) {
+    if (!p.commerce?.pendingForcedSell) continue;
+    p.commerce.pendingForcedSell = false;
+    if (p.bankrupt) {
+      log(state, `${p.name} 的「帅哥秘书的谗言」取消：该玩家已破产。`);
+      continue;
+    }
+    const ranked = listTradableHoldings(state, p);
+    const top = ranked[0];
+    if (!top) {
+      const text = `${p.name} 的「帅哥秘书的谗言」到期，但已无可交易股票持仓，强制卖出取消。`;
+      log(state, text);
+      banner(state, { title: "帅哥秘书的谗言", text, tone: "event" });
+      noteAction(state, {
+        kind: "event",
+        actorId: p.id,
+        actorName: p.name,
+        targetId: null,
+        targetName: null,
+        tileId: state.stockMarket?.triggerTileId ?? p.position,
+        tileName: "股市",
+        cardId: null,
+        cardName: null,
+        amount: 0,
+        title: "帅哥秘书的谗言 · 取消",
+        text,
+      });
+      continue;
+    }
+    const qty = forcedSellShares(top.shares);
+    resetDeltas(state);
+    const settled = top.leverage
+      ? settleLeverageSell(state, p, top.symbol, qty)
+      : settleSpotSell(state, p, top.symbol, qty);
+    if (!settled) {
+      const text = `${p.name} 的「帅哥秘书的谗言」未能卖出 ${top.name}，效果结束。`;
+      log(state, text);
+      banner(state, { title: "帅哥秘书的谗言", text, tone: "event" });
+      continue;
+    }
+    const kindLabel = top.leverage ? "杠杆" : "现货";
+    const text = `${p.name} 因「帅哥秘书的谗言」被强制卖出市值最高的 ${top.name}${kindLabel} ${qty} 股（持仓 ${top.shares} 股 × ¥${top.price} = ${yuan(top.marketValue)}），到账 ${yuan(settled.proceeds)}。`;
+    log(state, text);
+    banner(state, { title: "帅哥秘书的谗言", text, tone: "event" });
+    noteAction(state, {
+      kind: "event",
+      actorId: p.id,
+      actorName: p.name,
+      targetId: null,
+      targetName: null,
+      tileId: state.stockMarket?.triggerTileId ?? p.position,
+      tileName: "股市",
+      cardId: null,
+      cardName: null,
+      amount: settled.proceeds,
+      title: "帅哥秘书的谗言 · 强制卖出",
+      text,
+    });
+  }
+}
+
 /**
  * Stage 3 hook: runs after the room-wide price tick and before free trading opens.
  * Forced-sell / crash events should plug in here and may keep `step` at `preOpen`.
@@ -999,6 +1135,7 @@ export function runStockMarketPreOpen(state: GameState): void {
   const market = state.stockMarket;
   if (!market) return;
   market.step = "preOpen";
+  executePendingForcedSells(state);
   market.preOpenCompleted = true;
 }
 
@@ -1358,6 +1495,10 @@ function beginTurn(state: GameState) {
   state.upgradedThisTurn = false;
   resetBlackMarketBuy(state);
   resetRailTransferFlags(state);
+  const expired = clearTurnScopedCommerceBuffs(p);
+  if (expired.length) {
+    log(state, `${p.name} 的商业风云时效结束：${expired.join("、")}。`);
+  }
   maybeAutoSkipLottery(state, p);
   if (p.hospitalTurns > 0) {
     p.hospitalTurns -= 1;
@@ -1439,9 +1580,179 @@ function resolveChance(state: GameState, p: PlayerState): CardId[] {
     log(state, `${p.name} 奇遇连抽两张道具卡！`);
     return drawn;
   }
-  log(state, `${p.name} 抽到优惠券，下次升级半价（本回合立即获得 500 元）。`);
+  p.commerce.upgradeDiscount = true;
+  log(state, `${p.name} 抽到装修优惠券，立即获得 500 元，且下次升级房产半价。`);
   credit(p, 500, state);
   return [];
+}
+
+function noteCommerceAction(
+  state: GameState,
+  p: PlayerState,
+  title: string,
+  text: string,
+  amount = 0,
+  tileId: number | null = p.position,
+) {
+  noteAction(state, {
+    kind: "event",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId,
+    tileName: tileId !== null ? tileById(tileId).name : "商业风云",
+    cardId: null,
+    cardName: null,
+    amount,
+    title,
+    text,
+  });
+}
+
+function applyCommerceEvent(state: GameState, p: PlayerState, ev: CommerceEventDef, die: number): "pending" | "done" | "bankrupt" {
+  const poolName = ev.pool === "crisis" ? "商业危机" : "商业机遇";
+  const header = `${p.name} 商业风云事件骰 ${die} → ${poolName}池，抽中「${ev.name}」。`;
+  log(state, header);
+  banner(state, { title: `商业风云 · ${ev.name}`, text: `${header}${ev.desc}`, tone: "event" });
+
+  if (ev.id === "influencer") {
+    const props = activePropertiesOf(state, p.id);
+    if (!props.length) {
+      const text = `${header}但当前没有未抵押房产，事件取消。`;
+      log(state, text);
+      noteCommerceAction(state, p, `商业风云 · ${ev.name}`, text);
+      return "done";
+    }
+    state.pending = { type: "commerceSelect", eventId: "influencer", tileIds: props.map((rt) => rt.id) };
+    state.turnPhase = "awaitCommerceSelect";
+    const text = `${actorLabel(p)} 抽中「网红探店」，请选择 1 处自己未抵押的房产，使其过路费 +25% 直到下回合开始前。`;
+    noteCommerceAction(state, p, "商业风云 · 网红探店", text);
+    return "pending";
+  }
+
+  if (ev.id === "subsidy") {
+    credit(p, COMMERCE_SUBSIDY, state);
+    const text = `${actorLabel(p)} 抽中「商业补贴」，立即获得 ${yuan(COMMERCE_SUBSIDY)}。`;
+    log(state, `${p.name} 获得商业补贴 ${money(COMMERCE_SUBSIDY)}。`);
+    noteCommerceAction(state, p, "商业风云 · 商业补贴", text, COMMERCE_SUBSIDY);
+    return "done";
+  }
+
+  if (ev.id === "celebrity") {
+    const nights = activeNightmarketsOf(state, p.id);
+    if (!nights.length) {
+      const text = `${header}但当前没有未抵押的夜市游乐场，事件取消。`;
+      log(state, text);
+      noteCommerceAction(state, p, `商业风云 · ${ev.name}`, text);
+      return "done";
+    }
+    p.commerce.nightmarketBoost = true;
+    const names = nights.map((rt) => tileById(rt.id).name).join("、");
+    const text = `${actorLabel(p)} 抽中「明星代言」，${names} 过路费 +20%，持续到 ${p.name} 下回合开始前。`;
+    noteCommerceAction(state, p, "商业风云 · 明星代言", text);
+    return "done";
+  }
+
+  if (ev.id === "renovation") {
+    p.commerce.upgradeDiscount = true;
+    const text = `${actorLabel(p)} 抽中「装修优惠」，下一次成功升级房产半价。`;
+    noteCommerceAction(state, p, "商业风云 · 装修优惠", text);
+    return "done";
+  }
+
+  if (ev.id === "taxrefund") {
+    const gain = cashPercentDelta(p.cash);
+    credit(p, gain, state);
+    const text = `${actorLabel(p)} 抽中「意外退税」，获得当前现金 5%（上限 ${yuan(1200)}）= ${yuan(gain)}。`;
+    noteCommerceAction(state, p, "商业风云 · 意外退税", text, gain);
+    return "done";
+  }
+
+  if (ev.id === "regulars") {
+    p.commerce.nextRentReceiveBonus = true;
+    const text = `${actorLabel(p)} 抽中「老客户回馈」，下一次实际收到的房产过路费 +30%。`;
+    noteCommerceAction(state, p, "商业风云 · 老客户回馈", text);
+    return "done";
+  }
+
+  if (ev.id === "secretary") {
+    p.commerce.pendingForcedSell = true;
+    const text = `${actorLabel(p)} 抽中「帅哥秘书的谗言」。下一次任意玩家踩中股市、行情更新后且自由交易开始前，将强制卖出其市值最高可交易持仓的 5%（至少 1 股）。`;
+    noteCommerceAction(state, p, "商业风云 · 帅哥秘书的谗言", text);
+    return "done";
+  }
+
+  if (ev.id === "badreview") {
+    const props = activePropertiesOf(state, p.id);
+    if (!props.length) {
+      const text = `${header}但当前没有未抵押房产，事件取消。`;
+      log(state, text);
+      noteCommerceAction(state, p, `商业风云 · ${ev.name}`, text);
+      return "done";
+    }
+    const chosen = pick(props);
+    p.commerce.propertyTollMods = [
+      ...p.commerce.propertyTollMods.filter((mod) => mod.tileId !== chosen.id),
+      { tileId: chosen.id, mult: COMMERCE_BADREVIEW_MULT, eventId: "badreview", name: "网络差评风波" },
+    ];
+    const text = `${actorLabel(p)} 抽中「网络差评风波」，${tileById(chosen.id).name} 过路费 -25%，持续到 ${p.name} 下回合开始前。`;
+    noteCommerceAction(state, p, "商业风云 · 网络差评风波", text, 0, chosen.id);
+    return "done";
+  }
+
+  if (ev.id === "leak" || ev.id === "prcrisis") {
+    const fee = ev.id === "leak" ? COMMERCE_LEAK_FEE : COMMERCE_PR_FEE;
+    const reason = ev.id === "leak" ? "商铺漏水维修费" : "公关危机公关费";
+    const paid = charge(state, p, fee, reason, null);
+    const text = `${actorLabel(p)} 抽中「${ev.name}」，支付 ${yuan(fee)}。`;
+    noteCommerceAction(state, p, `商业风云 · ${ev.name}`, paid ? text : `${text}现金不足，破产。`, fee);
+    return paid ? "done" : "bankrupt";
+  }
+
+  if (ev.id === "accounting") {
+    const loss = cashPercentDelta(p.cash);
+    const paid = charge(state, p, loss, "财务核算失误", null);
+    const text = `${actorLabel(p)} 抽中「财务核算失误」，损失当前现金 5%（上限 ${yuan(1200)}）= ${yuan(loss)}。`;
+    noteCommerceAction(state, p, "商业风云 · 财务核算失误", paid ? text : `${text}现金不足，破产。`, loss);
+    return paid ? "done" : "bankrupt";
+  }
+
+  if (ev.id === "sucker") {
+    p.commerce.nextRentPayPenalty = true;
+    const text = `${actorLabel(p)} 抽中「冤大头客户」，下一次实际支付的房产过路费 +20%。`;
+    noteCommerceAction(state, p, "商业风云 · 冤大头客户", text);
+    return "done";
+  }
+
+  noteCommerceAction(state, p, `商业风云 · ${ev.name}`, `${actorLabel(p)} 抽中「${ev.name}」。`);
+  return "done";
+}
+
+export function resolveCommerceLanding(state: GameState, p: PlayerState, forcedDie?: number, forcedEventId?: CommerceEventId): "pending" | "done" | "bankrupt" {
+  const die = forcedDie && forcedDie >= 1 && forcedDie <= 6 ? forcedDie : randInt(1, 6);
+  const pool = commercePoolOfDie(die);
+  const eligible = eligibleCommerceEvents(state, p, pool);
+  const poolName = pool === "crisis" ? "商业危机" : "商业机遇";
+  log(state, `${p.name} 踩中商业风云，个人事件骰 ${die}（仅用于抽事件，不移动棋子）→ ${poolName}池。`);
+  if (!eligible.length) {
+    const text = `${p.name} 的${poolName}池当前没有可触发事件。`;
+    log(state, text);
+    banner(state, { title: "商业风云", text, tone: "event" });
+    noteCommerceAction(state, p, "商业风云", text);
+    return "done";
+  }
+  const forced = forcedEventId ? eligible.find((ev) => ev.id === forcedEventId) : undefined;
+  const drawn = forced ?? pick(eligible);
+  return applyCommerceEvent(state, p, drawn, die);
+}
+
+export function applyCommerceEventById(state: GameState, playerId: string, eventId: CommerceEventId, die = 4): "pending" | "done" | "bankrupt" | string {
+  const p = playerById(state, playerId);
+  if (!p) return "玩家不存在";
+  const ev = COMMERCE_EVENT_BY_ID[eventId];
+  if (!ev) return "未知商业风云事件";
+  return applyCommerceEvent(state, p, ev, die);
 }
 
 function canUpgradeHere(state: GameState, p: PlayerState, tileId: number): boolean {
@@ -1467,10 +1778,12 @@ function offerHomeUpgrade(state: GameState, p: PlayerState, tileId: number) {
     log(state, `${p.name} 回到自家 ${def.name}，可以选择房产类型开工。`);
     return;
   }
-  const cost = buildCost(rt.level + 1, rt.propertyType ?? "signature", def.name);
+  const baseCost = buildCost(rt.level + 1, rt.propertyType ?? "signature", def.name);
+  const cost = discountedUpgradeCost(baseCost, Boolean(p.commerce?.upgradeDiscount));
   state.pending = { type: "upgrade", tileId, cost, fromLevel: rt.level, toLevel: rt.level + 1 };
   state.turnPhase = "awaitUpgrade";
-  log(state, `${p.name} 回到自家 ${def.name}（Lv${rt.level}），可花 ${money(cost)} 升级到 Lv${rt.level + 1}。`);
+  const discountNote = cost !== baseCost ? `（装修优惠半价，原价 ${money(baseCost)}）` : "";
+  log(state, `${p.name} 回到自家 ${def.name}（Lv${rt.level}），可花 ${money(cost)} 升级到 Lv${rt.level + 1}${discountNote}。`);
 }
 
 function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
@@ -1490,6 +1803,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   let drawnCards: CardId[] = [];
   let landedSwan = false;
   let landedMarket = false;
+  let landedCommerce = false;
 
   if (rt.trap === "bomb") {
     rt.trap = null;
@@ -1551,22 +1865,28 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
       if (rt.ownerId !== p.id) {
         const owner = playerById(state, rt.ownerId);
         const result = computeCityToll(state, pos, p, true);
-        const toll = result.toll;
+        const adjusted = applyCommerceTollAdjustments(state, pos, p, result.toll);
+        const toll = adjusted.toll;
+        const tollNote = [result.note, ...adjusted.notes].filter(Boolean).join(" · ");
         if (owner && toll > 0) {
           const label = propertyLabel(rt.propertyType, def.name, rt.level);
           const ok = charge(
             state,
             p,
             toll,
-            `踩中 ${owner.name} 的 ${def.name}·${label}（Lv${rt.level}${result.note ? "，" + result.note : ""}）`,
+            `踩中 ${owner.name} 的 ${def.name}·${label}（Lv${rt.level}${tollNote ? "，" + tollNote : ""}）`,
             owner,
           );
+          if (ok) {
+            if (adjusted.consumeReceiveBonus) owner.commerce.nextRentReceiveBonus = false;
+            if (adjusted.consumePayPenalty) p.commerce.nextRentPayPenalty = false;
+          }
           kind = "rent";
           targetId = owner.id;
           targetName = owner.name;
           amount = toll;
           title = result.critMult ? `过路费结算 · 夜市暴击 ×${result.critMult.toFixed(1)}` : "过路费结算";
-          text = `${actorLabel(p)} 踩中 ${actorLabel(owner)} 的 ${def.name}·${label} (Lv${rt.level})。${result.critMult ? `🎆 夜市暴击 ×${result.critMult.toFixed(1)}！` : ""}过路费 ${yuan(toll)}${result.note ? `（${result.note}）` : ""} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}${result.skipTurn ? "，并留宿跳过 1 回合" : ""}`;
+          text = `${actorLabel(p)} 踩中 ${actorLabel(owner)} 的 ${def.name}·${label} (Lv${rt.level})。${result.critMult ? `🎆 夜市暴击 ×${result.critMult.toFixed(1)}！` : ""}过路费 ${yuan(toll)}${tollNote ? `（${tollNote}）` : ""} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}${result.skipTurn ? "，并留宿跳过 1 回合" : ""}`;
           if (!ok) {
             noteAction(state, {
               kind,
@@ -1688,16 +2008,17 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
         ? `${actorLabel(p)} 来到超级彩票站。逢第 3/6/9… 轮开放购买 · 1~10 选号 · 3 轮后开4个号 · 40%中奖率。当前奖池 ${yuan(state.lottery.jackpot)}。`
         : `${actorLabel(p)} 来到超级彩票站。逢第 3/6/9… 轮开放购买，3 轮后开奖 · 40%中奖率。当前奖池 ${yuan(state.lottery.jackpot)}。`;
       break;
-    case "commerce":
-      log(state, `${p.name} 踩中商业风云。即将掷个人事件骰：1–3 商业危机，4–6 商业机遇。`);
-      banner(state, {
-        title: "商业风云",
-        text: `${p.name} 踩中商业风云。个人事件骰：1–3 商业危机 / 4–6 商业机遇。本阶段先记录通知。`,
-        tone: "event",
-      });
-      title = "商业风云";
-      text = `${actorLabel(p)} 踩中商业风云。即将掷个人事件骰：1–3 商业危机，4–6 商业机遇。本阶段先通知，不卡住回合。`;
+    case "commerce": {
+      landedCommerce = true;
+      const outcome = resolveCommerceLanding(state, p);
+      title = state.lastAction?.title ?? "商业风云";
+      text = state.lastAction?.text ?? `${actorLabel(p)} 踩中商业风云。`;
+      if (outcome === "pending" || outcome === "bankrupt") {
+        refreshNetWorth(state);
+        return;
+      }
       break;
+    }
     case "market":
       drawnCards = giveCard(p, 1);
       landedMarket = true;
@@ -1760,7 +2081,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
     state.blackMarketLandedThisTurn = true;
     state.blackMarketBuyLeft = 1;
     noteBlackMarket(state, p);
-  } else if (!landedSwan) {
+  } else if (!landedSwan && !landedCommerce) {
     noteAction(state, {
       kind,
       actorId: p.id,
@@ -1818,6 +2139,8 @@ export function startGame(state: GameState): string | null {
     p.stocks = emptyHoldings();
     p.loan = 0;
     p.scapegoat = false;
+    p.scapegoatTargetId = null;
+    p.commerce = emptyCommerceBuffs();
     p.stayOnTile = false;
     p.hotelTurns = 0;
     p.doublesCount = 0;
@@ -1946,7 +2269,7 @@ export function actionBuy(state: GameState, playerId: string, accept: boolean): 
     });
     if (def.kind === "city") {
       const cheapest = Math.min(
-        ...PROPERTY_TYPES.map((pt) => buildCost(1, pt.id, def.name)),
+        ...PROPERTY_TYPES.map((pt) => discountedUpgradeCost(buildCost(1, pt.id, def.name), Boolean(p.commerce?.upgradeDiscount))),
       );
       if (p.cash >= cheapest) {
         state.pending = { type: "build", tileId };
@@ -1985,7 +2308,7 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
   const p = requireTurn(state, playerId);
   if (typeof p === "string") return p;
   if (state.upgradedThisTurn) return "本回合已经升级过 1 次，下回合再升哦";
-  if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitPay" || state.turnPhase === "awaitRailTransfer") {
+  if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitPay" || state.turnPhase === "awaitRailTransfer" || state.turnPhase === "awaitCommerceSelect") {
     return "请先完成当前决定";
   }
   const def = tileById(tileId);
@@ -2003,13 +2326,17 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
     kind = propertyType;
   }
   if (!kind) return "请选择房产类型";
-  const cost = buildCost(rt.level + 1, kind, def.name);
+  const baseCost = buildCost(rt.level + 1, kind, def.name);
+  const usedDiscount = Boolean(p.commerce?.upgradeDiscount);
+  const cost = discountedUpgradeCost(baseCost, usedDiscount);
   if (p.cash < cost) return "现金不足";
   p.cash -= cost;
   rt.propertyType = kind;
   rt.level += 1;
   state.upgradedThisTurn = true;
-  log(state, `${p.name} 在 ${def.name} 建成 ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${money(cost)}。`);
+  if (usedDiscount) p.commerce.upgradeDiscount = false;
+  const discountNote = usedDiscount ? `（装修优惠半价，原价 ${money(baseCost)}）` : "";
+  log(state, `${p.name} 在 ${def.name} 建成 ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${money(cost)}${discountNote}。`);
   focusTile(state, tileId);
   resetDeltas(state);
   pushDelta(state, p.id, -cost, tileId);
@@ -2025,7 +2352,7 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
     cardName: null,
     amount: cost,
     title: rt.level === 1 ? "开工建造" : "升级房产",
-    text: `${actorLabel(p)} 在 ${def.name} ${rt.level === 1 ? "建成" : "升级"} ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${yuan(cost)}。`,
+    text: `${actorLabel(p)} 在 ${def.name} ${rt.level === 1 ? "建成" : "升级"} ${propertyLabel(kind, def.name, rt.level)}（Lv${rt.level}），花费 ${yuan(cost)}${usedDiscount ? "（装修优惠半价）" : ""}。`,
   });
   if (state.turnPhase === "awaitBuild" || state.turnPhase === "awaitUpgrade") {
     state.pending = null;
@@ -2099,6 +2426,30 @@ export function actionRailTransfer(state: GameState, playerId: string, destTileI
     text: `${actorLabel(p)} 从 ${tileById(from).name} 换乘直达 ${tileById(destTileId).name}。`,
   });
   resolveLanding(state, p, false);
+  return null;
+}
+
+export function actionCommerceSelect(state: GameState, playerId: string, tileId: number): string | null {
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "awaitCommerceSelect" || !state.pending || state.pending.type !== "commerceSelect") {
+    return "现在不用选择商业风云房产";
+  }
+  if (!state.pending.tileIds.includes(tileId)) return "请选择自己未抵押的房产";
+  const rt = state.tiles[tileId];
+  if (!rt || rt.ownerId !== p.id || rt.mortgaged || tileById(tileId).kind !== "city") {
+    return "请选择自己未抵押的房产";
+  }
+  p.commerce.propertyTollMods = [
+    ...p.commerce.propertyTollMods.filter((mod) => mod.tileId !== tileId),
+    { tileId, mult: COMMERCE_INFLUENCER_MULT, eventId: "influencer", name: "网红探店" },
+  ];
+  const text = `${actorLabel(p)} 选择 ${tileById(tileId).name} 接受「网红探店」，过路费 +25%，持续到 ${p.name} 下回合开始前。`;
+  log(state, text);
+  banner(state, { title: "网红探店", text, tone: "event" });
+  noteCommerceAction(state, p, "商业风云 · 网红探店", text, 0, tileId);
+  state.pending = null;
+  finishTurnAfterLanding(state, p);
   return null;
 }
 
@@ -2365,25 +2716,28 @@ export function actionUseCard(
   }
 
   if (card === "scapegoat") {
+    const t = opts.targetId ? playerById(state, opts.targetId) : undefined;
+    if (!t || t.bankrupt || t.id === p.id) return "请选择对手";
     consume();
     p.scapegoat = true;
-    log(state, `${p.name} 准备好了嫁祸卡。`);
-    banner(state, { title: "嫁祸卡", text: `${p.name} 的下一次倒霉将转嫁他人！`, tone: "sabotage" });
+    p.scapegoatTargetId = t.id;
+    log(state, `${p.name} 对 ${t.name} 使用嫁祸卡：下一次住院将转给 ${t.name}，金钱损失仍由自己承担。`);
+    banner(state, { title: "嫁祸卡", text: `${p.name} 的下一次住院将转给 ${t.name}！金钱损失仍由自己承担。`, tone: "sabotage" });
     noteAction(state, {
       kind: "card",
       actorId: p.id,
       actorName: p.name,
-      targetId: null,
-      targetName: null,
+      targetId: t.id,
+      targetName: t.name,
       tileId: null,
       tileName: null,
       cardId: card,
       cardName: def.name,
       amount: 0,
       title: "嫁祸卡",
-      text: `${actorLabel(p)} 使用了「嫁祸卡」→ 下一次倒霉将转嫁他人。`,
+      text: `${actorLabel(p)} 使用了「嫁祸卡」→ 指定 ${actorLabel(t)}。下一次住院转给该对手，金钱损失仍由自己承担。`,
       deltas: [],
-      ...cardUseFx(p, def.name, cardUseResultLine("自己", "下一次负面效果将转嫁他人")),
+      ...cardUseFx(p, def.name, cardUseResultLine(t.name, "下一次住院转给该对手，金钱损失仍由自己承担")),
     });
     return null;
   }
@@ -2629,6 +2983,7 @@ export function actionEndTurn(state: GameState, playerId: string): string | null
   if (state.turnPhase === "awaitBuy") return "请先决定是否买地";
   if (state.turnPhase === "awaitBuild") return "请先选择房产类型或暂不建造";
   if (state.turnPhase === "awaitRailTransfer") return "请先决定是否换乘高铁";
+  if (state.turnPhase === "awaitCommerceSelect") return "请先选择网红探店的房产";
   if (state.turnPhase === "awaitStockMarket") return "请等待全球股市交易结束";
   if (state.turnPhase === "awaitUpgrade") {
     state.pending = null;

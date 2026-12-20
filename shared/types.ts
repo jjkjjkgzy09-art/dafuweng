@@ -1,4 +1,5 @@
 import type { AVATARS } from "./constants";
+import type { PlayerCommerceBuffs } from "./commerce";
 
 export type AvatarId = (typeof AVATARS)[number]["id"];
 
@@ -52,6 +53,7 @@ export type TurnPhase =
   | "awaitPay"
   | "awaitRailTransfer"
   | "awaitStockMarket"
+  | "awaitCommerceSelect"
   | "postRoll"
   | "ended";
 
@@ -137,6 +139,8 @@ export interface PlayerState {
   stocks: Record<StockSymbol, StockHolding>;
   loan: number;
   scapegoat: boolean;
+  scapegoatTargetId: string | null;
+  commerce: PlayerCommerceBuffs;
   stayOnTile: boolean;
   hotelTurns: number;
   doublesCount: number;
@@ -281,7 +285,20 @@ export interface PendingRailTransfer {
   destinations: number[];
 }
 
-export type PendingAction = PendingBuy | PendingBuild | PendingUpgrade | PendingPay | PendingRailTransfer | null;
+export interface PendingCommerceSelect {
+  type: "commerceSelect";
+  eventId: "influencer";
+  tileIds: number[];
+}
+
+export type PendingAction =
+  | PendingBuy
+  | PendingBuild
+  | PendingUpgrade
+  | PendingPay
+  | PendingRailTransfer
+  | PendingCommerceSelect
+  | null;
 
 export interface StockMarketState {
   step: StockMarketStep;
