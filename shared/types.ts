@@ -11,7 +11,8 @@ export type RegionId =
   | "huazhong"
   | "xibei"
   | "haibin"
-  | "xinan";
+  | "xinan"
+  | "overseas";
 
 export type TileKind =
   | "start"
@@ -104,6 +105,8 @@ export interface StockHolding {
   levShares: number;
   levDebt: number;
   levEntry: number;
+  spotAvgCost: number;
+  marginAvgCost: number;
 }
 
 export interface PlayerState {
@@ -207,6 +210,7 @@ export interface ActionEvent {
   lotteryWinners: LotteryWinnerShare[] | null;
   lotteryRound: number | null;
   cardMode: "draw" | "use" | null;
+  effects: string[] | null;
 }
 
 export interface ChatMessage {
@@ -264,6 +268,8 @@ export interface GlobalEventState {
   name: string;
   text: string;
   roundsLeft: number;
+  effects: string[];
+  badge: string;
 }
 
 export interface PublicRoom {
@@ -286,6 +292,7 @@ export interface GameState {
   tiles: TileRuntime[];
   players: PlayerState[];
   stocks: StockState[];
+  marketHistory: number[];
   lottery: LotteryState;
   event: GlobalEventState | null;
   landmarkTollMult: number;

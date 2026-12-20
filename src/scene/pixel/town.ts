@@ -18,10 +18,19 @@ export interface TownCache {
   ribbons: { x: number; y: number; c: string; phase: number; s: number }[];
 }
 
+const TOWN_BASE = 704;
+function townScale(): number {
+  return INTERIOR / TOWN_BASE;
+}
+function sx(n: number): number {
+  return Math.round(n * townScale());
+}
+
 function inPond(x: number, y: number): boolean {
-  const dx = (x - 498) / 1.18;
-  const dy = y - 478;
-  const r = 78 + Math.sin(x / 18) * 4 + Math.cos(y / 16) * 3;
+  const s = townScale();
+  const dx = (x - 498 * s) / 1.18;
+  const dy = y - 478 * s;
+  const r = (78 + Math.sin(x / 18) * 4 + Math.cos(y / 16) * 3) * s;
   return dx * dx + dy * dy < r * r;
 }
 
@@ -261,13 +270,14 @@ export function buildTown(): TownCache {
     for (let x = 0; x < INTERIOR; x++) {
       if (!inPond(x, y)) continue;
       waterMask[y * INTERIOR + x] = 1;
-      const dx = x - 498;
-      const dy = y - 478;
+      const s = townScale();
+      const dx = x - 498 * s;
+      const dy = y - 478 * s;
       const d = Math.sqrt(dx * dx + dy * dy);
       let color = "#3d8ec4";
-      if (d > 62) color = "#2a6a96";
-      else if (d > 44) color = "#3d8ec4";
-      else if (d > 26) color = "#4aa3d8";
+      if (d > 62 * s) color = "#2a6a96";
+      else if (d > 44 * s) color = "#3d8ec4";
+      else if (d > 26 * s) color = "#4aa3d8";
       else color = "#7ec8e8";
       if (pondEdge(x, y)) color = "#1f5a82";
       px(ctx, x, y, 1, 1, color);
@@ -275,8 +285,9 @@ export function buildTown(): TownCache {
   }
   for (let a = 0; a < 28; a++) {
     const ang = (a / 28) * Math.PI * 2;
-    const x = 498 + Math.cos(ang) * 82;
-    const y = 478 + Math.sin(ang) * 70;
+    const s = townScale();
+    const x = 498 * s + Math.cos(ang) * 82 * s;
+    const y = 478 * s + Math.sin(ang) * 70 * s;
     px(ctx, x, y, 6, 4, "#c9b48a");
     px(ctx, x + 1, y + 1, 4, 2, "#efe0c0");
   }
@@ -289,92 +300,97 @@ export function buildTown(): TownCache {
       pathPts.push([x0 + (x1 - x0) * t + wobble, y0 + (y1 - y0) * t]);
     }
   };
-  addPath(120, 560, 250, 430, 8);
-  addPath(250, 430, 340, 360, 6);
-  addPath(340, 360, 430, 300, 6);
-  addPath(430, 300, 520, 250, 6);
-  addPath(250, 430, 360, 500, 6);
-  addPath(360, 500, 470, 470, 5);
-  addPath(180, 220, 280, 280, 6);
-  addPath(280, 280, 340, 340, 5);
-  addPath(520, 250, 600, 340, 6);
-  addPath(140, 140, 220, 200, 5);
+  addPath(sx(120), sx(560), sx(250), sx(430), 8);
+  addPath(sx(250), sx(430), sx(340), sx(360), 6);
+  addPath(sx(340), sx(360), sx(430), sx(300), 6);
+  addPath(sx(430), sx(300), sx(520), sx(250), 6);
+  addPath(sx(250), sx(430), sx(360), sx(500), 6);
+  addPath(sx(360), sx(500), sx(470), sx(470), 5);
+  addPath(sx(180), sx(220), sx(280), sx(280), 6);
+  addPath(sx(280), sx(280), sx(340), sx(340), 5);
+  addPath(sx(520), sx(250), sx(600), sx(340), 6);
+  addPath(sx(140), sx(140), sx(220), sx(200), 5);
   for (let i = 0; i < pathPts.length; i++) {
     const [x, y] = pathPts[i]!;
     if (inPond(x, y)) continue;
     drawSteppingStone(ctx, x, y, i + 4);
   }
 
-  drawBigTree(ctx, 18, 18, "oak");
-  drawBigTree(ctx, 88, 8, "peach");
-  drawBigTree(ctx, 600, 12, "pine");
-  drawBigTree(ctx, 628, 70, "oak");
-  drawBigTree(ctx, 12, 560, "pine");
-  drawBigTree(ctx, 78, 600, "oak");
-  drawBigTree(ctx, 600, 590, "peach");
-  drawBigTree(ctx, 540, 620, "oak");
-  drawBigTree(ctx, 300, 8, "peach");
-  drawBigTree(ctx, 430, 4, "oak");
-  drawBigTree(ctx, 8, 280, "oak");
-  drawBigTree(ctx, 630, 280, "pine");
-  drawBigTree(ctx, 160, 600, "peach");
-  drawBigTree(ctx, 250, 20, "oak");
+  drawBigTree(ctx, sx(18), sx(18), "oak");
+  drawBigTree(ctx, sx(88), sx(8), "peach");
+  drawBigTree(ctx, sx(600), sx(12), "pine");
+  drawBigTree(ctx, sx(628), sx(70), "oak");
+  drawBigTree(ctx, sx(12), sx(560), "pine");
+  drawBigTree(ctx, sx(78), sx(600), "oak");
+  drawBigTree(ctx, sx(600), sx(590), "peach");
+  drawBigTree(ctx, sx(540), sx(620), "oak");
+  drawBigTree(ctx, sx(300), sx(8), "peach");
+  drawBigTree(ctx, sx(430), sx(4), "oak");
+  drawBigTree(ctx, sx(8), sx(280), "oak");
+  drawBigTree(ctx, sx(630), sx(280), "pine");
+  drawBigTree(ctx, sx(160), sx(600), "peach");
+  drawBigTree(ctx, sx(250), sx(20), "oak");
 
-  drawChristmasTree(ctx, 300, 250);
-  drawPavilion(ctx, 148, 148);
+  drawChristmasTree(ctx, sx(300), sx(250));
+  drawPavilion(ctx, sx(148), sx(148));
 
-  drawMushroom(ctx, 250, 500, "#e23b3b");
-  drawMushroom(ctx, 430, 530, "#c45c1a");
-  drawMushroom(ctx, 560, 360, "#e89ab0");
-  drawMushroom(ctx, 120, 400, "#e23b3b");
-  mushrooms.push({ x: 264, y: 516 }, { x: 444, y: 546 }, { x: 574, y: 376 }, { x: 134, y: 416 });
+  drawMushroom(ctx, sx(250), sx(500), "#e23b3b");
+  drawMushroom(ctx, sx(430), sx(530), "#c45c1a");
+  drawMushroom(ctx, sx(560), sx(360), "#e89ab0");
+  drawMushroom(ctx, sx(120), sx(400), "#e23b3b");
+  mushrooms.push(
+    { x: sx(264), y: sx(516) },
+    { x: sx(444), y: sx(546) },
+    { x: sx(574), y: sx(376) },
+    { x: sx(134), y: sx(416) },
+  );
 
-  drawSunflower(ctx, 90, 470);
-  drawSunflower(ctx, 118, 500);
-  drawSunflower(ctx, 620, 470);
-  drawSunflower(ctx, 590, 500);
-  drawPotPlant(ctx, 230, 250);
-  drawPotPlant(ctx, 300, 200);
-  drawPotPlant(ctx, 400, 210);
-  drawPotPlant(ctx, 200, 360);
+  drawSunflower(ctx, sx(90), sx(470));
+  drawSunflower(ctx, sx(118), sx(500));
+  drawSunflower(ctx, sx(620), sx(470));
+  drawSunflower(ctx, sx(590), sx(500));
+  drawPotPlant(ctx, sx(230), sx(250));
+  drawPotPlant(ctx, sx(300), sx(200));
+  drawPotPlant(ctx, sx(400), sx(210));
+  drawPotPlant(ctx, sx(200), sx(360));
 
   const lanternSpots: [number, number][] = [
-    [140, 300],
-    [250, 300],
-    [430, 250],
-    [520, 300],
-    [200, 430],
-    [470, 400],
-    [360, 540],
-    [560, 540],
-    [80, 220],
-    [600, 200],
+    [sx(140), sx(300)],
+    [sx(250), sx(300)],
+    [sx(430), sx(250)],
+    [sx(520), sx(300)],
+    [sx(200), sx(430)],
+    [sx(470), sx(400)],
+    [sx(360), sx(540)],
+    [sx(560), sx(540)],
+    [sx(80), sx(220)],
+    [sx(600), sx(200)],
   ];
   for (const [x, y] of lanternSpots) {
     drawLanternPost(ctx, x, y);
     lanterns.push({ x: x + 12, y: y + 12 });
   }
 
-  drawGarland(ctx, 160, 150, 290, 148);
-  drawGarland(ctx, 300, 168, 430, 150);
-  drawGarland(ctx, 70, 70, 200, 60);
-  drawGarland(ctx, 500, 50, 640, 70);
-  drawGarland(ctx, 40, 620, 180, 640);
-  drawGarland(ctx, 520, 640, 670, 620);
+  drawGarland(ctx, sx(160), sx(150), sx(290), sx(148));
+  drawGarland(ctx, sx(300), sx(168), sx(430), sx(150));
+  drawGarland(ctx, sx(70), sx(70), sx(200), sx(60));
+  drawGarland(ctx, sx(500), sx(50), sx(640), sx(70));
+  drawGarland(ctx, sx(40), sx(620), sx(180), sx(640));
+  drawGarland(ctx, sx(520), sx(640), sx(670), sx(620));
 
   for (let i = 0; i < 22; i++) {
     fairy.push({
-      x: 80 + hash2(i, 1, 30) * 540,
-      y: 40 + hash2(i, 2, 31) * 80,
+      x: sx(80) + hash2(i, 1, 30) * sx(540),
+      y: sx(40) + hash2(i, 2, 31) * sx(80),
       phase: hash2(i, 3, 32) * 6,
     });
   }
 
-  drawLily(ctx, 460, 450);
-  drawLily(ctx, 510, 490);
-  drawLily(ctx, 540, 460);
-  drawLily(ctx, 480, 510);
-  drawLily(ctx, 530, 500);
+  drawLily(ctx, sx(460), sx(450));
+  drawLily(ctx, sx(510), sx(490));
+  drawLily(ctx, sx(540), sx(460));
+  drawLily(ctx, sx(480), sx(510));
+  drawLily(ctx, sx(530), sx(500));
 
   px(ctx, 0, 0, INTERIOR, 10, WOOD_DK);
   px(ctx, 0, INTERIOR - 10, INTERIOR, 10, WOOD_DK);
@@ -406,8 +422,8 @@ export function drawTownLive(ctx: CanvasRenderingContext2D, town: TownCache, t: 
   ctx.drawImage(town.canvas, 0, 0);
 
   ctx.fillStyle = "rgba(255,255,255,0.38)";
-  for (let y = 400; y < 560; y += 4) {
-    for (let x = 410; x < 590; x += 6) {
+  for (let y = sx(400); y < sx(560); y += 4) {
+    for (let x = sx(410); x < sx(590); x += 6) {
       if (!town.waterMask[y * INTERIOR + x]) continue;
       const sparkle = Math.sin(t * 3.2 + x * 0.18 + y * 0.14);
       if (sparkle > 0.68) ctx.fillRect(x, y, 3, 1);
@@ -415,8 +431,8 @@ export function drawTownLive(ctx: CanvasRenderingContext2D, town: TownCache, t: 
   }
   ctx.fillStyle = "rgba(126,200,232,0.45)";
   for (let i = 0; i < 8; i++) {
-    const rx = 450 + ((t * 18 + i * 28) % 90);
-    const ry = 450 + Math.sin(t * 1.6 + i) * 18 + i * 4;
+    const rx = sx(450) + ((t * 18 + i * 28) % 90);
+    const ry = sx(450) + Math.sin(t * 1.6 + i) * 18 + i * 4;
     if (town.waterMask[Math.round(ry) * INTERIOR + Math.round(rx)]) {
       ctx.fillRect(Math.round(rx), Math.round(ry), 8, 2);
     }

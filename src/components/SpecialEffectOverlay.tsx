@@ -97,6 +97,7 @@ function previewToAction(payload: FxPreviewPayload, fallbackActor: { id: string;
       (payload.fx === "lotteryDraw" ? [{ id: "preview", name: payload.actorName ?? "暴富小能手", amount: 3600 }] : null),
     lotteryRound: payload.lotteryRound ?? (payload.fx === "lotteryDraw" ? 2 : null),
     cardMode: payload.cardMode ?? (payload.fx === "cardDraw" ? "draw" : null),
+    effects: null,
   };
 }
 
@@ -323,6 +324,13 @@ export function SpecialEffectOverlay({ state }: { state: ClientGameView }) {
               <em>{drawnEvent.icon}</em>
               <strong>{active.eventName ?? drawnEvent.name}</strong>
               <p>{active.fxText ?? drawnEvent.impact}</p>
+              {(active.effects ?? []).length ? (
+                <ul className="fx-event-effects" data-testid="fx-event-effects">
+                  {(active.effects ?? []).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
               <span>
                 {active.actorName && active.actorId !== "system" ? `${active.actorName} 踩中⚡大事件` : "全服同步生效"}
               </span>

@@ -1,12 +1,19 @@
 import {
-  MAX_ROUNDS,
-  LOTTERY_MIN,
-  LOTTERY_MAX,
-  LOTTERY_WIN_COUNT,
+  BOARD_SIZE,
+  HOSPITAL_TILE,
+  JAIL_TILE,
   LOTTERY_DRAW_EVERY,
+  LOTTERY_MAX,
+  LOTTERY_MIN,
+  LOTTERY_WIN_COUNT,
+  MAX_ROUNDS,
+  PARKING_TILE,
+  STARTING_CARDS,
   lotterySalesOpen,
 } from "../shared/constants.ts";
-import { SIGNATURES } from "../shared/properties.ts";
+import { CORNER_TILES, SIDE_TILES, STOCK_TILE_IDS, TILES, isCorner, tileById } from "../shared/board.ts";
+import { SIGNATURES, propertyCurrentValue } from "../shared/properties.ts";
+import { MARKET_INDEX_BASE, marketIndexOf } from "../shared/stocks.ts";
 import { GLOBAL_EVENT_CARDS } from "../shared/events.ts";
 import {
   actionBuy,
@@ -15,7 +22,10 @@ import {
   actionEndTurn,
   actionLottery,
   actionRoll,
+  actionSkipBuild,
+  actionStock,
   actionUpgrade,
+  actionUseCard,
   createLobbyState,
   drawLotteryNumbers,
   makePlayer,
@@ -27,16 +37,44 @@ function assert(cond, msg) {
 }
 
 assert(MAX_ROUNDS === 100, `MAX_ROUNDS expected 100, got ${MAX_ROUNDS}`);
+assert(STARTING_CARDS === 0, `STARTING_CARDS expected 0, got ${STARTING_CARDS}`);
+assert(BOARD_SIZE === 60, `BOARD_SIZE expected 60, got ${BOARD_SIZE}`);
+assert(BOARD_SIZE % 4 === 0, "board size must be a multiple of 4");
+assert(SIDE_TILES === 15, `expected 15 tiles per side, got ${SIDE_TILES}`);
+assert(TILES.length === BOARD_SIZE, `TILES length ${TILES.length} != BOARD_SIZE`);
+assert(JAIL_TILE === 15 && PARKING_TILE === 30 && HOSPITAL_TILE === 45, "corners must stay symmetric");
+assert(CORNER_TILES.every((id) => isCorner(id)), "corner helper mismatch");
+assert(tileById(0).kind === "start" && tileById(15).kind === "jail" && tileById(30).kind === "rest" && tileById(45).kind === "hospital", "corner tiles misplaced");
 assert(LOTTERY_MIN === 1 && LOTTERY_MAX === 10, "lottery range must be 1..10");
 assert(LOTTERY_WIN_COUNT === 4, "lottery must draw 4 numbers");
-assert(LOTTERY_DRAW_EVERY === 2, "lottery must draw every 2 rounds");
+assert(LOTTERY_DRAW_EVERY === 3, "lottery must draw every 3 rounds");
 assert(LOTTERY_WIN_COUNT / (LOTTERY_MAX - LOTTERY_MIN + 1) === 0.4, "win rate must be 40%");
-assert(lotterySalesOpen(1) && lotterySalesOpen(3) && lotterySalesOpen(99), "odd rounds must sell lottery tickets");
-assert(!lotterySalesOpen(2) && !lotterySalesOpen(4) && !lotterySalesOpen(100), "even rounds must close lottery sales");
+assert(lotterySalesOpen(3) && lotterySalesOpen(6) && lotterySalesOpen(99), "rounds 3/6/9 must sell lottery tickets");
+assert(!lotterySalesOpen(1) && !lotterySalesOpen(2) && !lotterySalesOpen(4) && !lotterySalesOpen(5), "non-multiple-of-3 rounds must close lottery sales");
 assert(GLOBAL_EVENT_CARDS.length === 6, "global event deck must have 6 cards");
 
+const newCities = {
+  威海: "加收 ¥420 + 每级 ¥160；35% 概率触发 1.5 倍海鲜大餐暴击",
+  多伦多: "加收 ¥480 + 每级 ¥180，并额外抽走对手现金的 3%",
+  东京: "加收 ¥560 + 每级 ¥220；额外加收对手当前持股市值的 4%",
+  纽约: "加收 ¥620 + 每级 ¥240；额外加收房主当前持股市值的 5%",
+  墨尔本: "加收 ¥460 + 每级 ¥170；40% 概率触发 1.6 倍庄园品鉴暴击",
+};
+for (const city of ["保定", "杭州", "大连", "牡丹江", ...Object.keys(newCities)]) {
+  assert(TILES.some((t) => t.kind === "city" && t.name === city), `missing city ${city}`);
+  assert(SIGNATURES[city], `missing signature for ${city}`);
+}
+for (const [city, desc] of Object.entries(newCities)) {
+  assert(SIGNATURES[city].desc === desc, `${city} signature desc mismatch: ${SIGNATURES[city].desc}`);
+}
+assert(TILES.some((t) => t.region === "overseas" && t.name === "东京"), "overseas region missing");
+assert(TILES.filter((t) => t.kind === "stock").length === 6, `expected 6 stock tiles, got ${TILES.filter((t) => t.kind === "stock").length}`);
+assert(STOCK_TILE_IDS.length === 6, "STOCK_TILE_IDS must list 6 tiles");
+const stockGaps = STOCK_TILE_IDS.map((id, i) => (STOCK_TILE_IDS[(i + 1) % 6] - id + BOARD_SIZE) % BOARD_SIZE);
+assert(stockGaps.every((g) => g === 10), `stock tiles must be evenly spaced by 10, got ${stockGaps}`);
+
 const cities = Object.keys(SIGNATURES);
-assert(cities.length === 30, `expected 30 signatures, got ${cities.length}`);
+assert(cities.length === 35, `expected 35 signatures, got ${cities.length}`);
 for (const city of cities) {
   const desc = SIGNATURES[city].desc;
   assert(/\d/.test(desc), `${city} signature desc missing exact numbers: ${desc}`);
@@ -58,6 +96,7 @@ for (let i = 0; i < 6; i++) {
 }
 const startErr = startGame(state);
 assert(!startErr, startErr ?? "");
+assert(state.players.every((p) => p.cards.length === 0), "players must start with 0 chance cards");
 const me = state.players[0];
 state.turnIndex = 0;
 state.turnPhase = "postRoll";
@@ -72,17 +111,52 @@ state.upgradedThisTurn = false;
 const local = actionUpgrade(state, me.id, 1);
 assert(local === null, `standing on own tile should upgrade, got ${local}`);
 
-assert(state.round === 1, `new game should start on odd round 1, got ${state.round}`);
-const oddBuy = actionLottery(state, me.id, 7);
-assert(oddBuy === null, `odd-round lottery buy should succeed, got ${oddBuy}`);
-assert(state.lottery.tickets.some((t) => t.playerId === me.id && t.number === 7), "odd-round ticket missing");
-
+assert(state.round === 1, `new game should start on round 1, got ${state.round}`);
+const round1Buy = actionLottery(state, me.id, 7);
+assert(typeof round1Buy === "string", `round 1 lottery buy should be rejected, got ${round1Buy}`);
 state.round = 2;
-const evenBuy = actionLottery(state, me.id, 3);
-assert(
-  typeof evenBuy === "string" && evenBuy.includes("暂停售票"),
-  `even-round lottery buy should be rejected, got ${evenBuy}`,
-);
+const round2Buy = actionLottery(state, me.id, 3);
+assert(typeof round2Buy === "string", `round 2 lottery buy should be rejected, got ${round2Buy}`);
+state.round = 3;
+const round3Buy = actionLottery(state, me.id, 7);
+assert(round3Buy === null, `round 3 lottery buy should succeed, got ${round3Buy}`);
+assert(state.lottery.tickets.some((t) => t.playerId === me.id && t.number === 7), "round 3 ticket missing");
+state.round = 4;
+const round4Buy = actionLottery(state, me.id, 4);
+assert(typeof round4Buy === "string", `round 4 lottery buy should be rejected, got ${round4Buy}`);
+state.round = 5;
+const round5Buy = actionLottery(state, me.id, 5);
+assert(typeof round5Buy === "string", `round 5 lottery buy should be rejected, got ${round5Buy}`);
+state.round = 6;
+const round6Buy = actionLottery(state, me.id, 8);
+assert(round6Buy === null, `round 6 lottery buy should succeed, got ${round6Buy}`);
+
+me.position = 0;
+const blockedStock = actionStock(state, me.id, "PANDA", 1, "buy", false);
+assert(typeof blockedStock === "string" && blockedStock.includes("股市"), `stock buy off-tile should fail, got ${blockedStock}`);
+me.position = STOCK_TILE_IDS[0];
+const cashBefore = me.cash;
+const openStock = actionStock(state, me.id, "PANDA", 1, "buy", false);
+assert(openStock === null, `stock buy on stock tile should succeed, got ${openStock}`);
+assert(me.stocks.PANDA.shares === 1, "stock buy did not add shares");
+assert(me.cash < cashBefore, "stock buy did not spend cash");
+assert(me.stocks.PANDA.spotAvgCost > 0, "spot average cost missing after buy");
+assert(Array.isArray(state.marketHistory) && state.marketHistory[0] === MARKET_INDEX_BASE, "market index should start at 1000");
+assert(Math.abs(marketIndexOf(state.stocks) - MARKET_INDEX_BASE) < 0.01, "fresh market index should be 1000");
+const avgAfterBuy = me.stocks.PANDA.spotAvgCost;
+me.cash += 100000;
+const secondBuy = actionStock(state, me.id, "PANDA", 1, "buy", false);
+assert(secondBuy === null, `second stock buy should succeed, got ${secondBuy}`);
+assert(me.stocks.PANDA.shares === 2, "second buy should add shares");
+assert(me.stocks.PANDA.spotAvgCost === avgAfterBuy, "same-price add-on should keep average cost");
+const sellOne = actionStock(state, me.id, "PANDA", 1, "sell", false);
+assert(sellOne === null, `partial sell should succeed, got ${sellOne}`);
+assert(me.stocks.PANDA.shares === 1, "partial sell should leave 1 share");
+assert(me.stocks.PANDA.spotAvgCost === avgAfterBuy, "partial sell must keep average cost");
+assert(String(state.lastAction?.text ?? "").includes("已实现盈亏"), `sell broadcast missing realized PnL: ${state.lastAction?.text}`);
+me.position = 1;
+const blockedSell = actionStock(state, me.id, "PANDA", 1, "sell", false);
+assert(typeof blockedSell === "string", `stock sell off-tile should fail, got ${blockedSell}`);
 
 state.round = 1;
 state.turnPhase = "preRoll";
@@ -106,6 +180,44 @@ for (let i = 0; i < 130; i++) {
   assert(err === null, `bulk card buy ${i} failed: ${err}`);
 }
 assert(state.actionFeed.length === 120, `actionFeed should retain 120 events, got ${state.actionFeed.length}`);
+
+const seizeState = createLobbyState("TEST04", "s0");
+for (let i = 0; i < 6; i++) seizeState.players.push(makePlayer(`s${i}`, `征地${i}`, "panda", i, i === 0, i > 0));
+assert(!startGame(seizeState), "seize test game should start");
+const buyer = seizeState.players[0];
+const victim = seizeState.players[1];
+seizeState.turnIndex = 0;
+seizeState.turnPhase = "preRoll";
+buyer.cards = ["forcebuy"];
+buyer.cash = 50000;
+victim.cash = 1000;
+seizeState.tiles[11].ownerId = victim.id;
+seizeState.tiles[11].level = 2;
+seizeState.tiles[11].propertyType = "signature";
+const expected = propertyCurrentValue("威海", tileById(11).price, 2, "signature");
+assert(expected > (tileById(11).price ?? 0), "seize value must include buildings");
+const buyerCash = buyer.cash;
+const victimCash = victim.cash;
+const seized = actionUseCard(seizeState, buyer.id, "forcebuy", { tileId: 11 });
+assert(seized === null, `seize should succeed, got ${seized}`);
+assert(seizeState.tiles[11].ownerId === buyer.id, "seize must transfer ownership");
+assert(seizeState.tiles[11].level === 2 && seizeState.tiles[11].propertyType === "signature", "seize must keep buildings");
+assert(buyer.cash === buyerCash - expected, `seize buyer cash ${buyer.cash} != ${buyerCash - expected}`);
+assert(victim.cash === victimCash + expected, `seize victim cash ${victim.cash} != ${victimCash + expected}`);
+
+const buyState = createLobbyState("TEST05", "b0");
+for (let i = 0; i < 6; i++) buyState.players.push(makePlayer(`b${i}`, `买地${i}`, "panda", i, i === 0, i > 0));
+assert(!startGame(buyState), "buy-build test should start");
+const builder = buyState.players[0];
+buyState.turnIndex = 0;
+buyState.turnPhase = "awaitBuy";
+buyState.pending = { type: "buy", tileId: 11, price: tileById(11).price };
+builder.position = 11;
+builder.cash = 20000;
+const boughtLand = actionBuy(buyState, builder.id, true);
+assert(boughtLand === null, `buy city should succeed, got ${boughtLand}`);
+assert(buyState.turnPhase === "awaitBuild", `first purchase should offer Lv1 build, got ${buyState.turnPhase}`);
+assert(buyState.pending?.type === "build", "first purchase pending build missing");
 
 const multi = createLobbyState("TEST02", "h0");
 multi.players.push(makePlayer("h0", "房主", "panda", 0, true, false));
@@ -135,7 +247,13 @@ assert(doublesState.dice?.[0] === 2 && doublesState.dice?.[1] === 2, `expected d
 if (doublesState.turnPhase === "awaitBuy") {
   assert(actionBuy(doublesState, roller.id, false) === null, "skip buy after doubles should succeed");
 }
-assert(doublesState.turnPhase === "postRoll" || doublesState.turnPhase === "awaitUpgrade" || doublesState.turnPhase === "awaitBuild", `after doubles landing expected post-roll phase, got ${doublesState.turnPhase}`);
+if (doublesState.turnPhase === "awaitBuild") {
+  assert(actionSkipBuild(doublesState, roller.id) === null, "skip build after doubles should succeed");
+}
+assert(
+  doublesState.turnPhase === "postRoll" || doublesState.turnPhase === "awaitUpgrade",
+  `after doubles landing expected post-roll phase, got ${doublesState.turnPhase}`,
+);
 const endedTurn = actionEndTurn(doublesState, roller.id);
 assert(endedTurn === null, `ending turn after doubles should succeed, got ${endedTurn}`);
 assert(doublesState.turnIndex !== 0, `doubles must not keep the same player, turnIndex=${doublesState.turnIndex}`);

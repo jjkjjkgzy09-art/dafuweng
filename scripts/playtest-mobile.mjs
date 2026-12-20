@@ -44,18 +44,19 @@ try {
   await page.waitForTimeout(1800);
 
   const lotteryPrompt = page.getByTestId("lottery-round-prompt");
-  await lotteryPrompt.waitFor({ timeout: 8000 });
-  const lotteryText = await lotteryPrompt.innerText();
-  if (!lotteryText.includes("本轮要花 ¥200 买彩票吗")) throw new Error(`lottery prompt missing: ${lotteryText}`);
-  if (!lotteryText.includes("1~10") || !lotteryText.includes("40%")) {
-    throw new Error(`lottery prompt missing 1~10 / 40% copy: ${lotteryText}`);
+  if (await lotteryPrompt.count()) throw new Error("round 1 should not prompt lottery buys");
+  await page.getByTestId("open-lottery").click();
+  await page.getByTestId("lottery-panel").waitFor();
+  const lotteryText = await page.getByTestId("lottery-panel").innerText();
+  if (!lotteryText.includes("逢第 3/6/9") || !lotteryText.includes("40%")) {
+    throw new Error(`lottery drawer missing 3/6/9 / 40% copy: ${lotteryText}`);
   }
   await shot(page, "garden_mobile_lottery_prompt_390x844.png");
-  await page.getByTestId("lottery-prompt-skip").click();
-  await lotteryPrompt.waitFor({ state: "hidden" });
+  await page.getByTestId("close-panel").click();
+  await page.getByTestId("lottery-panel").waitFor({ state: "hidden" });
 
   const cities = await page.getByTestId("board-city-list").innerText();
-  for (const city of ["保定", "杭州", "大连", "牡丹江", "桂林"]) {
+  for (const city of ["保定", "杭州", "大连", "牡丹江", "桂林", "威海", "多伦多", "东京", "纽约", "墨尔本"]) {
     if (!cities.includes(city)) throw new Error(`missing city ${city}`);
   }
   if (cities.includes("丽江")) throw new Error("丽江 still on board");
@@ -78,26 +79,28 @@ try {
   const canvas = page.getByTestId("pixel-board");
   const tapTile = async (tileId) => {
     const TILE = 64;
+    const LAST = 15;
+    const BOARD_SIZE = 60;
     const cam = await canvas.evaluate((el) => ({
       x: Number(el.dataset.camX),
       y: Number(el.dataset.camY),
       zoom: Number(el.dataset.camZoom),
     }));
-    const i = ((tileId % 48) + 48) % 48;
+    const i = ((tileId % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE;
     let col = 0;
     let row = 0;
-    if (i <= 12) {
-      col = 12 - i;
-      row = 12;
-    } else if (i <= 24) {
+    if (i <= LAST) {
+      col = LAST - i;
+      row = LAST;
+    } else if (i <= LAST * 2) {
       col = 0;
-      row = 12 - (i - 12);
-    } else if (i <= 36) {
-      col = i - 24;
+      row = LAST - (i - LAST);
+    } else if (i <= LAST * 3) {
+      col = i - LAST * 2;
       row = 0;
     } else {
-      col = 12;
-      row = i - 36;
+      col = LAST;
+      row = i - LAST * 3;
     }
     const wx = col * TILE + TILE / 2;
     const wy = row * TILE + TILE / 2;
@@ -107,7 +110,7 @@ try {
     const sy = (wy - cam.y) * cam.zoom + boxNow.height / 2;
     await page.mouse.click(boxNow.x + sx, boxNow.y + sy);
   };
-  await tapTile(27);
+  await tapTile(34);
   await page.getByTestId("tile-inspect").waitFor({ timeout: 4000 });
   const tileCard = await page.getByTestId("tile-inspect").innerText();
   if (!tileCard.includes("广州南站") && !tileCard.includes("高铁")) {
@@ -235,6 +238,11 @@ try {
       await page.waitForTimeout(200);
       continue;
     }
+    if (await page.getByTestId("stock-panel").count()) {
+      await page.getByTestId("close-panel").click();
+      await page.waitForTimeout(200);
+      continue;
+    }
     if (await page.getByTestId("roll-dice").count()) {
       await page.getByTestId("roll-dice").click();
       const fx = page.getByTestId("dice-fx");
@@ -278,6 +286,11 @@ try {
   for (let step = 0; step < 120 && !upgradeShot; step++) {
     if (await page.getByTestId("lottery-prompt-skip").count()) {
       await page.getByTestId("lottery-prompt-skip").click();
+      await page.waitForTimeout(200);
+      continue;
+    }
+    if (await page.getByTestId("stock-panel").count()) {
+      await page.getByTestId("close-panel").click();
       await page.waitForTimeout(200);
       continue;
     }

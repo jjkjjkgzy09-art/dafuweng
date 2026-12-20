@@ -1,4 +1,5 @@
 import type { RegionId, TileDef } from "./types";
+import { BOARD_SIZE } from "./constants";
 
 export const REGIONS: Record<
   RegionId,
@@ -11,8 +12,9 @@ export const REGIONS: Record<
   dongbei: { name: "东北", color: "#74c0fc", cities: ["哈尔滨", "沈阳", "大连", "牡丹江"] },
   huazhong: { name: "华中", color: "#69db7c", cities: ["武汉", "长沙", "郑州"] },
   xibei: { name: "西北", color: "#da77f2", cities: ["西安", "兰州", "乌鲁木齐"] },
-  haibin: { name: "海滨东南", color: "#38d9a9", cities: ["厦门", "青岛", "台北"] },
+  haibin: { name: "海滨东南", color: "#38d9a9", cities: ["厦门", "青岛", "台北", "威海"] },
   xinan: { name: "西南旅游", color: "#f783ac", cities: ["昆明", "三亚", "桂林", "拉萨"] },
+  overseas: { name: "海外名城", color: "#5c7cfa", cities: ["多伦多", "东京", "纽约", "墨尔本"] },
 };
 
 const CITY_PRICE: Record<string, number> = {
@@ -33,6 +35,7 @@ const CITY_PRICE: Record<string, number> = {
   沈阳: 1900,
   大连: 2100,
   牡丹江: 1650,
+  威海: 2000,
   武汉: 2600,
   长沙: 2200,
   郑州: 2000,
@@ -46,6 +49,10 @@ const CITY_PRICE: Record<string, number> = {
   三亚: 2600,
   桂林: 1900,
   拉萨: 1700,
+  多伦多: 3600,
+  东京: 4100,
+  纽约: 4400,
+  墨尔本: 3500,
 };
 
 function city(id: number, name: string, region: RegionId): TileDef {
@@ -70,6 +77,10 @@ function special(
   return { id, name, short, kind, color };
 }
 
+function stock(id: number): TileDef {
+  return special(id, "股市", "📈股市", "stock", "#fa5252");
+}
+
 export const TILES: TileDef[] = [
   special(0, "起点", "🏁起点", "start", "#ff8fab"),
   city(1, "北京", "jingjinji"),
@@ -77,48 +88,60 @@ export const TILES: TileDef[] = [
   city(3, "天津", "jingjinji"),
   special(4, "北京南站", "🚄京南", "rail", "#845ef7"),
   city(5, "保定", "jingjinji"),
-  special(6, "黑市道具店", "🛒黑市", "market", "#495057"),
-  city(7, "哈尔滨", "dongbei"),
-  city(8, "沈阳", "dongbei"),
-  city(9, "大连", "dongbei"),
-  special(10, "全服大事件", "⚡大事件", "swan", "#212529"),
-  city(11, "青岛", "haibin"),
-  special(12, "监狱", "⛓️监狱", "jail", "#868e96"),
-  city(13, "厦门", "haibin"),
-  special(14, "A股交易所", "📈A股", "stock", "#fa5252"),
-  city(15, "牡丹江", "dongbei"),
-  city(16, "台北", "haibin"),
-  special(17, "上海虹桥站", "🚄虹桥", "rail", "#845ef7"),
-  city(18, "上海", "yangtze"),
-  city(19, "杭州", "yangtze"),
-  city(20, "南京", "yangtze"),
-  city(21, "苏州", "yangtze"),
-  special(22, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
-  special(23, "税务局", "🏛️税务", "tax", "#e03131"),
-  special(24, "收费停车区", "🅿️停车区", "rest", "#20c997"),
-  city(25, "深圳", "gba"),
-  city(26, "广州", "gba"),
-  special(27, "广州南站", "🚄广南", "rail", "#845ef7"),
-  city(28, "香港", "gba"),
-  city(29, "澳门", "gba"),
-  special(30, "超级彩票站", "🎟️彩票", "lottery", "#fab005"),
-  city(31, "武汉", "huazhong"),
-  city(32, "长沙", "huazhong"),
-  city(33, "郑州", "huazhong"),
-  special(34, "全服大事件", "⚡大事件", "swan", "#212529"),
-  city(35, "西安", "xibei"),
-  special(36, "医院", "🏥医院", "hospital", "#ff6b6b"),
-  city(37, "兰州", "xibei"),
-  city(38, "乌鲁木齐", "xibei"),
-  special(39, "成都东站", "🚄成东", "rail", "#845ef7"),
-  city(40, "成都", "chuanyu"),
-  city(41, "重庆", "chuanyu"),
-  special(42, "黑市道具店", "🛒黑市", "market", "#495057"),
-  city(43, "昆明", "xinan"),
-  city(44, "桂林", "xinan"),
-  city(45, "拉萨", "xinan"),
-  city(46, "三亚", "xinan"),
-  special(47, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
+  stock(6),
+  special(7, "黑市道具店", "🛒黑市", "market", "#495057"),
+  city(8, "哈尔滨", "dongbei"),
+  city(9, "沈阳", "dongbei"),
+  city(10, "大连", "dongbei"),
+  city(11, "威海", "haibin"),
+  city(12, "青岛", "haibin"),
+  special(13, "全服大事件", "⚡大事件", "swan", "#212529"),
+  city(14, "厦门", "haibin"),
+  special(15, "监狱", "⛓️监狱", "jail", "#868e96"),
+  stock(16),
+  city(17, "牡丹江", "dongbei"),
+  city(18, "台北", "haibin"),
+  special(19, "上海虹桥站", "🚄虹桥", "rail", "#845ef7"),
+  city(20, "上海", "yangtze"),
+  city(21, "杭州", "yangtze"),
+  city(22, "南京", "yangtze"),
+  city(23, "苏州", "yangtze"),
+  special(24, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
+  special(25, "税务局", "🏛️税务", "tax", "#e03131"),
+  stock(26),
+  city(27, "多伦多", "overseas"),
+  city(28, "东京", "overseas"),
+  city(29, "纽约", "overseas"),
+  special(30, "收费停车区", "🅿️停车区", "rest", "#20c997"),
+  city(31, "墨尔本", "overseas"),
+  city(32, "深圳", "gba"),
+  city(33, "广州", "gba"),
+  special(34, "广州南站", "🚄广南", "rail", "#845ef7"),
+  city(35, "香港", "gba"),
+  stock(36),
+  city(37, "澳门", "gba"),
+  special(38, "超级彩票站", "🎟️彩票", "lottery", "#fab005"),
+  city(39, "武汉", "huazhong"),
+  city(40, "长沙", "huazhong"),
+  city(41, "郑州", "huazhong"),
+  special(42, "全服大事件", "⚡大事件", "swan", "#212529"),
+  city(43, "西安", "xibei"),
+  city(44, "兰州", "xibei"),
+  special(45, "医院", "🏥医院", "hospital", "#ff6b6b"),
+  stock(46),
+  city(47, "乌鲁木齐", "xibei"),
+  special(48, "成都东站", "🚄成东", "rail", "#845ef7"),
+  city(49, "成都", "chuanyu"),
+  city(50, "重庆", "chuanyu"),
+  special(51, "黑市道具店", "🛒黑市", "market", "#495057"),
+  city(52, "昆明", "xinan"),
+  city(53, "桂林", "xinan"),
+  city(54, "拉萨", "xinan"),
+  city(55, "三亚", "xinan"),
+  stock(56),
+  special(57, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
+  special(58, "全服大事件", "⚡大事件", "swan", "#212529"),
+  special(59, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
 ];
 
 export function tileBoardLabel(def: TileDef): string {
@@ -128,6 +151,8 @@ export function tileBoardLabel(def: TileDef): string {
 
 export const RAIL_IDS = TILES.filter((t) => t.kind === "rail").map((t) => t.id);
 
+export const STOCK_TILE_IDS = TILES.filter((t) => t.kind === "stock").map((t) => t.id);
+
 export function tileById(id: number): TileDef {
   return TILES[id]!;
 }
@@ -136,25 +161,34 @@ export function regionTiles(region: RegionId): TileDef[] {
   return TILES.filter((t) => t.region === region);
 }
 
+export const SIDE_TILES = BOARD_SIZE / 4;
+export const CORNER_TILES = [0, SIDE_TILES, SIDE_TILES * 2, SIDE_TILES * 3] as const;
+
 /** 外圈半宽：略收紧，方便竖屏一次看清更多格子。 */
-export const BOARD_HALF = 5.35;
+export const BOARD_HALF = 6.35;
 
 /** 棋盘外圈坐标，棋盘中心为原点。 */
 export function tileWorldPosition(index: number): { x: number; z: number; side: number } {
-  const i = ((index % 48) + 48) % 48;
+  const i = ((index % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE;
   const half = BOARD_HALF;
-  if (i <= 12) {
-    return { x: half - i, z: half, side: 0 };
+  const side = SIDE_TILES;
+  if (i <= side) {
+    return { x: half - (i * (half * 2)) / side, z: half, side: 0 };
   }
-  if (i <= 24) {
-    return { x: -half, z: half - (i - 12), side: 1 };
+  if (i <= side * 2) {
+    return { x: -half, z: half - ((i - side) * (half * 2)) / side, side: 1 };
   }
-  if (i <= 36) {
-    return { x: -half + (i - 24), z: -half, side: 2 };
+  if (i <= side * 3) {
+    return { x: -half + ((i - side * 2) * (half * 2)) / side, z: -half, side: 2 };
   }
-  return { x: half, z: -half + (i - 36), side: 3 };
+  return { x: half, z: -half + ((i - side * 3) * (half * 2)) / side, side: 3 };
 }
 
 export function isCorner(index: number): boolean {
-  return index === 0 || index === 12 || index === 24 || index === 36;
+  const i = ((index % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE;
+  return i % SIDE_TILES === 0;
+}
+
+export function isStockTile(index: number): boolean {
+  return tileById(index).kind === "stock";
 }

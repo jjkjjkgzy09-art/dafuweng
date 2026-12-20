@@ -9,30 +9,32 @@ import {
   MAX_ROUNDS,
   TAUNTS,
   avatarEmojiOf,
+  contrastInkOf,
   lotterySalesOpen,
   playerColorOf,
 } from "../../shared/constants";
+import { MarketIndexChart, StockSparkline, formatYuanPnl, pnlPct } from "./StockCharts";
 import { CARDS } from "../../shared/cards";
 import { REGIONS, TILES, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll } from "../../shared/tolls";
 import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
-type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history";
+type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
 
 const SPECIAL_PROMPTS: Partial<
   Record<TileKind, { title: string; text: string; cta: string; panel: Panel; hint: string }>
 > = {
   stock: {
-    title: "踩中 A股交易所",
-    text: "现在可以买卖股票，也能试试 3 倍杠杆。",
+    title: "踩中 📈股市",
+    text: "行情已经涨跌一轮。现在可以买卖股票，也能试试 3 倍杠杆。",
     cta: "进入股市交易",
     panel: "stock",
-    hint: "踩中 A股！可打开股市买卖股票",
+    hint: "踩中📈股市！行情已波动，可立刻买卖",
   },
   lottery: {
     title: "踩中超级彩票站",
-    text: "花 200 元选个号码，每 2 轮开奖，有机会抱走奖池。",
+    text: "逢第 3/6/9… 轮可花 200 元选号，3 轮后开奖，有机会抱走奖池。",
     cta: "去买彩票",
     panel: "lottery",
     hint: "踩中彩票站！点「去买彩票」选号",
@@ -53,8 +55,8 @@ const SPECIAL_PROMPTS: Partial<
   },
 };
 
-function stockHoldValue(state: ClientGameView, youId: string): number {
-  const me = state.players.find((p) => p.id === youId);
+function stockHoldValue(state: ClientGameView, playerId: string): number {
+  const me = state.players.find((p) => p.id === playerId);
   if (!me) return 0;
   let v = 0;
   for (const s of state.stocks) {
@@ -63,6 +65,11 @@ function stockHoldValue(state: ClientGameView, youId: string): number {
     if ((h?.levShares ?? 0) > 0) v += Math.max(0, h.levShares * s.price - h.levDebt);
   }
   return Math.round(v);
+}
+
+function stockChangePct(price: number, prev: number): number {
+  if (!prev) return 0;
+  return Math.round(((price - prev) / prev) * 100);
 }
 
 function actionInvolvesPlayer(action: ActionEvent, playerId: string): boolean {
@@ -266,9 +273,17 @@ export function GameHud({
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<string | "all">("all");
   const [chatTab, setChatTab] = useState<"chat" | "history">("chat");
+  const [inspectId, setInspectId] = useState(youId);
+  const [stockAutoKey, setStockAutoKey] = useState<string | null>(null);
+  const inspectPlayer = state.players.find((p) => p.id === inspectId) ?? me;
+  const viewingSelf = !inspectPlayer || inspectPlayer.id === youId;
   const myCities = useMemo(
     () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
     [state.tiles, youId],
+  );
+  const inspectCities = useMemo(
+    () => TILES.filter((t) => inspectPlayer && state.tiles[t.id]?.ownerId === inspectPlayer.id),
+    [state.tiles, inspectPlayer],
   );
   const buildTileId = state.pending?.type === "build" ? state.pending.tileId : null;
   const gate = upgradeGate(myTurn, Boolean(state.upgradedThisTurn));
@@ -309,7 +324,8 @@ export function GameHud({
       state.turnPhase !== "awaitBuild" &&
       state.turnPhase !== "awaitUpgrade",
   );
-  const lotteryRule = `单轮售票 · 双轮开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
+  const lotteryRule = `逢第 3/6/9… 轮开放购买，3 轮后开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
+  const canTradeNow = Boolean(me && tileById(me.position).kind === "stock");
   const tintOf = (p: { color?: string; seat: number }) => p.color || playerColorOf(p.seat);
   const humans = state.players.filter((p) => !p.isBot);
   const canSettle = state.phase === "playing" && (state.hostId === youId || humans.length <= 1);
@@ -321,6 +337,23 @@ export function GameHud({
   useEffect(() => {
     if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitBuild") setPanel("none");
   }, [state.turnPhase]);
+
+  useEffect(() => {
+    if (!youId) return;
+    setInspectId((cur) => (state.players.some((p) => p.id === cur) ? cur : youId));
+  }, [youId, state.players]);
+
+  useEffect(() => {
+    if (!myTurn || !me || diceFx) return;
+    if (state.lastMove?.playerId !== youId) return;
+    if (tileById(me.position).kind !== "stock") return;
+    if (state.turnPhase !== "postRoll") return;
+    const key = `${state.lastMove.to}-${state.round}-${state.turnIndex}-${state.lastMove.playerId}`;
+    if (stockAutoKey === key) return;
+    setStockAutoKey(key);
+    setPromptDismissed(promptKey);
+    setPanel("stock");
+  }, [myTurn, me, diceFx, state.lastMove, state.round, state.turnIndex, state.turnPhase, youId, stockAutoKey, promptKey]);
 
   useEffect(() => {
     setBannerHidden(false);
@@ -342,7 +375,7 @@ export function GameHud({
     if ((me?.jailTurns ?? 0) > 0 && state.turnPhase === "preRoll") return "你在监狱：点「摇骰子出狱」，掷出双倍即可离开";
     if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
     if (state.turnPhase === "awaitBuy") return "踩中空地！决定买下或放弃";
-    if (state.turnPhase === "awaitBuild") return "选一种房产类型开工，或先拿地不盖";
+    if (state.turnPhase === "awaitBuild") return "首次买地可直接盖 1 级建筑，或先留空地";
     if (state.turnPhase === "awaitUpgrade" || (state.turnPhase === "postRoll" && canUpgradeNow))
       return "回到自家地！可以升级这一块，或暂不升级";
     if (special) return special.hint;
@@ -401,6 +434,17 @@ export function GameHud({
         <span className="sr-only">{ownedNames.join(" ")} 股票 {stockValue}</span>
       </div>
 
+      {state.event ? (
+        <button
+          type="button"
+          className="event-status-badge"
+          data-testid="event-status-badge"
+          onClick={() => openDrawer("event")}
+        >
+          {state.event.badge || `⚡ ${state.event.name}`}
+        </button>
+      ) : null}
+
       {state.lastAction && !broadcastHidden ? (
         <button
           type="button"
@@ -446,6 +490,18 @@ export function GameHud({
         <button data-testid="open-game-menu" onClick={() => setMenuOpen(true)}>
           🏁 结束
         </button>
+        {me ? (
+          <div
+            className="my-color-badge"
+            data-testid="my-color-badge"
+            style={{ background: tintOf(me), color: contrastInkOf(tintOf(me)), borderColor: "#3b2414" }}
+          >
+            <i className="my-color-dot" style={{ background: tintOf(me) }} />
+            <span>
+              {avatarEmojiOf(me.avatar)} 我的颜色
+            </span>
+          </div>
+        ) : null}
         <span className="sr-only" data-testid="jackpot-label">
           奖池 {state.lottery.jackpot.toLocaleString("zh-CN")}
         </span>
@@ -457,15 +513,26 @@ export function GameHud({
             className={`player-chip ${p.id === cur?.id ? "active" : ""} ${p.bankrupt ? "dead" : ""}`}
             data-testid={`player-${p.seat}`}
           >
-            <b className="player-chip-name">
-              <i className="avatar-badge" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
-                {avatarEmojiOf(p.avatar)}
-              </i>
-              {p.name}
-              {p.id === youId ? "（你）" : ""}
-            </b>
-            <span>{p.bankrupt ? "破产" : `${p.cash.toLocaleString("zh-CN")} 元`}</span>
-            <small>身家 {p.netWorth.toLocaleString("zh-CN")}</small>
+            <button
+              type="button"
+              className="player-chip-main"
+              data-testid={`view-assets-${p.seat}`}
+              onClick={() => {
+                setInspectId(p.id);
+                openDrawer("assets");
+              }}
+            >
+              <b className="player-chip-name">
+                <i className="avatar-badge" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
+                  {avatarEmojiOf(p.avatar)}
+                </i>
+                {p.name}
+                {p.id === youId ? "（你）" : ""}
+              </b>
+              <span>{p.bankrupt ? "破产" : `${p.cash.toLocaleString("zh-CN")} 元`}</span>
+              <small>身家 {p.netWorth.toLocaleString("zh-CN")}</small>
+              <em>看资产</em>
+            </button>
           </div>
         ))}
         <button
@@ -655,7 +722,16 @@ export function GameHud({
           <button data-testid="open-lottery" onClick={() => (panel === "lottery" ? closeDrawer() : openDrawer("lottery"))}>
             彩票
           </button>
-          <button data-testid="open-assets" onClick={() => (panel === "assets" ? closeDrawer() : openDrawer("assets"))}>
+          <button
+            data-testid="open-assets"
+            onClick={() => {
+              if (panel === "assets") closeDrawer();
+              else {
+                setInspectId(youId);
+                openDrawer("assets");
+              }
+            }}
+          >
             资产
           </button>
           <button data-testid="open-chat" onClick={() => (panel === "chat" ? closeDrawer() : openDrawer("chat"))}>
@@ -754,7 +830,7 @@ export function GameHud({
               {gate.label ?? "开工建造"}
             </button>
             <button data-testid="skip-build" onClick={onSkipBuild}>
-              先拿地不盖
+              先留空地
             </button>
           </div>
         </Sheet>
@@ -762,7 +838,7 @@ export function GameHud({
 
       {panel === "cards" && me ? (
         <Sheet title="机会卡 / 黑市道具店" testId="cards-panel" extraClass="cards-sheet" onClose={closeDrawer}>
-          <p className="sheet-hint">掷骰前使用。路障/地雷/强买/拆迁请先点棋盘格子。右上角可随时返回棋盘。</p>
+          <p className="sheet-hint">掷骰前使用。路障/地雷/征地/拆迁请先点棋盘格子。右上角可随时返回棋盘。</p>
           <div className="card-list">
             {me.cards.length === 0 ? (
               <div className="empty-cards" data-testid="empty-cards">
@@ -835,43 +911,95 @@ export function GameHud({
         </Sheet>
       ) : null}
 
+      {panel === "event" && state.event ? (
+        <Sheet title={`⚡ ${state.event.name}`} testId="event-detail-panel" onClose={closeDrawer}>
+          <p>{state.event.text}</p>
+          <p className="sheet-hint">{state.event.badge}</p>
+          <ul className="event-effect-list" data-testid="event-effect-list">
+            {(state.event.effects ?? []).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </Sheet>
+      ) : null}
+
       {panel === "stock" ? (
-        <Sheet title="迷你股市 · 可 3 倍杠杆" testId="stock-panel" wide onClose={closeDrawer}>
-          <label>
-            手数
-            <input
-              data-testid="stock-shares"
-              type="number"
-              min={1}
-              value={shares}
-              onChange={(e) => setShares(Number(e.target.value))}
-            />
-          </label>
+        <Sheet title={canTradeNow ? "📈 股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"} testId="stock-panel" wide onClose={closeDrawer}>
+          <MarketIndexChart history={state.marketHistory ?? [1000]} />
+          {canTradeNow ? (
+            <p className="sheet-hint" data-testid="stock-trade-open">
+              你正站在「📈股市」格，本轮行情已刷新，可以立刻买卖。
+            </p>
+          ) : (
+            <p className="lottery-closed" data-testid="stock-trade-closed">
+              踩中棋盘上的「📈股市」格即可触发行情涨跌并买卖
+            </p>
+          )}
+          {canTradeNow ? (
+            <label>
+              手数
+              <input
+                data-testid="stock-shares"
+                type="number"
+                min={1}
+                value={shares}
+                onChange={(e) => setShares(Number(e.target.value))}
+              />
+            </label>
+          ) : null}
           {state.stocks.map((s) => {
             const h = me?.stocks[s.symbol];
-            const up = s.price >= s.prev;
+            const pct = stockChangePct(s.price, s.prev);
+            const up = pct >= 0;
+            const spotShares = h?.shares ?? 0;
+            const levShares = h?.levShares ?? 0;
+            const spotCost = (h?.spotAvgCost ?? 0) * spotShares;
+            const spotPnl = spotShares ? spotShares * s.price - spotCost : 0;
+            const levMargin = (h?.marginAvgCost ?? 0) * levShares;
+            const levEquity = levShares ? Math.max(0, levShares * s.price - (h?.levDebt ?? 0)) : 0;
+            const levPnl = levShares ? levEquity - levMargin : 0;
             return (
               <div key={s.symbol} className="stock-row" data-testid={`stock-${s.symbol}`}>
                 <div>
                   <b>{s.name}</b>
                   <span className={up ? "up" : "down"}>
                     {s.price} {up ? "▲" : "▼"}
+                    {pct > 0 ? "+" : ""}
+                    {pct}%
                     {s.halted ? " 熔断" : ""}
                   </span>
-                  <small>
-                    现货 {h?.shares ?? 0} · 杠杆 {h?.levShares ?? 0}
-                  </small>
+                  <StockSparkline history={s.history} up={s.price >= (s.history[0] ?? s.price)} />
+                  {spotShares > 0 ? (
+                    <small className={spotPnl >= 0 ? "up" : "down"} data-testid={`spot-pnl-${s.symbol}`}>
+                      现货 {spotShares} 股 · 成本 ¥{(h?.spotAvgCost ?? 0).toFixed(1)} · {spotPnl >= 0 ? "浮盈" : "浮亏"}{" "}
+                      {formatYuanPnl(spotPnl)} ({spotPnl >= 0 ? "+" : ""}
+                      {pnlPct(spotPnl, spotCost).toFixed(1)}%)
+                    </small>
+                  ) : (
+                    <small>现货 0 股</small>
+                  )}
+                  {levShares > 0 ? (
+                    <small className={levPnl >= 0 ? "up" : "down"} data-testid={`lev-pnl-${s.symbol}`}>
+                      杠杆 {levShares} 股 · 成本 ¥{(h?.marginAvgCost ?? 0).toFixed(1)} · {levPnl >= 0 ? "浮盈" : "浮亏"}{" "}
+                      {formatYuanPnl(levPnl)} ({levPnl >= 0 ? "+" : ""}
+                      {pnlPct(levPnl, levMargin).toFixed(1)}%)
+                    </small>
+                  ) : (
+                    <small>杠杆 0 股</small>
+                  )}
                 </div>
-                <div className="row">
-                  <button data-testid={`buy-${s.symbol}`} onClick={() => onStock(s.symbol, shares, "buy", false)}>
-                    买入
-                  </button>
-                  <button data-testid={`lev-${s.symbol}`} onClick={() => onStock(s.symbol, shares, "buy", true)}>
-                    3x买
-                  </button>
-                  <button onClick={() => onStock(s.symbol, shares, "sell", false)}>卖出</button>
-                  <button onClick={() => onStock(s.symbol, shares, "sell", true)}>平杠杆</button>
-                </div>
+                {canTradeNow ? (
+                  <div className="row">
+                    <button data-testid={`buy-${s.symbol}`} onClick={() => onStock(s.symbol, shares, "buy", false)}>
+                      买入
+                    </button>
+                    <button data-testid={`lev-${s.symbol}`} onClick={() => onStock(s.symbol, shares, "buy", true)}>
+                      3x买
+                    </button>
+                    <button onClick={() => onStock(s.symbol, shares, "sell", false)}>卖出</button>
+                    <button onClick={() => onStock(s.symbol, shares, "sell", true)}>平杠杆</button>
+                  </div>
+                ) : null}
               </div>
             );
           })}
@@ -910,10 +1038,10 @@ export function GameHud({
           <p data-testid="lottery-rule">{lotteryRule}</p>
           {!salesOpen ? (
             <p className="lottery-closed" data-testid="lottery-closed">
-              双轮为开奖轮，暂停售票 · 下个单轮开放购买
+              逢第 3/6/9… 轮开放购买，3 轮后开奖 · 40%中奖率
             </p>
           ) : (
-            <p>单轮强制询问买不买：可买一张，也可本轮不买。</p>
+            <p>本轮是彩票轮：先开上期奖，再强制询问买不买。可买一张，也可本轮不买。</p>
           )}
           <p>
             奖池 {state.lottery.jackpot} · 第 {state.lottery.nextDrawRound} 轮开奖 · 票价 200
@@ -943,12 +1071,12 @@ export function GameHud({
             onChange={(e) => setLotto(Number(e.target.value))}
           />
           <button className="primary" data-testid="buy-lottery" disabled={!salesOpen} onClick={() => onLottery(lotto)}>
-            {salesOpen ? "买一张" : "双轮暂停售票"}
+            {salesOpen ? "买一张" : "非彩票轮暂停售票"}
           </button>
           <section className="lottery-history" data-testid="lottery-history">
             <h4>开奖历史</h4>
             {(state.lotteryHistory ?? []).length === 0 ? (
-              <p className="empty-cards">还没有开奖记录，双轮开奖后会出现在这里。</p>
+              <p className="empty-cards">还没有开奖记录，第 3/6/9… 轮开奖后会出现在这里。</p>
             ) : (
               [...(state.lotteryHistory ?? [])].reverse().map((draw) => (
                 <article key={`${draw.round}-${draw.winningNumbers.join("-")}`} className="lottery-history-row">
@@ -972,23 +1100,67 @@ export function GameHud({
         </Sheet>
       ) : null}
 
-      {panel === "assets" ? (
-        <Sheet title="我的地产" testId="assets-panel" onClose={closeDrawer}>
+      {panel === "assets" && inspectPlayer ? (
+        <Sheet
+          title={viewingSelf ? "我的资产" : `${inspectPlayer.name} 的资产`}
+          testId="assets-panel"
+          onClose={closeDrawer}
+        >
+          <div className="asset-switcher" data-testid="asset-player-switch">
+            {state.players.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`asset-pill ${inspectPlayer.id === p.id ? "picked" : ""}`}
+                data-testid={`inspect-player-${p.seat}`}
+                onClick={() => setInspectId(p.id)}
+              >
+                <i className="avatar-badge tiny" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
+                  {avatarEmojiOf(p.avatar)}
+                </i>
+                {p.id === youId ? "我" : p.name}
+              </button>
+            ))}
+          </div>
+          <div className="asset-summary" data-testid="inspect-asset-summary">
+            <span>
+              现金 <b>¥{inspectPlayer.cash.toLocaleString("zh-CN")}</b>
+            </span>
+            <span>
+              总身家 <b>¥{inspectPlayer.netWorth.toLocaleString("zh-CN")}</b>
+            </span>
+            <span>
+              银行贷款 <b>¥{inspectPlayer.loan.toLocaleString("zh-CN")}</b>
+            </span>
+            <span>
+              机会卡 <b>{inspectPlayer.cards.length}</b> 张
+            </span>
+          </div>
           {Object.values(REGIONS).map((r) => (
             <div key={r.name} className="region-line">
               <i style={{ background: r.color }} />
               {r.name}
             </div>
           ))}
-          {myCities.map((t) => {
+          <b>名下房产</b>
+          {inspectCities.length === 0 ? <p className="empty-cards">暂无房产</p> : null}
+          {inspectCities.map((t) => {
             const rt = state.tiles[t.id]!;
             const sig = signatureOf(t.name);
+            const toll =
+              t.kind === "city"
+                ? computeCityToll(state, t.id, me && me.id !== inspectPlayer.id ? me : null, false).toll
+                : t.kind === "rail"
+                  ? 400
+                  : 0;
             return (
-              <div key={t.id} className="asset-block">
+              <div key={t.id} className="asset-block" data-testid={`inspect-prop-${t.id}`}>
                 <span>
-                  {t.name} · {propertyLabel(rt.propertyType, t.name, rt.level)} Lv{rt.level}
+                  {t.name} · {t.kind === "rail" ? "高铁枢纽" : propertyLabel(rt.propertyType, t.name, rt.level)} Lv{rt.level}
+                  {` · 过路费 ¥${toll.toLocaleString("zh-CN")}`}
+                  {rt.mortgaged ? " · 已抵押" : ""}
                 </span>
-                {t.kind === "city" && me?.position === t.id && rt.level <= 0 ? (
+                {viewingSelf && t.kind === "city" && me?.position === t.id && rt.level <= 0 ? (
                   <div className="type-grid compact">
                     {PROPERTY_TYPES.map((pt) => (
                       <button
@@ -1003,16 +1175,30 @@ export function GameHud({
                     ))}
                   </div>
                 ) : null}
-                {t.kind === "city" && me?.position === t.id && rt.level > 0 && rt.level < 4 ? (
+                {viewingSelf && t.kind === "city" && me?.position === t.id && rt.level > 0 && rt.level < 4 ? (
                   <button data-testid={`upgrade-${t.id}`} disabled={gate.disabled} onClick={() => onUpgrade(t.id)}>
                     {gate.label ?? `升级 ${rt.propertyType ? buildCost(rt.level + 1, rt.propertyType, t.name) : ""}`}
                   </button>
-                ) : t.kind === "city" && rt.level < 4 ? (
-                  <small>回到这块地才能升级</small>
+                ) : viewingSelf && t.kind === "city" && rt.level < 4 ? (
+                  <small>首次买地可直接盖 1 级；之后要回到这块地才能升级</small>
                 ) : null}
               </div>
             );
           })}
+          <b>持仓股票</b>
+          <div className="asset-block" data-testid="inspect-stocks">
+            {state.stocks.map((s) => {
+              const h = inspectPlayer.stocks[s.symbol];
+              const sharesHeld = (h?.shares ?? 0) + (h?.levShares ?? 0);
+              const value = (h?.shares ?? 0) * s.price + Math.max(0, (h?.levShares ?? 0) * s.price - (h?.levDebt ?? 0));
+              return (
+                <span key={s.symbol}>
+                  {s.name} {sharesHeld} 股 · 市值 ¥{Math.round(value).toLocaleString("zh-CN")}
+                </span>
+              );
+            })}
+            <small>持股合计 ¥{stockHoldValue(state, inspectPlayer.id).toLocaleString("zh-CN")}</small>
+          </div>
         </Sheet>
       ) : null}
 

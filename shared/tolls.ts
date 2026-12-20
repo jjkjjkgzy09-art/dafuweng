@@ -221,6 +221,37 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
         skipTurn = true;
         notes.push("日光客栈留宿");
         break;
+      case "威海": {
+        toll += 420 + rt.level * 160;
+        if (rollFx && Math.random() < 0.35) {
+          toll = Math.round(toll * 1.5);
+          notes.push("海鲜大餐暴击");
+        }
+        break;
+      }
+      case "多伦多":
+        toll += 480 + rt.level * 180;
+        if (visitor) toll += Math.round(visitor.cash * 0.03);
+        notes.push("CN塔观景抽成");
+        break;
+      case "东京":
+        toll += 560 + rt.level * 220;
+        if (visitor) toll += Math.round(stockValue(state, visitor) * 0.04);
+        notes.push("银座百货抽成");
+        break;
+      case "纽约":
+        toll += 620 + rt.level * 240;
+        if (owner) toll += Math.round(stockValue(state, owner) * 0.05);
+        notes.push("华尔街金融抽成");
+        break;
+      case "墨尔本": {
+        toll += 460 + rt.level * 170;
+        if (rollFx && Math.random() < 0.4) {
+          toll = Math.round(toll * 1.6);
+          notes.push("庄园品鉴暴击");
+        }
+        break;
+      }
       default:
         toll += 200;
     }
