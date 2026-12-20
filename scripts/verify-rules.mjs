@@ -11,9 +11,10 @@ import {
   STARTING_CARDS,
   lotterySalesOpen,
 } from "../shared/constants.ts";
-import { CORNER_TILES, SIDE_TILES, STOCK_TILE_IDS, TILES, isCorner, tileById } from "../shared/board.ts";
+import { CORNER_TILES, SIDE_TILES, STOCK_TILE_IDS, TILES, cityTileByName, isCorner, isSpecialEventTile, tileById } from "../shared/board.ts";
 import { SIGNATURES, propertyCurrentValue } from "../shared/properties.ts";
-import { MARKET_INDEX_BASE, marketIndexOf } from "../shared/stocks.ts";
+import { MARKET_INDEX_BASE, isStockSellHype, marketIndexOf, pickStockGod, playerStockNetPnl } from "../shared/stocks.ts";
+import { computeCityToll, nightmarketCritLabel, nightmarketRuleText, NIGHTMARKET_CRIT_MULT } from "../shared/tolls.ts";
 import { GLOBAL_EVENT_CARDS } from "../shared/events.ts";
 import {
   actionBuy,
@@ -29,6 +30,7 @@ import {
   createLobbyState,
   drawLotteryNumbers,
   makePlayer,
+  refreshNetWorth,
   startGame,
 } from "../server/game.ts";
 
@@ -72,6 +74,32 @@ assert(TILES.filter((t) => t.kind === "stock").length === 6, `expected 6 stock t
 assert(STOCK_TILE_IDS.length === 6, "STOCK_TILE_IDS must list 6 tiles");
 const stockGaps = STOCK_TILE_IDS.map((id, i) => (STOCK_TILE_IDS[(i + 1) % 6] - id + BOARD_SIZE) % BOARD_SIZE);
 assert(stockGaps.every((g) => g === 10), `stock tiles must be evenly spaced by 10, got ${stockGaps}`);
+
+const specialIds = TILES.filter((t) => isSpecialEventTile(t.id)).map((t) => t.id);
+assert(specialIds.length === 21, `expected 21 special event tiles, got ${specialIds.length}`);
+for (let i = 0; i < BOARD_SIZE; i++) {
+  const a = TILES[i];
+  const b = TILES[(i + 1) % BOARD_SIZE];
+  if (isSpecialEventTile(a.id) && isSpecialEventTile(b.id)) {
+    throw new Error(`adjacent special tiles at ${a.id}:${a.name} and ${b.id}:${b.name}`);
+  }
+}
+const sideCounts = [0, 0, 0, 0];
+for (const id of specialIds) {
+  if (id > 0 && id < 15) sideCounts[0]++;
+  else if (id > 15 && id < 30) sideCounts[1]++;
+  else if (id > 30 && id < 45) sideCounts[2]++;
+  else if (id > 45 && id < 60) sideCounts[3]++;
+}
+assert(sideCounts.every((n) => n >= 5 && n <= 6), `special tiles must spread across 4 sides, got ${sideCounts}`);
+assert(TILES.slice(56).every((t) => t.kind === "city" || t.kind === "stock" || t.id === 56), "bottom-right cluster of chance/event tiles must be gone");
+assert(tileById(57).kind === "city" && tileById(58).kind === "city" && tileById(59).kind === "city", "tiles 57-59 must be cities, not stacked specials");
+
+const nightRule = nightmarketRuleText();
+assert(nightRule.includes("16.7%"), `nightmarket rule missing 16.7%: ${nightRule}`);
+assert(nightRule.includes("×2.8"), `nightmarket rule missing ×2.8: ${nightRule}`);
+assert(nightmarketCritLabel() === "🎆 夜市暴击 ×2.8！", "crit label mismatch");
+assert(NIGHTMARKET_CRIT_MULT === 2.8, "crit multiplier must stay 2.8");
 
 const cities = Object.keys(SIGNATURES);
 assert(cities.length === 35, `expected 35 signatures, got ${cities.length}`);
@@ -191,17 +219,21 @@ seizeState.turnPhase = "preRoll";
 buyer.cards = ["forcebuy"];
 buyer.cash = 50000;
 victim.cash = 1000;
-seizeState.tiles[11].ownerId = victim.id;
-seizeState.tiles[11].level = 2;
-seizeState.tiles[11].propertyType = "signature";
-const expected = propertyCurrentValue("威海", tileById(11).price, 2, "signature");
-assert(expected > (tileById(11).price ?? 0), "seize value must include buildings");
+const weihaiId = cityTileByName("威海")?.id;
+assert(typeof weihaiId === "number", "威海 tile missing");
+seizeState.tiles[weihaiId].ownerId = victim.id;
+seizeState.tiles[weihaiId].level = 2;
+seizeState.tiles[weihaiId].propertyType = "signature";
+const expected = propertyCurrentValue("威海", tileById(weihaiId).price, 2, "signature");
+assert(expected > (tileById(weihaiId).price ?? 0), "seize value must include buildings");
 const buyerCash = buyer.cash;
 const victimCash = victim.cash;
-const seized = actionUseCard(seizeState, buyer.id, "forcebuy", { tileId: 11 });
+const seized = actionUseCard(seizeState, buyer.id, "forcebuy", { tileId: weihaiId });
 assert(seized === null, `seize should succeed, got ${seized}`);
-assert(seizeState.tiles[11].ownerId === buyer.id, "seize must transfer ownership");
-assert(seizeState.tiles[11].level === 2 && seizeState.tiles[11].propertyType === "signature", "seize must keep buildings");
+assert(seizeState.lastAction?.fx === "cardUse", `card use should emit cardUse fx, got ${seizeState.lastAction?.fx}`);
+assert(String(seizeState.lastAction?.fxText ?? "").includes("目标：威海"), `card use fx missing target: ${seizeState.lastAction?.fxText}`);
+assert(seizeState.tiles[weihaiId].ownerId === buyer.id, "seize must transfer ownership");
+assert(seizeState.tiles[weihaiId].level === 2 && seizeState.tiles[weihaiId].propertyType === "signature", "seize must keep buildings");
 assert(buyer.cash === buyerCash - expected, `seize buyer cash ${buyer.cash} != ${buyerCash - expected}`);
 assert(victim.cash === victimCash + expected, `seize victim cash ${victim.cash} != ${victimCash + expected}`);
 
@@ -211,8 +243,8 @@ assert(!startGame(buyState), "buy-build test should start");
 const builder = buyState.players[0];
 buyState.turnIndex = 0;
 buyState.turnPhase = "awaitBuy";
-buyState.pending = { type: "buy", tileId: 11, price: tileById(11).price };
-builder.position = 11;
+buyState.pending = { type: "buy", tileId: weihaiId, price: tileById(weihaiId).price };
+builder.position = weihaiId;
 builder.cash = 20000;
 const boughtLand = actionBuy(buyState, builder.id, true);
 assert(boughtLand === null, `buy city should succeed, got ${boughtLand}`);
@@ -273,5 +305,63 @@ const ranked = [...state.players].sort((a, b) => {
 assert(state.winnerId === ranked[0]?.id, `winner should be net-worth leader, got ${state.winnerId}`);
 const again = actionEndGame(state, me.id);
 assert(typeof again === "string", "ending an already settled game should fail");
+
+const godState = createLobbyState("TEST06", "g0");
+for (let i = 0; i < 6; i++) godState.players.push(makePlayer(`g${i}`, `股神${i}`, "panda", i, i === 0, i > 0));
+assert(!startGame(godState), "stock god test should start");
+assert(godState.stockGodId === null, "stock god seat should start empty");
+assert(pickStockGod(godState.players) === null, "no profit means no stock god");
+godState.players[1].stockRealizedPnl = 800;
+godState.players[1].stocks.PANDA.shares = 10;
+godState.players[1].stocks.PANDA.spotAvgCost = 100;
+godState.stocks.find((s) => s.symbol === "PANDA").price = 180;
+godState.players[2].stockRealizedPnl = 200;
+refreshNetWorth(godState);
+const expectedPnl = playerStockNetPnl(800, godState.stocks, godState.players[1].stocks);
+assert(godState.players[1].stockNetPnl === expectedPnl, `stock net pnl ${godState.players[1].stockNetPnl} != ${expectedPnl}`);
+assert(expectedPnl > 0, "stock god candidate must be profitable");
+assert(godState.stockGodId === "g1", `stock god should be g1, got ${godState.stockGodId}`);
+assert(godState.actionFeed.some((a) => String(a.text).includes("股神易主")), "stock god change should enter history");
+
+const hypeState = createLobbyState("TEST07", "hype0");
+for (let i = 0; i < 6; i++) hypeState.players.push(makePlayer(`hype${i}`, `喜报${i}`, "fox", i, i === 0, i > 0));
+assert(!startGame(hypeState), "stock hype test should start");
+const trader = hypeState.players[0];
+hypeState.turnIndex = 0;
+trader.position = STOCK_TILE_IDS[0];
+trader.cash = 100000;
+const panda = hypeState.stocks.find((s) => s.symbol === "PANDA");
+panda.price = 100;
+panda.prev = 100;
+assert(actionStock(hypeState, trader.id, "PANDA", 20, "buy", false) === null, "hype buy should succeed");
+panda.price = 200;
+assert(isStockSellHype(2000, 2000), "sell hype helper should trigger at +100% / +2000");
+assert(actionStock(hypeState, trader.id, "PANDA", 20, "sell", false) === null, "hype sell should succeed");
+assert(
+  hypeState.actionFeed.some((a) => String(a.title).includes("股市大赚全球喜报") && String(a.text).includes("熊猫科技")),
+  `missing stock hype history: ${hypeState.actionFeed.map((a) => a.title).join(" | ")}`,
+);
+
+const nightState = createLobbyState("TEST08", "n0");
+for (let i = 0; i < 6; i++) nightState.players.push(makePlayer(`n${i}`, `夜市${i}`, "cat", i, i === 0, i > 0));
+assert(!startGame(nightState), "nightmarket test should start");
+const visitor = nightState.players[0];
+const owner = nightState.players[1];
+const hangzhou = cityTileByName("杭州");
+assert(hangzhou, "杭州 missing");
+nightState.tiles[hangzhou.id].ownerId = owner.id;
+nightState.tiles[hangzhou.id].level = 2;
+nightState.tiles[hangzhou.id].propertyType = "nightmarket";
+const originalRandom2 = Math.random;
+Math.random = () => 0.99; // lucky = 6
+const crit = computeCityToll(nightState, hangzhou.id, visitor, true);
+Math.random = originalRandom2;
+assert(crit.critMult === 2.8, `nightmarket crit mult expected 2.8, got ${crit.critMult}`);
+assert(crit.note.includes("夜市暴击 ×2.8"), `nightmarket note missing multiplier: ${crit.note}`);
+Math.random = () => 0.2; // lucky = 2
+const normal = computeCityToll(nightState, hangzhou.id, visitor, true);
+Math.random = originalRandom2;
+assert(normal.critMult === null, "non-crit nightmarket roll should not mark crit");
+assert(normal.note.includes("夜市幸运骰"), `normal nightmarket note mismatch: ${normal.note}`);
 
 console.log("VERIFY RULES OK");

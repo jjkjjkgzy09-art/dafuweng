@@ -41,9 +41,15 @@ import { GLOBAL_EVENT_CARDS } from "../shared/events";
 import {
   STOCK_HISTORY_LIMIT,
   emptyHoldings,
+  formatStockHypeLine,
+  holdingUnrealizedPnl,
   initialMarketHistory,
   initialStocks,
+  isStockFloatHype,
+  isStockSellHype,
   marketIndexOf,
+  pickStockGod,
+  playerStockNetPnl,
   weightedAvg,
 } from "../shared/stocks";
 import { PROPERTY_TYPES, buildCost, propertyCurrentValue, propertyLabel, signatureOf } from "../shared/properties";
@@ -137,6 +143,10 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     upgradedThisTurn: false,
     focusTileId: null,
     focusTileAt: 0,
+    stockGodId: null,
+    stockGodPnl: 0,
+    stockTickSeq: 0,
+    stockHypeAt: {},
   };
 }
 
@@ -171,6 +181,8 @@ export function makePlayer(
     seat,
     color: avatarColorOf(avatar) || playerColorOf(seat),
     lotteryPromptedRound: 0,
+    stockRealizedPnl: 0,
+    stockNetPnl: 0,
   };
 }
 
@@ -281,13 +293,17 @@ function noteCardDraw(state: GameState, p: PlayerState, cardId: CardId, source: 
   });
 }
 
-function cardUseFx(p: PlayerState, text: string) {
+function cardUseFx(p: PlayerState, cardName: string, text: string) {
   return {
-    fx: "cardDraw" as const,
-    fxTitle: `${p.name} 使用了机会卡`,
+    fx: "cardUse" as const,
+    fxTitle: `⚔️ ${p.name} 发动【${cardName}】`,
     fxText: text,
     cardMode: "use" as const,
   };
+}
+
+function cardUseResultLine(target: string, result: string): string {
+  return `目标：${target} · ${result}`;
 }
 
 function noteBlackMarket(state: GameState, p: PlayerState) {
@@ -486,9 +502,113 @@ function propertyValue(state: GameState, p: PlayerState): number {
   return v;
 }
 
+export function refreshStockStandings(state: GameState, announce = true) {
+  for (const p of state.players) {
+    p.stockNetPnl = p.bankrupt ? 0 : playerStockNetPnl(p.stockRealizedPnl ?? 0, state.stocks, p.stocks);
+  }
+  const prevGod = state.stockGodId;
+  const god = pickStockGod(state.players);
+  state.stockGodId = god?.id ?? null;
+  state.stockGodPnl = god?.pnl ?? 0;
+  if (announce && god && god.id !== prevGod) {
+    const champ = state.players.find((p) => p.id === god.id);
+    if (champ) {
+      const pnlText = `+¥${Math.round(god.pnl).toLocaleString("zh-CN")}`;
+      const line = `👑 股神易主！${champ.name} 以股市净赚 ${pnlText} 登顶股神！`;
+      log(state, line);
+      banner(state, { title: "👑 股神易主！", text: `${champ.name} 以股市净赚 ${pnlText} 登顶股神！`, tone: "jackpot" });
+      noteAction(state, {
+        kind: "event",
+        actorId: champ.id,
+        actorName: champ.name,
+        targetId: null,
+        targetName: null,
+        tileId: null,
+        tileName: null,
+        cardId: null,
+        cardName: null,
+        amount: god.pnl,
+        title: "👑 股神易主！",
+        text: line,
+        deltas: [],
+      });
+    }
+  }
+}
+
 export function refreshNetWorth(state: GameState) {
   for (const p of state.players) {
     p.netWorth = p.bankrupt ? 0 : Math.round(p.cash + propertyValue(state, p) + stockValue(state, p) - p.loan);
+  }
+  refreshStockStandings(state);
+}
+
+function noteStockHype(
+  state: GameState,
+  p: PlayerState,
+  stockName: string,
+  pnl: number,
+  rate: number,
+  verb: string,
+) {
+  const line = formatStockHypeLine(p.name, stockName, pnl, rate, verb);
+  log(state, `📈 股市大赚全球喜报：${line}`);
+  banner(state, { title: "📈 股市大赚全球喜报", text: line, tone: "jackpot" });
+  noteAction(state, {
+    kind: "event",
+    actorId: p.id,
+    actorName: p.name,
+    targetId: null,
+    targetName: null,
+    tileId: p.position,
+    tileName: tileById(p.position).name,
+    cardId: null,
+    cardName: null,
+    amount: Math.round(pnl),
+    title: "📈 股市大赚全球喜报",
+    text: line,
+    fx: "stockHype",
+    fxTitle: "📈 股市大赚全球喜报",
+    fxText: line,
+    deltas: [],
+  });
+}
+
+function celebrateFloatHype(state: GameState) {
+  state.stockTickSeq = (state.stockTickSeq ?? 0) + 1;
+  const seq = state.stockTickSeq;
+  for (const p of state.players) {
+    if (p.bankrupt) continue;
+    for (const s of state.stocks) {
+      const h = p.stocks[s.symbol];
+      const rate = s.prev ? (s.price - s.prev) / s.prev : 0;
+      if (h.shares > 0) {
+        const key = `${p.id}:${s.symbol}:spot`;
+        const before = holdingUnrealizedPnl({ ...h, levShares: 0, levDebt: 0 }, s.prev);
+        const after = holdingUnrealizedPnl({ ...h, levShares: 0, levDebt: 0 }, s.price);
+        const jump = after - before;
+        const last = state.stockHypeAt[key] ?? -99;
+        if (isStockFloatHype(jump, rate) && last !== seq - 1) {
+          state.stockHypeAt[key] = seq;
+          const cost = h.shares * (h.spotAvgCost || s.prev);
+          const unrealRate = cost > 0 ? after / cost : rate;
+          noteStockHype(state, p, s.name, after, unrealRate > 0 ? unrealRate : rate, "持仓");
+        }
+      }
+      if (h.levShares > 0) {
+        const key = `${p.id}:${s.symbol}:lev`;
+        const before = holdingUnrealizedPnl({ ...h, shares: 0, spotAvgCost: 0 }, s.prev);
+        const after = holdingUnrealizedPnl({ ...h, shares: 0, spotAvgCost: 0 }, s.price);
+        const jump = after - before;
+        const last = state.stockHypeAt[key] ?? -99;
+        if (isStockFloatHype(jump, rate) && last !== seq - 1) {
+          state.stockHypeAt[key] = seq;
+          const cost = h.levShares * (h.marginAvgCost || 0);
+          const unrealRate = cost > 0 ? after / cost : rate;
+          noteStockHype(state, p, s.name, after, unrealRate > 0 ? unrealRate : rate, "杠杆持仓");
+        }
+      }
+    }
   }
 }
 
@@ -1212,8 +1332,8 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
           targetId = owner.id;
           targetName = owner.name;
           amount = toll;
-          title = "过路费结算";
-          text = `${actorLabel(p)} 踩中 ${actorLabel(owner)} 的 ${def.name}·${label} (Lv${rt.level})。过路费 ${yuan(toll)}${result.note ? `（${result.note}）` : ""} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}${result.skipTurn ? "，并留宿跳过 1 回合" : ""}`;
+          title = result.critMult ? `过路费结算 · 夜市暴击 ×${result.critMult.toFixed(1)}` : "过路费结算";
+          text = `${actorLabel(p)} 踩中 ${actorLabel(owner)} 的 ${def.name}·${label} (Lv${rt.level})。${result.critMult ? `🎆 夜市暴击 ×${result.critMult.toFixed(1)}！` : ""}过路费 ${yuan(toll)}${result.note ? `（${result.note}）` : ""} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}${result.skipTurn ? "，并留宿跳过 1 回合" : ""}`;
           if (!ok) {
             noteAction(state, {
               kind,
@@ -1394,6 +1514,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
   for (const cardId of drawnCards) {
     noteCardDraw(state, p, cardId, landedMarket ? "在黑市摸到" : "抽中");
   }
+  if (def.kind === "stock") celebrateFloatHype(state);
   if (def.kind === "city" && canUpgradeHere(state, p, pos)) {
     offerHomeUpgrade(state, p, pos);
     refreshNetWorth(state);
@@ -1427,8 +1548,14 @@ export function startGame(state: GameState): string | null {
     p.hotelTurns = 0;
     p.doublesCount = 0;
     p.lotteryPromptedRound = 0;
+    p.stockRealizedPnl = 0;
+    p.stockNetPnl = 0;
     p.color = avatarColorOf(p.avatar) || p.color || playerColorOf(p.seat);
   }
+  state.stockGodId = null;
+  state.stockGodPnl = 0;
+  state.stockTickSeq = 0;
+  state.stockHypeAt = {};
   state.tiles = TILES.map((t) => blankTile(t.id));
   state.stocks = initialStocks();
   state.marketHistory = initialMarketHistory();
@@ -1682,7 +1809,7 @@ export function actionUseCard(
       title: `${def.name}发动`,
       text: `${actorLabel(p)} 使用了「${def.name}」→ 在 ${name} 放置${card === "roadblock" ? "路障" : "地雷"}。`,
       deltas: [],
-      ...cardUseFx(p, `${actorLabel(p)} 使用了「${def.name}」→ 在 ${name} 放置${card === "roadblock" ? "路障" : "地雷"}。`),
+      ...cardUseFx(p, def.name, cardUseResultLine(name, card === "roadblock" ? "已放置路障" : "已放置地雷")),
     });
     refreshNetWorth(state);
     return null;
@@ -1711,7 +1838,7 @@ export function actionUseCard(
         title: "均贫卡 · 全场",
         text: `${actorLabel(p)} 使用了「均贫卡」→ 全场现金平分成 ${yuan(each)}。`,
         deltas: [],
-        ...cardUseFx(p, `${actorLabel(p)} 使用了「均贫卡」→ 全场现金平分成 ${yuan(each)}。`),
+        ...cardUseFx(p, def.name, cardUseResultLine("全场", `现金平分成 ${yuan(each)}`)),
       });
     } else {
       const t = opts.targetId ? playerById(state, opts.targetId) : undefined;
@@ -1738,7 +1865,7 @@ export function actionUseCard(
         title: "均贫卡",
         text: `${actorLabel(p)} 使用了「均贫卡」→ 对 ${actorLabel(t)}，双方现金变为 ${yuan(avg)}。`,
         deltas: [],
-        ...cardUseFx(p, `${actorLabel(p)} 使用了「均贫卡」→ 对 ${actorLabel(t)}，双方现金变为 ${yuan(avg)}。`),
+        ...cardUseFx(p, def.name, cardUseResultLine(t.name, `双方现金变为 ${yuan(avg)}`)),
       });
     }
     refreshNetWorth(state);
@@ -1779,10 +1906,7 @@ export function actionUseCard(
         { playerId: p.id, amount: -price, tileId },
         { playerId: owner.id, amount: price, tileId },
       ],
-      ...cardUseFx(
-        p,
-        `${actorLabel(p)} 使用了「征地卡」→ 按当前总价值 ${yuan(price)} 收购 ${actorLabel(owner)} 的 ${td.name}，建筑原样过户。${p.name} -${yuan(price)} · ${owner.name} +${yuan(price)}`,
-      ),
+      ...cardUseFx(p, def.name, cardUseResultLine(td.name, `已按 ${yuan(price)} 强制收购，建筑原样过户`)),
     });
     refreshNetWorth(state);
     return null;
@@ -1814,7 +1938,7 @@ export function actionUseCard(
       title: "拆迁卡",
       text: `${actorLabel(p)} 使用了「拆迁卡」→ ${td.name} 建筑降为 Lv${rt.level}。`,
       deltas: [],
-      ...cardUseFx(p, `${actorLabel(p)} 使用了「拆迁卡」→ ${td.name} 建筑降为 Lv${rt.level}。`),
+      ...cardUseFx(p, def.name, cardUseResultLine(td.name, `建筑降为 Lv${rt.level}`)),
     });
     refreshNetWorth(state);
     return null;
@@ -1842,7 +1966,7 @@ export function actionUseCard(
       amount: tax,
       title: "查税卡",
       text: `${actorLabel(p)} 使用了「查税卡」→ 对 ${actorLabel(t)} 征收 25% 现金税（${t.name} -${yuan(tax)}）`,
-      ...cardUseFx(p, `${actorLabel(p)} 使用了「查税卡」→ 对 ${actorLabel(t)} 征收 25% 现金税（${t.name} -${yuan(tax)}）`),
+      ...cardUseFx(p, def.name, cardUseResultLine(t.name, `扣除 ${yuan(tax)}`)),
     });
     refreshNetWorth(state);
     return null;
@@ -1869,7 +1993,7 @@ export function actionUseCard(
       title: "遥控骰子",
       text: `${actorLabel(p)} 使用了「遥控骰子」→ 锁定 ${dice} 点。`,
       deltas: [],
-      ...cardUseFx(p, `${actorLabel(p)} 使用了「遥控骰子」→ 锁定 ${dice} 点。`),
+      ...cardUseFx(p, def.name, cardUseResultLine("下次掷骰", `已锁定 ${dice} 点`)),
     });
     return null;
   }
@@ -1895,7 +2019,7 @@ export function actionUseCard(
       title: "停留卡",
       text: `${actorLabel(p)} 使用了「停留卡」→ ${actorLabel(t)} 下回合原地再触发当前格。`,
       deltas: [],
-      ...cardUseFx(p, `${actorLabel(p)} 使用了「停留卡」→ ${actorLabel(t)} 下回合原地再触发当前格。`),
+      ...cardUseFx(p, def.name, cardUseResultLine(t.name, "下回合原地再触发当前格")),
     });
     return null;
   }
@@ -1919,7 +2043,7 @@ export function actionUseCard(
       title: "嫁祸卡",
       text: `${actorLabel(p)} 使用了「嫁祸卡」→ 下一次倒霉将转嫁他人。`,
       deltas: [],
-      ...cardUseFx(p, `${actorLabel(p)} 使用了「嫁祸卡」→ 下一次倒霉将转嫁他人。`),
+      ...cardUseFx(p, def.name, cardUseResultLine("自己", "下一次负面效果将转嫁他人")),
     });
     return null;
   }
@@ -1963,6 +2087,7 @@ export function actionStock(
   if (qty <= 0) return "数量无效";
   const h = p.stocks[symbol];
   let realized: number | null = null;
+  let sellCost = 0;
   let title = "股票交易";
   let text = "";
   resetDeltas(state);
@@ -1999,6 +2124,8 @@ export function actionStock(
       const equity = Math.max(0, proceeds - debtPart);
       const marginCost = qty * (h.marginAvgCost || 0);
       realized = Math.round(equity - marginCost);
+      sellCost = marginCost;
+      p.stockRealizedPnl = (p.stockRealizedPnl ?? 0) + realized;
       p.cash += equity;
       h.levShares -= qty;
       h.levDebt -= debtPart;
@@ -2015,6 +2142,8 @@ export function actionStock(
     } else {
       if (h.shares < qty) return "持仓不足";
       realized = Math.round(qty * (stock.price - (h.spotAvgCost || stock.price)));
+      sellCost = qty * (h.spotAvgCost || stock.price);
+      p.stockRealizedPnl = (p.stockRealizedPnl ?? 0) + realized;
       h.shares -= qty;
       p.cash += qty * stock.price;
       if (h.shares === 0) h.spotAvgCost = 0;
@@ -2039,6 +2168,10 @@ export function actionStock(
     title,
     text,
   });
+  if (side === "sell" && realized !== null && isStockSellHype(realized, sellCost)) {
+    const rate = sellCost > 0 ? realized / sellCost : 0;
+    noteStockHype(state, p, stock.name, realized, rate, leverage ? "平仓" : "卖出");
+  }
   refreshNetWorth(state);
   return null;
 }

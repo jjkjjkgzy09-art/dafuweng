@@ -32,16 +32,42 @@ function hasSignature(state: GameState, ownerId: string, city: string): boolean 
   });
 }
 
+export const NIGHTMARKET_DICE_SIDES = 6;
+export const NIGHTMARKET_CRIT_FACE = 6;
+export const NIGHTMARKET_CRIT_MULT = 2.8;
+export const NIGHTMARKET_FAIL_FACE = 1;
+export const NIGHTMARKET_FAIL_MULT = 0.25;
+export const NIGHTMARKET_CRIT_CHANCE = 1 / NIGHTMARKET_DICE_SIDES;
+
+export function nightmarketFactor(lucky: number): number {
+  if (lucky === NIGHTMARKET_CRIT_FACE) return NIGHTMARKET_CRIT_MULT;
+  if (lucky === NIGHTMARKET_FAIL_FACE) return NIGHTMARKET_FAIL_MULT;
+  return 0.45 + lucky * 0.28;
+}
+
+export function nightmarketCritChanceLabel(): string {
+  return `${((NIGHTMARKET_CRIT_CHANCE * 1000) / 10).toFixed(1)}%`;
+}
+
+export function nightmarketRuleText(): string {
+  return `${nightmarketCritChanceLabel()} 概率触发夜市暴击，过路费直接 ×${NIGHTMARKET_CRIT_MULT} 倍（幸运骰 1～6 掷出 ${NIGHTMARKET_CRIT_FACE}）。掷出 ${NIGHTMARKET_FAIL_FACE} 则 ×${NIGHTMARKET_FAIL_MULT}；其余 ×(0.45+点数×0.28)。各等级暴击倍率相同。`;
+}
+
+export function nightmarketCritLabel(mult = NIGHTMARKET_CRIT_MULT): string {
+  return `🎆 夜市暴击 ×${mult.toFixed(1)}！`;
+}
+
 export interface TollResult {
   toll: number;
   note: string;
   skipTurn: boolean;
+  critMult: number | null;
 }
 
 export function computeCityToll(state: GameState, tileId: number, visitor: PlayerState | null, rollFx = true): TollResult {
   const def = tileById(tileId);
   const rt = state.tiles[tileId]!;
-  if (!def.price || !rt.ownerId || rt.mortgaged) return { toll: 0, note: "", skipTurn: false };
+  if (!def.price || !rt.ownerId || rt.mortgaged) return { toll: 0, note: "", skipTurn: false, critMult: null };
   const owner = state.players.find((p) => p.id === rt.ownerId);
   const kind: PropertyKind | null = rt.level > 0 ? rt.propertyType : null;
   let mult = LAND_MULT;
@@ -54,6 +80,7 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
   let toll = Math.round(def.price * mult);
   const notes: string[] = [];
   let skipTurn = false;
+  let critMult: number | null = null;
 
   if (def.region && ownsRegion(state, rt.ownerId, def.region)) {
     toll *= 2;
@@ -75,10 +102,15 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
   }
 
   if (kind === "nightmarket" && rollFx) {
-    const lucky = 1 + Math.floor(Math.random() * 6);
-    const factor = lucky === 6 ? 2.8 : lucky === 1 ? 0.25 : 0.45 + lucky * 0.28;
+    const lucky = 1 + Math.floor(Math.random() * NIGHTMARKET_DICE_SIDES);
+    const factor = nightmarketFactor(lucky);
     toll = Math.max(50, Math.round(toll * factor));
-    notes.push(lucky === 6 ? "夜市暴击!" : `夜市幸运骰 ${lucky}`);
+    if (lucky === NIGHTMARKET_CRIT_FACE) {
+      critMult = NIGHTMARKET_CRIT_MULT;
+      notes.push(nightmarketCritLabel(factor));
+    } else {
+      notes.push(`夜市幸运骰 ${lucky} · ×${factor.toFixed(2)}`);
+    }
   }
 
   if (kind === "signature") {
@@ -257,5 +289,5 @@ export function computeCityToll(state: GameState, tileId: number, visitor: Playe
     }
   }
 
-  return { toll: Math.max(0, Math.round(toll)), note: notes.join(" · "), skipTurn };
+  return { toll: Math.max(0, Math.round(toll)), note: notes.join(" · "), skipTurn, critMult };
 }

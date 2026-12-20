@@ -49,6 +49,7 @@ export const MAX_BUILDING_LEVEL = 4;
 export const TURN_TIMEOUT_MS = 45000;
 export const AI_DELAY_MS = 850;
 export const HOP_MS_PER_TILE = 160;
+export const HOP_SETTLE_MS = 150;
 export const DICE_FX_MS = 780;
 export const ROOM_CODE_LEN = 6;
 export const GLOBAL_EVENT_EVERY = 4;

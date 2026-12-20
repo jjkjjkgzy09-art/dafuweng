@@ -110,7 +110,7 @@ try {
     const sy = (wy - cam.y) * cam.zoom + boxNow.height / 2;
     await page.mouse.click(boxNow.x + sx, boxNow.y + sy);
   };
-  await tapTile(34);
+  await tapTile(32);
   await page.getByTestId("tile-inspect").waitFor({ timeout: 4000 });
   const tileCard = await page.getByTestId("tile-inspect").innerText();
   if (!tileCard.includes("广州南站") && !tileCard.includes("高铁")) {

@@ -132,6 +132,8 @@ export interface PlayerState {
   seat: number;
   color: string;
   lotteryPromptedRound: number;
+  stockRealizedPnl: number;
+  stockNetPnl: number;
 }
 
 export interface StockState {
@@ -167,7 +169,7 @@ export interface CashDelta {
 
 export type ActionKind = "land" | "rent" | "fee" | "card" | "lottery" | "event" | "upgrade" | "buy" | "build";
 
-export type SpecialFxKind = "cardDraw" | "blackmarket" | "jail" | "globalEvent" | "lotteryDraw";
+export type SpecialFxKind = "cardDraw" | "cardUse" | "blackmarket" | "jail" | "globalEvent" | "lotteryDraw" | "stockHype";
 
 export interface LotteryWinnerShare {
   id: string;
@@ -309,6 +311,10 @@ export interface GameState {
   upgradedThisTurn: boolean;
   focusTileId: number | null;
   focusTileAt: number;
+  stockGodId: string | null;
+  stockGodPnl: number;
+  stockTickSeq: number;
+  stockHypeAt: Record<string, number>;
 }
 
 export interface SessionPayload {

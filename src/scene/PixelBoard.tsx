@@ -240,6 +240,7 @@ function drawPawn(
   bubble: string | undefined,
   moveTag: string | undefined,
   t: number,
+  stockGod = false,
 ) {
   if (player.bankrupt) return;
   const color = player.color || playerColorOf(player.seat);
@@ -311,6 +312,11 @@ function drawPawn(
   px(ctx, x - tw / 2, py + 16, tw, 13, "#3b2414");
   px(ctx, x - tw / 2 + 1, py + 17, tw - 2, 11, color);
   drawCrispText(ctx, label, x, py + 22, { size: 9, color: "#fff8ee" });
+  if (stockGod) {
+    px(ctx, x - 22, py - sprite.height - 8, 44, 12, "#3b2414");
+    px(ctx, x - 21, py - sprite.height - 7, 42, 10, "#f6d36a");
+    drawCrispText(ctx, "👑股神", x, py - sprite.height - 2, { size: 8, color: "#3b2414", weight: "800" });
+  }
 
   if (moveTag) {
     const tw = Math.min(132, moveTag.length * 10 + 12);
@@ -341,20 +347,24 @@ export function PixelBoard({
   onSelectTile,
   bubbles,
   holdHop = false,
+  holdFloats = false,
   cameraCmd,
+  onHopBusy,
 }: {
   state: ClientGameView;
   selectedTile: number | null;
   onSelectTile?: (id: number) => void;
   bubbles: Record<string, string>;
   holdHop?: boolean;
+  holdFloats?: boolean;
   cameraCmd?: CameraCommand | null;
+  onHopBusy?: (busy: boolean) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const camRef = useRef<Cam>({ x: BOARD / 2, y: BOARD / 2, zoom: 0.5 });
   const townRef = useRef<TownCache | null>(null);
   const hopsRef = useRef<Record<string, HopState>>({});
-  const floatsRef = useRef<{ id: string; playerId: string; amount: number; born: number; tileId?: number }[]>([]);
+  const floatsRef = useRef<{ id: string; playerId: string; amount: number; born: number; tileId?: number; tag?: string }[]>([]);
   const lastActionId = useRef("");
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const drag = useRef({ active: false, moved: false, lx: 0, ly: 0, pinch: 0 });
@@ -364,12 +374,17 @@ export function PixelBoard({
   const selectedRef = useRef(selectedTile);
   const bubblesRef = useRef(bubbles);
   const holdHopRef = useRef(holdHop);
+  const holdFloatsRef = useRef(holdFloats);
   const onSelectRef = useRef(onSelectTile);
+  const onHopBusyRef = useRef(onHopBusy);
+  const hopBusyRef = useRef(false);
   stateRef.current = state;
   selectedRef.current = selectedTile;
   bubblesRef.current = bubbles;
   holdHopRef.current = holdHop;
+  holdFloatsRef.current = holdFloats;
   onSelectRef.current = onSelectTile;
+  onHopBusyRef.current = onHopBusy;
 
   useEffect(() => {
     void ensurePixelFont();
@@ -537,6 +552,7 @@ export function PixelBoard({
         ctx.translate(-cam.x, -cam.y);
       }
 
+      let anyHopBusy = false;
       const cur = view.players[view.turnIndex];
       const mover = view.lastMove ? view.players.find((p) => p.id === view.lastMove!.playerId) : undefined;
       const diceTotal = view.dice ? view.dice[0] + (view.dice[1] || 0) : view.lastMove?.path.length ?? 0;
@@ -625,6 +641,7 @@ export function PixelBoard({
         const x = hopping ? lerp(a.x, b.x, hopFrac) : b.x;
         const y = hopping ? lerp(a.y, b.y, hopFrac) : b.y;
         const moving = Boolean((hopState.path || hopState.pending) && view.lastMove?.playerId === p.id);
+        if (hopState.path || hopState.pending) anyHopBusy = true;
         drawDust(ctx, hopState.dust);
         drawPawn(
           ctx,
@@ -638,7 +655,12 @@ export function PixelBoard({
           bubblesRef.current[p.id],
           moving ? moveTag : undefined,
           t,
+          view.stockGodId === p.id,
         );
+      }
+      if (anyHopBusy !== hopBusyRef.current) {
+        hopBusyRef.current = anyHopBusy;
+        onHopBusyRef.current?.(anyHopBusy);
       }
 
       if (cam.zoom >= 0.72) {
@@ -669,8 +691,9 @@ export function PixelBoard({
         }
       }
 
-      if (view.lastAction && view.lastAction.id !== lastActionId.current) {
+      if (!holdFloatsRef.current && view.lastAction && view.lastAction.id !== lastActionId.current) {
         lastActionId.current = view.lastAction.id;
+        const crit = (view.lastAction.text ?? "").includes("夜市暴击");
         floatsRef.current = view.lastAction.deltas
           .filter((d) => d.amount !== 0)
           .map((d, i) => ({
@@ -679,6 +702,7 @@ export function PixelBoard({
             amount: d.amount,
             born: now,
             tileId: d.tileId,
+            tag: crit ? "🎆 夜市暴击 ×2.8！" : undefined,
           }));
       }
       floatsRef.current = floatsRef.current.filter((f) => now - f.born < 1800);
@@ -688,6 +712,13 @@ export function PixelBoard({
         const c = tileCenter(tileId);
         const age = (now - f.born) / 1800;
         const label = `${f.amount > 0 ? "+" : "-"}¥${Math.abs(f.amount).toLocaleString("zh-CN")}`;
+        if (f.tag) {
+          drawCrispText(ctx, f.tag, c.x, c.y - 44 - age * 22, {
+            size: 11,
+            color: "#c44536",
+            weight: "800",
+          });
+        }
         drawCrispText(ctx, label, c.x, c.y - 28 - age * 22, {
           size: 12,
           color: f.amount >= 0 ? "#1f8a3a" : "#c44536",
