@@ -4,8 +4,12 @@ import {
   JAIL_TILE,
   LOTTERY_DRAW_EVERY,
   LOTTERY_MAX,
+  LOTTERY_MAX_TICKETS_PER_ROUND,
   LOTTERY_MIN,
+  LOTTERY_TICKET_PRICE,
   LOTTERY_WIN_COUNT,
+  MIN_PLAYERS,
+  SPORTS_BET_AMOUNT,
   MAX_ROUNDS,
   PARKING_TILE,
   STARTING_CARDS,
@@ -25,6 +29,7 @@ import {
   PHASE2_CITY_IDS,
   RAIL_IDS,
   SIDE_TILES,
+  SPORTS_TILE_IDS,
   STOCK_TILE_IDS,
   TILES,
   activeTileIdsForRound,
@@ -35,7 +40,8 @@ import {
   tileById,
 } from "../shared/board.ts";
 import { SIGNATURES, propertyCurrentValue } from "../shared/properties.ts";
-import { RAIL_PRICE, chainedRailToll, currentRailToll, railTollRuleText, tileAssetPrice } from "../shared/rails.ts";
+import { RAIL_PRICE, chainedRailToll, currentRailToll, railTicketFee, railTollRuleText, railUpgradeCost, tileAssetPrice } from "../shared/rails.ts";
+import { SPORTS_RIVALRIES } from "../shared/sports.ts";
 import { MARKET_INDEX_BASE, isStockSellHype, marketIndexOf, pickStockGod, playerStockNetPnl } from "../shared/stocks.ts";
 import { computeCityToll, nightmarketCritLabel, nightmarketRuleText, NIGHTMARKET_CRIT_MULT } from "../shared/tolls.ts";
 import { GLOBAL_EVENT_CARDS } from "../shared/events.ts";
@@ -59,13 +65,18 @@ import {
   actionLottery,
   actionMortgage,
   actionRailTransfer,
+  actionPayJail,
   actionRoll,
   actionSkipBuild,
   actionSkipUpgrade,
+  actionSportsPick,
   actionStock,
   actionStockConfirm,
   actionUpgrade,
   actionUseCard,
+  lotteryTicketsBoughtThisRound,
+  openSportsBet,
+  timeoutSportsBet,
   applyCommerceEventById,
   cityToll,
   moveAlong,
@@ -112,13 +123,18 @@ function assert(cond, msg) {
 
 assert(MAX_ROUNDS === 100, `MAX_ROUNDS expected 100, got ${MAX_ROUNDS}`);
 assert(STARTING_CARDS === 0, `STARTING_CARDS expected 0, got ${STARTING_CARDS}`);
-assert(BOARD_SIZE === 60, `BOARD_SIZE expected 60, got ${BOARD_SIZE}`);
+assert(BOARD_SIZE === 52, `BOARD_SIZE expected 52, got ${BOARD_SIZE}`);
 assert(BOARD_SIZE % 4 === 0, "board size must be a multiple of 4");
-assert(SIDE_TILES === 15, `expected 15 tiles per side, got ${SIDE_TILES}`);
+assert(SIDE_TILES === 13, `expected 13 tiles per side, got ${SIDE_TILES}`);
 assert(TILES.length === BOARD_SIZE, `TILES length ${TILES.length} != BOARD_SIZE`);
-assert(JAIL_TILE === 15 && PARKING_TILE === 30 && HOSPITAL_TILE === 45, "corners must stay symmetric");
+assert(JAIL_TILE === 13 && PARKING_TILE === 26 && HOSPITAL_TILE === 39, "corners must stay symmetric");
 assert(CORNER_TILES.every((id) => isCorner(id)), "corner helper mismatch");
-assert(tileById(0).kind === "start" && tileById(15).kind === "jail" && tileById(30).kind === "rest" && tileById(45).kind === "hospital", "corner tiles misplaced");
+assert(tileById(0).kind === "start" && tileById(13).kind === "jail" && tileById(26).kind === "rest" && tileById(39).kind === "hospital", "corner tiles misplaced");
+assert(MIN_PLAYERS === 2, "games must be startable with 2 players");
+assert(LOTTERY_TICKET_PRICE === 300, `lottery ticket must cost 300, got ${LOTTERY_TICKET_PRICE}`);
+assert(LOTTERY_MAX_TICKETS_PER_ROUND === 5, "lottery max tickets per round must be 5");
+assert(SPORTS_BET_AMOUNT === 500, "sports bet must be 500");
+assert(SPORTS_RIVALRIES.length >= 10 && SPORTS_RIVALRIES.length <= 12, `sports rivalry pool must have 10-12 matchups, got ${SPORTS_RIVALRIES.length}`);
 assert(LOTTERY_MIN === 1 && LOTTERY_MAX === 10, "lottery range must be 1..10");
 assert(LOTTERY_WIN_COUNT === 4, "lottery must draw 4 numbers");
 assert(LOTTERY_DRAW_EVERY === 3, "lottery must draw every 3 rounds");
@@ -235,26 +251,29 @@ for (const [name, price] of Object.entries(CITY_PRICES)) {
   assert(tile.price === price, `${name} price changed: ${tile.price} != ${price}`);
   assert(SIGNATURES[name], `missing signature for ${name}`);
 }
-assert(TILES.filter((t) => t.kind === "stock").length === 4, `expected 4 stock tiles, got ${TILES.filter((t) => t.kind === "stock").length}`);
-assert(STOCK_TILE_IDS.length === 4, "STOCK_TILE_IDS must list 4 tiles");
-assert(TILES.filter((t) => t.kind === "rail").length === 3, `expected 3 rail tiles, got ${TILES.filter((t) => t.kind === "rail").length}`);
-assert(RAIL_IDS.length === 3, "RAIL_IDS must list 3 tiles");
-assert(tileById(RAIL_IDS[0]).name === "北京南站" || TILES.some((t) => t.kind === "rail" && t.name === "北京南站"), "北京南站 missing");
+assert(TILES.filter((t) => t.kind === "stock").length === 1, `expected 1 stock tile, got ${TILES.filter((t) => t.kind === "stock").length}`);
+assert(STOCK_TILE_IDS.length === 1, "STOCK_TILE_IDS must list 1 tile");
+assert(TILES.filter((t) => t.kind === "sports").length === 1, `expected 1 sports tile, got ${TILES.filter((t) => t.kind === "sports").length}`);
+assert(SPORTS_TILE_IDS.length === 1, "SPORTS_TILE_IDS must list 1 tile");
+assert(TILES.filter((t) => t.kind === "rail").length === 2, `expected 2 rail tiles, got ${TILES.filter((t) => t.kind === "rail").length}`);
+assert(RAIL_IDS.length === 2, "RAIL_IDS must list 2 tiles");
+assert(TILES.some((t) => t.kind === "rail" && t.name === "北京南站"), "北京南站 missing");
 assert(TILES.some((t) => t.kind === "rail" && t.name === "上海虹桥站"), "上海虹桥站 missing");
-assert(TILES.some((t) => t.kind === "rail" && t.name === "广州南站"), "广州南站 missing");
+assert(!TILES.some((t) => t.name === "广州南站"), "广州南站 must be removed");
 assert(!TILES.some((t) => t.name === "成都东站"), "成都东站 must be removed");
-assert(TILES.filter((t) => t.kind === "chance").length === 3, `expected 3 chance tiles, got ${TILES.filter((t) => t.kind === "chance").length}`);
+assert(TILES.filter((t) => t.kind === "chance").length === 2, `expected 2 chance tiles, got ${TILES.filter((t) => t.kind === "chance").length}`);
 assert(TILES.filter((t) => t.kind === "swan").length === 2, `expected 2 event tiles, got ${TILES.filter((t) => t.kind === "swan").length}`);
 assert(TILES.filter((t) => t.kind === "lottery").length === 0, `expected 0 lottery board tiles, got ${TILES.filter((t) => t.kind === "lottery").length}`);
-assert(TILES.filter((t) => t.kind === "commerce").length === 6, `expected 6 commerce tiles, got ${TILES.filter((t) => t.kind === "commerce").length}`);
+assert(TILES.filter((t) => t.kind === "commerce").length === 2, `expected 2 commerce tiles, got ${TILES.filter((t) => t.kind === "commerce").length}`);
 assert(TILES.filter((t) => t.kind === "market").length === 2, `expected 2 market tiles, got ${TILES.filter((t) => t.kind === "market").length}`);
 assert(TILES.filter((t) => t.kind === "start").length === 1, "start tile count");
 assert(TILES.filter((t) => t.kind === "jail").length === 1, "jail tile count");
 assert(TILES.filter((t) => t.kind === "rest").length === 1, "parking tile count");
 assert(TILES.filter((t) => t.kind === "hospital").length === 1, "hospital tile count");
 assert(TILES.filter((t) => t.kind === "tax").length === 1, "tax tile count");
-assert(35 + 4 + 3 + 3 + 2 + 0 + 6 + 2 + 5 === 60, "tile count formula must equal 60");
-assert(TILES.length === 60, "board must stay 60 tiles");
+assert(35 + 17 === 52, "tile count formula must equal 52");
+assert(TILES.length === 52, "board must stay 52 tiles");
+assert(!CARDS.roadblock, "roadblock card must be removed");
 const stockRule = tileRuleText(TILES.find((t) => t.kind === "stock"));
 assert(stockRule.includes("第 51 轮起正式开市"), `stock tile rule must mention round 51 unlock: ${stockRule}`);
 const commerceRule = tileRuleText(TILES.find((t) => t.kind === "commerce"));
@@ -271,12 +290,14 @@ for (const rail of TILES.filter((t) => t.kind === "rail")) {
   assert(rail.price === RAIL_PRICE, `${rail.name} price ${rail.price} != ${RAIL_PRICE}`);
   assert(tileAssetPrice(rail.kind, rail.price) === RAIL_PRICE, `${rail.name} asset price mismatch`);
 }
-assert(chainedRailToll(1) === 400 && chainedRailToll(2) === 1600 && chainedRailToll(3) === 3600, "chained rail toll table mismatch");
-assert(chainedRailToll(2, true) === 3200, "travel boost must double chained rail toll");
-assert(railTollRuleText().includes("1,600") || railTollRuleText().includes("1600"), `rail toll rule missing chained amounts: ${railTollRuleText()}`);
+assert(railTicketFee(1) === 400 && railTicketFee(2) === 800 && railTicketFee(3) === 1400 && railTicketFee(4) === 2200, "rail ticket fee table mismatch");
+assert(railUpgradeCost(0) === 900 && railUpgradeCost(1) === 1500 && railUpgradeCost(2) === 2300 && railUpgradeCost(3) === 3400, "rail upgrade cost table mismatch");
+assert(chainedRailToll(1, false, 400) === 400 && chainedRailToll(2, false, 400) === 800, "rail toll must scale with owned stations");
+assert(chainedRailToll(2, true, 400) === 1600, "travel boost must double rail toll");
+assert(railTollRuleText().includes("Lv1") && railTollRuleText().includes("Lv4"), `rail toll rule missing level fees: ${railTollRuleText()}`);
 
 const specialIds = TILES.filter((t) => isSpecialEventTile(t.id)).map((t) => t.id);
-assert(specialIds.length === 21, `expected 21 special event tiles, got ${specialIds.length}`);
+assert(specialIds.length === 13, `expected 13 special event tiles, got ${specialIds.length}`);
 for (let i = 0; i < BOARD_SIZE; i++) {
   const a = TILES[i];
   const b = TILES[(i + 1) % BOARD_SIZE];
@@ -286,14 +307,13 @@ for (let i = 0; i < BOARD_SIZE; i++) {
 }
 const sideCounts = [0, 0, 0, 0];
 for (const id of specialIds) {
-  if (id > 0 && id < 15) sideCounts[0]++;
-  else if (id > 15 && id < 30) sideCounts[1]++;
-  else if (id > 30 && id < 45) sideCounts[2]++;
-  else if (id > 45 && id < 60) sideCounts[3]++;
+  if (id > 0 && id < 13) sideCounts[0]++;
+  else if (id > 13 && id < 26) sideCounts[1]++;
+  else if (id > 26 && id < 39) sideCounts[2]++;
+  else if (id > 39 && id < 52) sideCounts[3]++;
 }
-assert(sideCounts.every((n) => n >= 5 && n <= 6), `special tiles must spread across 4 sides, got ${sideCounts}`);
-assert(TILES.slice(56).every((t) => t.kind === "city" || t.kind === "stock" || t.id === 56), "bottom-right cluster of chance/event tiles must be gone");
-assert(tileById(57).kind === "city" && tileById(58).kind === "city" && tileById(59).kind === "city", "tiles 57-59 must be cities, not stacked specials");
+assert(sideCounts.every((n) => n >= 2 && n <= 5), `special tiles must spread across 4 sides, got ${sideCounts}`);
+assert(tileById(50).kind === "city" && tileById(51).kind === "city", "tiles 50-51 must be cities, not stacked specials");
 
 const nightRule = nightmarketRuleText();
 assert(nightRule.includes("16.7%"), `nightmarket rule missing 16.7%: ${nightRule}`);
@@ -408,7 +428,7 @@ assert(typeof blockedSell === "string", `stock sell after market close should fa
 
 assert(Array.isArray(state.lotteryHistory) && state.lotteryHistory.length === 0, "new game lotteryHistory must start empty");
 
-const marketRule = tileRuleText(tileById(8));
+const marketRule = tileRuleText(tileById(7));
 assert(marketRule.includes("踩中黑市"), `market rule should mention landing: ${marketRule}`);
 assert(marketRule.includes("限购 1 张"), `market rule should mention 1-card limit: ${marketRule}`);
 
@@ -424,20 +444,20 @@ assert(!canBuyBlackMarketCard(marketState, shopper.id), "cannot buy black market
 const offTileBuy = actionBuyCard(marketState, shopper.id);
 assert(typeof offTileBuy === "string" && offTileBuy.includes("黑市"), `buy off black market tile should fail, got ${offTileBuy}`);
 
-shopper.position = 8;
+shopper.position = 7;
 marketState.blackMarketLandedThisTurn = false;
 marketState.blackMarketBuyLeft = 0;
 const standOnlyBuy = actionBuyCard(marketState, shopper.id);
 assert(typeof standOnlyBuy === "string" && standOnlyBuy.includes("黑市"), `starting turn on black market should not allow buy, got ${standOnlyBuy}`);
 
-shopper.position = 6;
+shopper.position = 5;
 marketState.turnPhase = "preRoll";
 const originalRandomMarket = Math.random;
-Math.random = () => 0; // dice 1+1 = 2, from tile 6 onto black market tile 8
+Math.random = () => 0; // dice 1+1 = 2, from tile 5 onto black market tile 7
 const landMarket = actionRoll(marketState, shopper.id);
 Math.random = originalRandomMarket;
 assert(landMarket === null, `roll onto black market should succeed, got ${landMarket}`);
-assert(shopper.position === 8, `expected to land on black market tile 8, got ${shopper.position}`);
+assert(shopper.position === 7, `expected to land on black market tile 7, got ${shopper.position}`);
 assert(tileById(shopper.position).kind === "market", "landed tile must be black market");
 assert(marketState.blackMarketLandedThisTurn === true, "landing on black market should mark this turn");
 assert(marketState.blackMarketBuyLeft === 1, `black market buy left should be 1, got ${marketState.blackMarketBuyLeft}`);
@@ -473,14 +493,14 @@ for (let i = 1; i < 6; i++) {
   assert(actionEndTurn(marketState, other.id) === null, `player ${i} should be able to end turn`);
 }
 assert(marketState.turnIndex === 0, `should return to first player, got ${marketState.turnIndex}`);
-assert(shopper.position === 8, "shopper should still stand on black market next turn");
+assert(shopper.position === 7, "shopper should still stand on black market next turn");
 assert(marketState.turnPhase === "preRoll", `next turn should start preRoll, got ${marketState.turnPhase}`);
 assert(!canBuyBlackMarketCard(marketState, shopper.id), "next turn standing on black market should not allow buy");
 const nextTurnBuy = actionBuyCard(marketState, shopper.id);
 assert(typeof nextTurnBuy === "string" && nextTurnBuy.includes("黑市"), `next turn buy without landing should fail, got ${nextTurnBuy}`);
 
 shopper.cash = 1_000_000;
-shopper.position = 8;
+shopper.position = 7;
 marketState.turnPhase = "postRoll";
 marketState.blackMarketLandedThisTurn = true;
 for (let i = 0; i < 130; i++) {
@@ -695,9 +715,9 @@ assert(actionLottery(lotteryLoop, lotteryLoop.players[0].id, 6) === null, "lotte
 
 const commerceState = startSix("COM1");
 const commercePlayer = commerceState.players[0];
-assert(rollExact(commerceState, commercePlayer, 14, 1, 1) === null, "roll onto commerce should succeed");
-assert(commercePlayer.position === 16, `expected commerce tile 16, got ${commercePlayer.position}`);
-assert(tileById(16).kind === "commerce", "tile 16 must be commerce");
+assert(rollExact(commerceState, commercePlayer, 13, 1, 1) === null, "roll onto commerce should succeed");
+assert(commercePlayer.position === 15, `expected commerce tile 15, got ${commercePlayer.position}`);
+assert(tileById(15).kind === "commerce", "tile 15 must be commerce");
 assert(
   commerceState.turnPhase === "postRoll" || commerceState.turnPhase === "awaitCommerceSelect",
   `commerce landing must resolve or wait for 网红探店 selection, got ${commerceState.turnPhase}`,
@@ -726,59 +746,70 @@ const buyDest = startSix("RAIL2");
 const buyerRail = buyDest.players[0];
 assert(rollExact(buyDest, buyerRail, 0, 1, 2) === null, "roll to rail for transfer-buy");
 assert(actionBuy(buyDest, buyerRail.id, false) === null, "skip first rail buy");
-assert(actionRailTransfer(buyDest, buyerRail.id, 18) === null, "transfer to unowned 上海虹桥站 should succeed");
-assert(buyerRail.position === 18, `transfer should arrive at 18, got ${buyerRail.position}`);
+assert(actionRailTransfer(buyDest, buyerRail.id, 17) === null, "transfer to unowned 上海虹桥站 should succeed");
+assert(buyerRail.position === 17, `transfer should arrive at 17, got ${buyerRail.position}`);
 assert(buyDest.turnPhase === "awaitBuy", `unowned destination should prompt buy, got ${buyDest.turnPhase}`);
-assert(buyDest.pending?.tileId === 18, "destination buy tile mismatch");
+assert(buyDest.pending?.tileId === 17, "destination buy tile mismatch");
 assert(actionBuy(buyDest, buyerRail.id, true) === null, "buy destination rail should succeed");
-assert(buyDest.tiles[18].ownerId === buyerRail.id, "destination rail ownership missing");
+assert(buyDest.tiles[17].ownerId === buyerRail.id, "destination rail ownership missing");
+if (buyDest.turnPhase === "awaitUpgrade") {
+  assert(actionSkipUpgrade(buyDest, buyerRail.id) === null, "skip destination rail upgrade");
+}
 assert(buyDest.turnPhase !== "awaitRailTransfer", "destination arrival must not offer a second transfer");
 assert(buyDest.railTransferUsedThisTurn === true, "transfer flag must stay used after destination buy");
-assert(actionRailTransfer(buyDest, buyerRail.id, 32) !== null, "second transfer in the same turn must fail");
+assert(actionRailTransfer(buyDest, buyerRail.id, 4) !== null, "second transfer in the same turn must fail");
 
 const enemyState = startSix("RAIL3");
 const rider = enemyState.players[0];
 const railOwner = enemyState.players[1];
-enemyState.tiles[18].ownerId = railOwner.id;
-enemyState.tiles[32].ownerId = railOwner.id;
-assert(railToll(enemyState, railOwner.id) === 1600, `owner with 2 rails should charge 1600, got ${railToll(enemyState, railOwner.id)}`);
-assert(currentRailToll(enemyState, 18) === 1600, "current rail toll helper mismatch");
+enemyState.tiles[17].ownerId = railOwner.id;
+enemyState.tiles[17].level = 1;
+enemyState.tiles[4].level = 1;
 assert(rollExact(enemyState, rider, 0, 1, 2) === null, "roll to first rail for enemy transfer");
 assert(actionBuy(enemyState, rider.id, false) === null, "skip first rail");
+enemyState.tiles[4].ownerId = railOwner.id;
+assert(railToll(enemyState, railOwner.id, 17) === 800, `owner with 2 rails should charge 800, got ${railToll(enemyState, railOwner.id, 17)}`);
+assert(currentRailToll(enemyState, 17) === 800, "current rail toll helper mismatch");
 const riderCash = rider.cash;
 const ownerCash = railOwner.cash;
-assert(actionRailTransfer(enemyState, rider.id, 18) === null, "transfer to enemy rail should succeed");
-assert(rider.cash === riderCash - 1600, `enemy chained toll expected 1600, cash ${rider.cash} from ${riderCash}`);
-assert(railOwner.cash === ownerCash + 1600, "owner should receive chained rail toll");
+assert(actionRailTransfer(enemyState, rider.id, 17) === null, "transfer to enemy rail should succeed");
+assert(rider.cash === riderCash - 800, `enemy rail toll expected 800, cash ${rider.cash} from ${riderCash}`);
+assert(railOwner.cash === ownerCash + 800, "owner should receive rail toll");
 assert(enemyState.turnPhase !== "awaitRailTransfer", "enemy destination must not reopen transfer");
 
 const selfState = startSix("RAIL4");
 const selfRider = selfState.players[0];
-selfState.tiles[18].ownerId = selfRider.id;
+selfState.tiles[17].ownerId = selfRider.id;
 assert(rollExact(selfState, selfRider, 0, 1, 2) === null, "roll to rail for self transfer");
 assert(actionBuy(selfState, selfRider.id, false) === null, "skip first rail before self transfer");
 const selfCash = selfRider.cash;
-assert(actionRailTransfer(selfState, selfRider.id, 18) === null, "transfer to own rail should succeed");
+assert(actionRailTransfer(selfState, selfRider.id, 17) === null, "transfer to own rail should succeed");
 assert(selfRider.cash === selfCash, "own destination rail must charge ¥0");
+if (selfState.turnPhase === "awaitUpgrade") {
+  assert(actionSkipUpgrade(selfState, selfRider.id) === null, "skip own rail upgrade after transfer");
+}
 assert(selfState.turnPhase === "postRoll", "self destination should end in postRoll");
 
 const mortState = startSix("RAIL5");
 const mortRider = mortState.players[0];
 const mortOwner = mortState.players[1];
-mortState.tiles[18].ownerId = mortOwner.id;
-mortState.tiles[18].mortgaged = true;
-assert(currentRailToll(mortState, 18) === 0, "mortgaged rail current toll must be 0");
+mortState.tiles[17].ownerId = mortOwner.id;
+mortState.tiles[17].mortgaged = true;
+assert(currentRailToll(mortState, 17) === 0, "mortgaged rail current toll must be 0");
 assert(rollExact(mortState, mortRider, 0, 1, 2) === null, "roll to rail for mortgaged transfer");
 assert(actionBuy(mortState, mortRider.id, false) === null, "skip first rail before mortgaged transfer");
 const mortCash = mortRider.cash;
-assert(actionRailTransfer(mortState, mortRider.id, 18) === null, "transfer to mortgaged rail should succeed");
+assert(actionRailTransfer(mortState, mortRider.id, 17) === null, "transfer to mortgaged rail should succeed");
 assert(mortRider.cash === mortCash, "mortgaged destination must charge ¥0");
 
 const salaryState = startSix("RAIL6");
 const salaryPlayer = salaryState.players[0];
-salaryState.tiles[32].ownerId = salaryPlayer.id;
-assert(rollExact(salaryState, salaryPlayer, 28, 1, 1) === null, "roll onto 广州南站");
-assert(salaryPlayer.position === 32, `expected 广州南站, got ${salaryPlayer.position}`);
+salaryState.tiles[17].ownerId = salaryPlayer.id;
+assert(rollExact(salaryState, salaryPlayer, 14, 1, 2) === null, "roll onto 上海虹桥站");
+assert(salaryPlayer.position === 17, `expected 上海虹桥站, got ${salaryPlayer.position}`);
+if (salaryState.turnPhase === "awaitUpgrade") {
+  assert(actionSkipUpgrade(salaryState, salaryPlayer.id) === null, "skip own rail upgrade");
+}
 assert(salaryState.turnPhase === "awaitRailTransfer", "own rail landing should offer transfer");
 const salaryCash = salaryPlayer.cash;
 salaryState.tiles[10].trap = "bomb";
@@ -797,6 +828,9 @@ const valuePlayer = valueState.players[0];
 assert(rollExact(valueState, valuePlayer, 0, 1, 2) === null, "roll to rail for valuation");
 const cashBeforeRailBuy = valuePlayer.cash;
 assert(actionBuy(valueState, valuePlayer.id, true) === null, "buy rail at listed price");
+if (valueState.turnPhase === "awaitUpgrade") {
+  assert(actionSkipUpgrade(valueState, valuePlayer.id) === null, "skip rail upgrade after purchase");
+}
 assert(valueState.turnPhase === "awaitRailTransfer", "after buying rail should offer transfer");
 assert(actionRailTransfer(valueState, valuePlayer.id, null) === null, "stay after buying rail");
 refreshNetWorth(valueState);
@@ -828,8 +862,8 @@ function assertLockedStockLanding(code, round) {
   const lander = locked.players[0];
   const pricesBefore = locked.stocks.map((s) => s.price);
   const historyBefore = locked.marketHistory.length;
-  assert(rollExact(locked, lander, 0, 2, 3) === null, `round ${round} roll onto stock tile should succeed`);
-  assert(lander.position === 6, `round ${round} expected stock tile 6, got ${lander.position}`);
+  assert(rollExact(locked, lander, 42, 1, 1) === null, `round ${round} roll onto stock tile should succeed`);
+  assert(lander.position === 44, `round ${round} expected stock tile 44, got ${lander.position}`);
   assert(locked.stockMarket == null, `round ${round} stock landing must not open stockSession`);
   assert(locked.turnPhase === "postRoll", `round ${round} locked stock landing must not stall the turn, got ${locked.turnPhase}`);
   assert(locked.stocks.every((s, i) => s.price === pricesBefore[i]), `round ${round} locked stock landing must not change prices`);
@@ -875,7 +909,7 @@ assert(
   unlockAnnounce.actionFeed.some((a) => String(a.text).includes(STOCK_MARKET_UNLOCK_ANNOUNCEMENT) || String(a.title).includes("第 51 轮开启") || String(a.title).includes("全球股市正式开市")),
   "entering round 51 must announce stock market unlock in history",
 );
-assert(unlockAnnounce.activeTileIds.length === 60, `round 51 must expand to 60 tiles, got ${unlockAnnounce.activeTileIds.length}`);
+assert(unlockAnnounce.activeTileIds.length === 52, `round 51 must expand to 52 tiles, got ${unlockAnnounce.activeTileIds.length}`);
 
 const viewOnly = startSix("STK0");
 viewOnly.round = 51;
@@ -896,9 +930,9 @@ lander.cash = 50000;
 other.cash = 50000;
 const pricesBefore = landState.stocks.map((s) => s.price);
 const historyBefore = landState.marketHistory.length;
-assert(rollExact(landState, lander, 0, 3, 3) === null, "roll onto stock tile should succeed");
-assert(lander.position === 6, `expected stock tile 6, got ${lander.position}`);
-assert(tileById(6).kind === "stock", "tile 6 must be stock");
+assert(rollExact(landState, lander, 42, 1, 1) === null, "roll onto stock tile should succeed");
+assert(lander.position === 44, `expected stock tile 44, got ${lander.position}`);
+assert(tileById(44).kind === "stock", "tile 44 must be stock");
 assert(landState.stockMarket?.preOpenCompleted === true, "landing must run the pre-open step");
 assert(landState.stockMarket?.step === "trading", "landing must open free trading after pre-open");
 assert(landState.turnPhase === "awaitStockMarket", `landing must pause into awaitStockMarket, got ${landState.turnPhase}`);
@@ -1268,12 +1302,12 @@ assert(couponP.commerce.upgradeDiscount === false, "coupon discount must consume
 
 const noticeState = startSix("NTC1");
 const noticePlayer = noticeState.players[0];
-assert(rollExact(noticeState, noticePlayer, 9, 1, 1) === null, "roll onto global event tile should succeed");
-assert(noticePlayer.position === 11, `expected swan tile 11, got ${noticePlayer.position}`);
+assert(rollExact(noticeState, noticePlayer, 8, 1, 1) === null, "roll onto global event tile should succeed");
+assert(noticePlayer.position === 10, `expected swan tile 10, got ${noticePlayer.position}`);
 assert(noticeState.event, "landing on swan must apply a global event");
 assert(noticeState.actionFeed.some((a) => a.fx === "globalEvent"), "global event must enter operation history");
 assert(noticeState.turnPhase !== "awaitNotice" && noticeState.pending?.type !== "notice", "reading a global event must not create a server wait state");
-assert(["postRoll", "awaitBuy", "awaitBuild", "awaitUpgrade", "awaitRailTransfer", "awaitStockMarket", "awaitCommerceSelect"].includes(noticeState.turnPhase), `global event must leave a normal turn/decision phase, got ${noticeState.turnPhase}`);
+assert(["postRoll", "awaitBuy", "awaitBuild", "awaitUpgrade", "awaitRailTransfer", "awaitStockMarket", "awaitSportsBet", "awaitCommerceSelect"].includes(noticeState.turnPhase), `global event must leave a normal turn/decision phase, got ${noticeState.turnPhase}`);
 const noticeTurnBefore = noticeState.turnIndex;
 const noticePhaseBefore = noticeState.turnPhase;
 if (noticeState.turnPhase === "postRoll") {
@@ -1318,6 +1352,9 @@ const railNotice = startSix("NTC5");
 const railNoticeP = railNotice.players[0];
 railNotice.tiles[4].ownerId = railNoticeP.id;
 assert(rollExact(railNotice, railNoticeP, 0, 1, 2) === null, "roll onto owned rail");
+if (railNotice.turnPhase === "awaitUpgrade") {
+  assert(actionSkipUpgrade(railNotice, railNoticeP.id) === null, "skip owned rail upgrade");
+}
 assert(railNotice.turnPhase === "awaitRailTransfer", "owned rail must wait for transfer decision");
 assert(actionRailTransfer(railNotice, railNoticeP.id, null) === null, "stay transfer should succeed");
 assert(railNotice.actionFeed.some((a) => String(a.title).includes("留在当前车站") || String(a.text).includes("留在")), "rail stay must enter history");
@@ -1326,7 +1363,7 @@ const stockNotice = startSix("NTC6");
 stockNotice.round = 51;
 const stockTile = TILES.find((t) => t.kind === "stock");
 assert(stockTile, "board must include a stock tile");
-const stockFrom = (stockTile.id - 2 + 60) % 60;
+const stockFrom = 42;
 assert(rollExact(stockNotice, stockNotice.players[0], stockFrom, 1, 1) === null, "roll onto stock tile");
 assert(stockNotice.players[0].position === stockTile.id, `expected stock tile ${stockTile.id}, got ${stockNotice.players[0].position}`);
 assert(stockNotice.actionFeed.some((a) => String(a.title).includes("全球股市开盘")), "stock market session open must enter history");
@@ -1354,7 +1391,7 @@ assert(cashNotice.actionFeed.some((a) => a.fx === "cardUse" || String(a.title).i
 
 const startNotice = startSix("NTC8");
 const startP = startNotice.players[0];
-assert(rollExact(startNotice, startP, 58, 1, 2) === null, "roll past start");
+assert(rollExact(startNotice, startP, 50, 1, 2) === null, "roll past start");
 assert(startNotice.actionFeed.some((a) => String(a.title).includes("经过起点")), "passing start salary must enter history");
 assert(
   (startNotice.cashFlows ?? []).some((flow) => flow.playerId === startP.id && flow.delta === 2500 && flow.reason === "起点工资"),
@@ -1407,7 +1444,7 @@ cashRent.tiles[1].level = 1;
 cashRent.tiles[1].propertyType = "residential";
 cashTenant.cash = Math.max(cashTenant.cash, 30000);
 cashLandlord.cash = Math.max(cashLandlord.cash, 30000);
-assert(rollExact(cashRent, cashTenant, 59, 1, 1) === null, "tenant rolls onto owned city");
+assert(rollExact(cashRent, cashTenant, 51, 1, 1) === null, "tenant rolls onto owned city");
 assert(cashTenant.position === 1, `expected Beijing tile 1, got ${cashTenant.position}`);
 assert(
   (cashRent.cashFlows ?? []).some((flow) => flow.playerId === cashTenant.id && flow.delta < 0 && flow.reason === "过路费" && flow.counterpartyName === cashLandlord.name),
@@ -1445,15 +1482,15 @@ assert(
 assert(formatCashFlowBadge({ amount: 1240, reason: "收租", counterpartyName: "兔斯基" }).includes("来自兔斯基"), "income badge must name counterparty");
 assert(formatCashFlowBadge({ amount: -1240, reason: "过路费", counterpartyName: "柴柴总" }).includes("柴柴总"), "expense badge must name counterparty");
 
-assert(TILES.length === 60, "board must keep 60 fixed tiles");
-assert(TILES.every((t, i) => t.id === i), "tile IDs must stay 0..59 in order");
+assert(TILES.length === 52, "board must keep 52 fixed tiles");
+assert(TILES.every((t, i) => t.id === i), "tile IDs must stay 0..51 in order");
 assert(PHASE1_CITY_IDS.length === 20, `expected 20 phase-1 cities, got ${PHASE1_CITY_IDS.length}`);
 assert(PHASE2_CITY_IDS.length === 15, `expected 15 phase-2 cities, got ${PHASE2_CITY_IDS.length}`);
-assert(TILES.filter((t) => t.kind !== "city").length === 25, "expected 25 non-city tiles");
+assert(TILES.filter((t) => t.kind !== "city").length === 17, "expected 17 non-city tiles");
 assert(Object.keys(SIGNATURES).length === 35, `expected 35 signature buildings, got ${Object.keys(SIGNATURES).length}`);
 const PHASE2_PRICES = {
-  1: 5000, 19: 4200, 20: 5400, 27: 5200, 29: 5600, 31: 6000, 33: 5000,
-  34: 5200, 35: 4600, 37: 5800, 39: 4400, 40: 3800, 52: 4000, 53: 3600, 59: 3800,
+  1: 5000, 18: 4200, 19: 5400, 27: 5200, 29: 5600, 30: 6000, 32: 5000,
+  33: 5200, 34: 4600, 36: 5800, 37: 4400, 38: 3800, 46: 4000, 47: 3600, 51: 3800,
 };
 for (const [id, price] of Object.entries(PHASE2_PRICES)) {
   const tile = tileById(Number(id));
@@ -1463,18 +1500,18 @@ for (const [id, price] of Object.entries(PHASE2_PRICES)) {
 }
 const phase1Ids = activeTileIdsForRound(1);
 const phase2Ids = activeTileIdsForRound(51);
-assert(phase1Ids.length === 45, `phase 1 must have 45 active tiles, got ${phase1Ids.length}`);
-assert(phase2Ids.length === 60, `phase 2 must have 60 active tiles, got ${phase2Ids.length}`);
+assert(phase1Ids.length === 37, `phase 1 must have 37 active tiles, got ${phase1Ids.length}`);
+assert(phase2Ids.length === 52, `phase 2 must have 52 active tiles, got ${phase2Ids.length}`);
 assert(phase1Ids.every((id, i) => i === 0 || id > phase1Ids[i - 1]), "phase 1 activeTileIds must be sorted");
 assert(PHASE2_CITY_IDS.every((id) => !phase1Ids.includes(id)), "phase 1 must exclude all 15 phase-2 cities");
 assert(PHASE1_CITY_IDS.every((id) => phase1Ids.includes(id)), "phase 1 must include all 20 base cities");
-assert(TILES.filter((t) => t.kind !== "city").every((t) => phase1Ids.includes(t.id)), "phase 1 must include all 25 non-city tiles");
-assert(phase2Ids.join(",") === Array.from({ length: 60 }, (_, i) => i).join(","), "phase 2 must activate tiles 0..59");
+assert(TILES.filter((t) => t.kind !== "city").every((t) => phase1Ids.includes(t.id)), "phase 1 must include all 17 non-city tiles");
+assert(phase2Ids.join(",") === Array.from({ length: 52 }, (_, i) => i).join(","), "phase 2 must activate tiles 0..51");
 assert(isTileActiveInRound(tileById(1), 50) === false && isTileActiveInRound(tileById(1), 51) === true, "北京 unlocks at round 51");
 assert(isTileActiveInRound(tileById(3), 1) === true, "天津 stays active in phase 1");
 
 const mapStart = startSix("MAP1");
-assert(mapStart.activeTileIds.length === 45, `new game activeTileIds length ${mapStart.activeTileIds.length}`);
+assert(mapStart.activeTileIds.length === 37, `new game activeTileIds length ${mapStart.activeTileIds.length}`);
 assert(mapStart.mapPhase === 1, `new game mapPhase ${mapStart.mapPhase}`);
 assert(mapStart.activeTileIds.join(",") === phase1Ids.join(","), "new game activeTileIds must match phase 1 list");
 const mapSnap = snapshot(mapStart);
@@ -1490,9 +1527,9 @@ assert(!skipMove.lastMove.path.includes(1), "hidden 北京 must not appear in la
 const salaryLoop = startSix("MAP3");
 const salaryWalker = salaryLoop.players[0];
 const salaryCashBefore = salaryWalker.cash;
-assert(rollExact(salaryLoop, salaryWalker, 58, 1, 1) === null, "phase 1 roll across start should succeed");
-assert(salaryLoop.lastMove?.path[0] === 0, `phase 1 path from 58 must visit start first, got ${salaryLoop.lastMove?.path}`);
-assert(!salaryLoop.lastMove.path.includes(59), "hidden 三亚 must not count as a step");
+assert(rollExact(salaryLoop, salaryWalker, 50, 1, 1) === null, "phase 1 roll across start should succeed");
+assert(salaryLoop.lastMove?.path[0] === 0, `phase 1 path from 50 must visit start first, got ${salaryLoop.lastMove?.path}`);
+assert(!salaryLoop.lastMove.path.includes(51), "hidden 三亚 must not count as a step");
 assert(salaryWalker.cash >= salaryCashBefore + 2500, "passing start on the active loop must pay salary");
 
 const backMove = startSix("MAP4");
@@ -1504,16 +1541,16 @@ assert(backP.position === 0, `backward move must land on start, got ${backP.posi
 
 const rejectHidden = startSix("MAP5");
 const rejectP = rejectHidden.players[0];
-rejectP.cards = ["roadblock", "forcebuy", "demolish"];
+rejectP.cards = ["bomb", "forcebuy", "demolish"];
 rejectHidden.turnPhase = "preRoll";
 rejectHidden.tiles[1].ownerId = rejectHidden.players[1].id;
 rejectHidden.tiles[1].level = 2;
 rejectHidden.tiles[1].propertyType = "residential";
-assert(typeof actionUseCard(rejectHidden, rejectP.id, "roadblock", { tileId: 1 }) === "string", "roadblock on hidden 北京 must fail");
+assert(typeof actionUseCard(rejectHidden, rejectP.id, "bomb", { tileId: 1 }) === "string", "bomb on hidden 北京 must fail");
 assert(typeof actionUseCard(rejectHidden, rejectP.id, "forcebuy", { tileId: 1 }) === "string", "forcebuy on hidden 北京 must fail");
 assert(typeof actionUseCard(rejectHidden, rejectP.id, "demolish", { tileId: 1 }) === "string", "demolish on hidden 北京 must fail");
-rejectP.cards = ["roadblock"];
-assert(actionUseCard(rejectHidden, rejectP.id, "roadblock", { tileId: 3 }) === null, "roadblock on active 天津 should succeed");
+rejectP.cards = ["bomb"];
+assert(actionUseCard(rejectHidden, rejectP.id, "bomb", { tileId: 3 }) === null, "bomb on active 天津 should succeed");
 
 const monoState = startSix("MAP6");
 const monoOwner = monoState.players[0];
@@ -1561,7 +1598,7 @@ for (let i = 0; i < 6; i++) {
   assert(actionEndTurn(expand, expand.players[i].id) === null, `end round 50 turn for player ${i}`);
 }
 assert(expand.round === 51, `round 50 wrap must enter 51, got ${expand.round}`);
-assert(expand.activeTileIds.length === 60, `round 51 must expand activeTileIds to 60, got ${expand.activeTileIds.length}`);
+assert(expand.activeTileIds.length === 52, `round 51 must expand activeTileIds to 52, got ${expand.activeTileIds.length}`);
 assert(expand.mapPhase === 2, `round 51 mapPhase must be 2, got ${expand.mapPhase}`);
 assert(isStockMarketUnlocked(expand.round), "round 51 must unlock the stock market together with the map");
 for (const before of preserved) {
@@ -1572,15 +1609,167 @@ for (const before of preserved) {
 assert(expand.tiles[3].ownerId === expand.players[0].id && expand.tiles[3].level === 2, "owned phase-1 city must keep owner and level");
 assert(expand.players[2].jailTurns === 1, "jail status must survive map expansion");
 assert(expand.players[3].hospitalTurns === 1, "hospital status must survive map expansion");
-const expandNotice = expand.actionFeed.find((a) => String(a.title).includes("第 51 轮开启") || String(a.text).includes("地图扩展至 60 格"));
+const expandNotice = expand.actionFeed.find((a) => String(a.title).includes("第 51 轮开启") || String(a.text).includes("地图扩展至 52 格"));
 assert(expandNotice, "round 51 must emit the map expansion announcement");
 assert(requiresManualConfirm(expandNotice), "map expansion announcement must wait for manual confirm");
 assert(isMapExpansionNotice(expandNotice), "map expansion announcement helper must match");
 assert(policyForAction(expandNotice).dismiss === "manual" && policyForAction(expandNotice).surface === "overlay", "map expansion must use a manual overlay");
 assert(expand.log.some((l) => l.text.includes("15 座高价新城市解锁") && l.text.includes("全球股市正式开市")), "world log must announce map expansion and stock unlock");
 const expandSnap = snapshot(expand);
-assert(expandSnap.activeTileIds.length === 60 && expandSnap.mapPhase === 2, "reconnect after round 51 must keep the expanded map");
+assert(expandSnap.activeTileIds.length === 52 && expandSnap.mapPhase === 2, "reconnect after round 51 must keep the expanded map");
 
-assert(RAIL_IDS.every((id) => phase1Ids.includes(id) && phase2Ids.includes(id)), "all 3 rail stations must stay active in both phases");
+assert(RAIL_IDS.every((id) => phase1Ids.includes(id) && phase2Ids.includes(id)), "both rail stations must stay active in both phases");
+
+const twoPlayer = createLobbyState("TWO1", "t0");
+twoPlayer.players.push(makePlayer("t0", "房主", "panda", 0, true, false));
+twoPlayer.players.push(makePlayer("t1", "客人", "fox", 1, false, false));
+assert(startGame(twoPlayer) === null, "2-player room must start without filling bots");
+assert(twoPlayer.players.length === 2, "2-player start must keep exactly 2 seats");
+assert(twoPlayer.phase === "playing", "2-player game must enter playing");
+twoPlayer.turnIndex = 0;
+twoPlayer.turnPhase = "preRoll";
+assert(rollExact(twoPlayer, twoPlayer.players[0], 0, 1, 1) === null, "2-player first roll must succeed");
+if (twoPlayer.turnPhase === "awaitBuy") assert(actionBuy(twoPlayer, twoPlayer.players[0].id, false) === null, "2-player skip buy");
+if (twoPlayer.turnPhase === "awaitBuild") assert(actionSkipBuild(twoPlayer, twoPlayer.players[0].id) === null, "2-player skip build");
+if (twoPlayer.turnPhase === "awaitUpgrade") assert(actionSkipUpgrade(twoPlayer, twoPlayer.players[0].id) === null, "2-player skip upgrade");
+if (twoPlayer.turnPhase === "awaitRailTransfer") assert(actionRailTransfer(twoPlayer, twoPlayer.players[0].id, null) === null, "2-player skip rail");
+if (twoPlayer.sportsBet) {
+  for (const p of twoPlayer.players) {
+    if (!p.bankrupt && twoPlayer.sportsBet?.step === "picking") actionSportsPick(twoPlayer, p.id, "A");
+  }
+  if (twoPlayer.sportsBet) timeoutSportsBet(twoPlayer);
+}
+if (twoPlayer.stockMarket) {
+  for (const p of twoPlayer.players) actionStockConfirm(twoPlayer, p.id);
+}
+assert(actionEndTurn(twoPlayer, twoPlayer.players[0].id) === null, "2-player end turn must succeed");
+assert(twoPlayer.turnIndex === 1, `2-player turn must pass to seat 1, got ${twoPlayer.turnIndex}`);
+
+const onePlayer = createLobbyState("ONE1", "o0");
+onePlayer.players.push(makePlayer("o0", "独行", "panda", 0, true, false));
+assert(typeof startGame(onePlayer) === "string", "1-player room must not start");
+
+const noAutoEvent = startSix("EVT0");
+noAutoEvent.round = 3;
+noAutoEvent.event = null;
+for (let i = 0; i < 6; i++) {
+  noAutoEvent.turnIndex = i;
+  noAutoEvent.turnPhase = "postRoll";
+  noAutoEvent.pending = null;
+  noAutoEvent.players[i].hospitalTurns = 0;
+  noAutoEvent.players[i].jailTurns = 0;
+  assert(actionEndTurn(noAutoEvent, noAutoEvent.players[i].id) === null, `end turn into round 4 player ${i}`);
+}
+assert(noAutoEvent.round === 4, `expected round 4, got ${noAutoEvent.round}`);
+assert(noAutoEvent.event == null, "round 4 must not auto-trigger a global event");
+
+const railUp = startSix("RAILUP");
+const railOwnerUp = railUp.players[0];
+railUp.tiles[4].ownerId = railOwnerUp.id;
+railUp.tiles[4].level = 1;
+railOwnerUp.cash = 20000;
+railOwnerUp.position = 4;
+railUp.turnIndex = 0;
+railUp.turnPhase = "postRoll";
+railUp.upgradedThisTurn = false;
+assert(actionUpgrade(railUp, railOwnerUp.id, 4) === null, "owner must upgrade own rail station");
+assert(railUp.tiles[4].level === 2, `rail upgrade must reach Lv2, got ${railUp.tiles[4].level}`);
+
+const lotCap = startSix("LOT5");
+lotCap.round = 3;
+const lotP = lotCap.players[0];
+lotP.cash = 20000;
+lotP.lotteryPromptedRound = 0;
+for (let i = 0; i < 5; i++) {
+  assert(actionLottery(lotCap, lotP.id, (i % 10) + 1) === null, `lottery ticket ${i + 1} should succeed`);
+}
+assert(lotteryTicketsBoughtThisRound(lotCap, lotP.id) === 5, "player must hold 5 tickets this round");
+assert(typeof actionLottery(lotCap, lotP.id, 6) === "string", "6th lottery ticket in the same round must fail");
+
+const jailEven = startSix("JAIL1");
+const jailP = jailEven.players[0];
+jailP.jailTurns = 3;
+jailP.position = 13;
+jailEven.turnIndex = 0;
+jailEven.turnPhase = "preRoll";
+assert(rollExact(jailEven, jailP, 13, 1, 1) === null, "even jail roll should succeed");
+assert(jailP.jailTurns === 0, "even roll must free the player from jail");
+assert(jailP.position !== 13, "even jail roll must move the player");
+
+const jailOdd = startSix("JAIL2");
+const jailOddP = jailOdd.players[0];
+jailOddP.jailTurns = 3;
+jailOddP.position = 13;
+assert(rollExact(jailOdd, jailOddP, 13, 1, 2) === null, "odd jail roll should succeed");
+assert(jailOddP.jailTurns === 2, `odd jail roll must keep the player jailed, got ${jailOddP.jailTurns}`);
+assert(jailOddP.position === 13, "odd jail roll must not move the player");
+
+const jailBail = startSix("JAIL3");
+const jailBailP = jailBail.players[0];
+jailBailP.jailTurns = 2;
+jailBailP.cash = 5000;
+jailBail.turnIndex = 0;
+jailBail.turnPhase = "preRoll";
+assert(actionPayJail(jailBail, jailBailP.id) === null, "paying jail bail should succeed");
+assert(jailBailP.jailTurns === 0, "bail must clear jail turns");
+assert(jailBailP.cash === 4200, `bail must cost 800, cash ${jailBailP.cash}`);
+
+const cardOwn = startSix("CARD1");
+const cardActor = cardOwn.players[0];
+cardActor.cards = ["forcebuy", "demolish"];
+cardOwn.turnPhase = "preRoll";
+cardOwn.tiles[3].ownerId = cardActor.id;
+cardOwn.tiles[3].level = 2;
+cardOwn.tiles[3].propertyType = "residential";
+assert(typeof actionUseCard(cardOwn, cardActor.id, "forcebuy", { tileId: 3 }) === "string", "forcebuy on own tile must fail");
+assert(typeof actionUseCard(cardOwn, cardActor.id, "demolish", { tileId: 3 }) === "string", "demolish on own tile must fail");
+assert(typeof actionUseCard(cardOwn, cardActor.id, "forcebuy", { tileId: 0 }) === "string", "forcebuy on start must fail");
+cardOwn.tiles[5].ownerId = null;
+assert(typeof actionUseCard(cardOwn, cardActor.id, "demolish", { tileId: 5 }) === "string", "demolish on empty tile must fail");
+cardOwn.tiles[5].ownerId = cardOwn.players[1].id;
+cardOwn.tiles[5].level = 0;
+assert(typeof actionUseCard(cardOwn, cardActor.id, "demolish", { tileId: 5 }) === "string", "demolish on unbuilt opponent land must fail");
+
+const sportsState = startSix("SPT1");
+const sportsP = sportsState.players[0];
+for (const p of sportsState.players) p.cash = 5000;
+assert(rollExact(sportsState, sportsP, 26, 1, 1) === null, "roll onto sports tile");
+assert(sportsP.position === 31, `expected sports tile 31, got ${sportsP.position}`);
+assert(sportsState.turnPhase === "awaitSportsBet", `sports landing must open betting, got ${sportsState.turnPhase}`);
+assert(sportsState.sportsBet?.pot === 3000, `6 players must create a 3000 pot, got ${sportsState.sportsBet?.pot}`);
+assert(sportsState.players.every((p) => (sportsState.sportsBet?.stakes[p.id] ?? 0) === 500), "every player must pay the 500 sports stake");
+const sportsRandom = Math.random;
+Math.random = () => 0.9; // winner B
+for (const p of sportsState.players) {
+  assert(actionSportsPick(sportsState, p.id, "A") === null, `${p.name} sports pick A`);
+}
+Math.random = sportsRandom;
+assert(sportsState.sportsBet?.step === "result", "sports bet must resolve after all picks");
+assert(sportsState.sportsBet?.winner === "B", `forced winner must be B, got ${sportsState.sportsBet?.winner}`);
+assert(sportsState.sportsBet?.refund === true, "nobody picked the winner, so stakes must refund");
+assert(sportsState.players.every((p) => p.id === sportsP.id ? p.cash === 30000 : p.cash === 5000), "refund must restore every 500 stake");
+assert(sportsState.log.some((l) => l.text.includes("无人猜中，全员退还")), "refund must announce 无人猜中");
+
+const sportsWin = startSix("SPT2");
+const sportsWinP = sportsWin.players[0];
+for (const p of sportsWin.players) p.cash = 5000;
+assert(rollExact(sportsWin, sportsWinP, 26, 1, 1) === null, "second sports landing");
+Math.random = () => 0.1; // winner A
+assert(actionSportsPick(sportsWin, sportsWin.players[0].id, "A") === null, "winner pick A");
+assert(actionSportsPick(sportsWin, sportsWin.players[1].id, "A") === null, "second winner pick A");
+for (const p of sportsWin.players.slice(2)) {
+  assert(actionSportsPick(sportsWin, p.id, "B") === null, `${p.name} pick B`);
+}
+Math.random = sportsRandom;
+assert(sportsWin.sportsBet?.refund === false, "winning picks must not refund");
+assert(sportsWin.sportsBet?.winner === "A", "forced winner must be A");
+assert(sportsWin.players[0].cash === 31000 && sportsWin.players[1].cash === 6000, `winners must split 3000 pot, cash ${sportsWin.players[0].cash}/${sportsWin.players[1].cash}`);
+assert(sportsWin.players[2].cash === 4500, "losing picker keeps the stake deducted");
+
+const sportsPoor = startSix("SPT3");
+sportsPoor.players[1].cash = 120;
+assert(rollExact(sportsPoor, sportsPoor.players[0], 26, 1, 1) === null, "poor player sports landing");
+assert(sportsPoor.sportsBet, "sports phase must still open when a player has less than 500");
+assert((sportsPoor.sportsBet?.stakes[sportsPoor.players[1].id] ?? 0) <= 120, "poor player must contribute available cash without crashing");
 
 console.log("VERIFY RULES OK");

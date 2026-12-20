@@ -916,6 +916,12 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   box-shadow: var(--shadow);
 }
 .stock-market-banner .row { justify-content: center; }
+.sports-bet-banner { background: #e8f8ea; }
+.sports-pick-row { gap: 10px; }
+.sports-team-btn { min-height: 48px; min-width: 140px; font-size: 16px; font-weight: 800; }
+.card-target-detail { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; }
+.card-target-detail .owner-dot { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.jail-hint button { margin-left: 8px; }
 .stock-market-status {
   display: flex;
   flex-wrap: wrap;

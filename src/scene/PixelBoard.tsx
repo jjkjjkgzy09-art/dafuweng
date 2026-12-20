@@ -52,7 +52,7 @@ interface HopState {
 }
 
 const HOP_SEC = HOP_MS_PER_TILE / 1000;
-const DETAIL_ZOOM = 0.92;
+const DETAIL_ZOOM = 0.78;
 
 function clamp(v: number, a: number, b: number) {
   return Math.max(a, Math.min(b, v));
@@ -287,7 +287,8 @@ function drawBuildingLayer(layout: TourLayout, ctx: CanvasRenderingContext2D, st
 
 function shortName(def: (typeof TILES)[number]): string {
   if(def.kind === "city") return def.name;
-  if(def.kind === "rail") return def.name.replace("北京南站","京南站").replace("上海虹桥站","虹桥站").replace("广州南站","广南站");
+  if(def.kind === "rail") return def.name.replace("北京南站","京南站").replace("上海虹桥站","虹桥站");
+  if(def.kind === "sports") return "体彩";
   if(def.kind === "commerce") return "商业风云";
   if(def.kind === "swan") return "大事件";
   if(def.kind === "market") return "黑市";
@@ -307,10 +308,10 @@ function drawDynamicTextLayer(layout: TourLayout, ctx: CanvasRenderingContext2D,
     const bg = ownerColorOf(owner) || "#fff3d7";
     ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.roundRect(r.x + 3, r.y + 44, r.w - 6, 24, 7);
+    ctx.roundRect(r.x + 3, r.y + 50, r.w - 6, 26, 7);
     ctx.fill();
-    drawCrispText(ctx, title, r.x + r.w/2, r.y + 56,
-      { size: title.length > 3 ? 15 : 17, color: contrastInk(bg), maxWidth: r.w - 8 });
+    drawCrispText(ctx, title, r.x + r.w/2, r.y + 63,
+      { size: title.length > 3 ? 17 : 19, color: contrastInk(bg), maxWidth: r.w - 6 });
   }
 }
 
@@ -337,7 +338,7 @@ function drawZoomedOutLabels(layout: TourLayout, ctx: CanvasRenderingContext2D, 
     }
     ctx.fillStyle = "#493426";
     ctx.beginPath();ctx.roundRect(x-w/2,y-11,w,22,6);ctx.fill();
-    drawCrispText(ctx,title,x,y,{size:14,color:"#fff6df"});
+    drawCrispText(ctx,title,x,y,{size:16,color:"#fff6df"});
   }
 }
 
@@ -350,7 +351,6 @@ function drawTrapFocusLayer(layout: TourLayout, zoom: number,
   for (const i of layout.ids) {
     const rt = state.tiles[i]!;
     const r = layout.tileRect(i);
-    if (rt.trap === "roadblock") drawSprite(ctx, getIcon("roadblock"), r.x + 4, r.y + 44, 1);
     if (rt.trap === "bomb") drawSprite(ctx, getIcon("bomb"), r.x + 42, r.y + 44, 1);
   }
   if (selected !== null && layout.has(selected)) {

@@ -78,8 +78,8 @@ try {
   const canvas = page.getByTestId("pixel-board");
   const tapTile = async (tileId) => {
     const TILE = 64;
-    const LAST = 15;
-    const BOARD_SIZE = 60;
+    const LAST = 13;
+    const BOARD_SIZE = 52;
     const cam = await canvas.evaluate((el) => ({
       x: Number(el.dataset.camX),
       y: Number(el.dataset.camY),

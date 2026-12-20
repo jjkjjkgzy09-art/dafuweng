@@ -448,7 +448,7 @@ try {
       }, { x: playBox.x + playBox.width / 2, y: playBox.y + playBox.height / 2 });
       if (!String(top).includes("play-card")) throw new Error(`play-card blocked by ${top}`);
     }
-    const road = a.getByTestId("card-roadblock");
+    const road = a.getByTestId("card-bomb");
     const bomb = a.getByTestId("card-bomb");
     const eq = a.getByTestId("card-equalize");
     if (await road.count()) {
@@ -472,7 +472,7 @@ try {
         if (await any.count()) {
           const id = await any.getAttribute("data-testid");
           await any.click();
-          if (id?.includes("roadblock") || id?.includes("bomb") || id?.includes("forcebuy") || id?.includes("demolish")) {
+          if (id?.includes("bomb") || id?.includes("forcebuy") || id?.includes("demolish")) {
             await a.getByTestId("card-tile").selectOption("3");
           }
           if (id?.includes("equalize") || id?.includes("tax") || id?.includes("stay") || id?.includes("scapegoat")) {

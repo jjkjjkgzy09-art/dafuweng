@@ -92,7 +92,7 @@ export function requiresManualConfirm(
   action: Pick<ActionEvent, "fx" | "title" | "text" | "eventName" | "kind"> | null | undefined,
 ): boolean {
   if (!action) return false;
-  if (action.fx === "globalEvent" || action.fx === "lotteryDraw" || action.fx === "commerceEvent") return true;
+  if (action.fx === "globalEvent" || action.fx === "lotteryDraw" || action.fx === "commerceEvent" || action.fx === "sportsBet") return true;
   if (isMapExpansionNotice(action)) return true;
   return isCommerceNotice(action);
 }
@@ -102,7 +102,7 @@ export function isMapExpansionNotice(
 ): boolean {
   if (!action) return false;
   const blob = `${action.title ?? ""} ${action.text ?? ""} ${action.eventName ?? ""}`;
-  return blob.includes("第 51 轮开启") && blob.includes("地图扩展至 60 格");
+  return blob.includes("第 51 轮开启") && blob.includes("地图扩展至 52 格");
 }
 
 export function overlayFxOf(

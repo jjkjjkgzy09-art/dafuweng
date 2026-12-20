@@ -25,6 +25,7 @@ import {
   actionRoll,
   actionSkipBuild,
   actionSkipUpgrade,
+  actionSportsPick,
   actionStock,
   actionStockConfirm,
   actionUpgrade,
@@ -33,13 +34,15 @@ import {
   createLobbyState,
   currentPlayer,
   makePlayer,
+  isSportsBetOpen,
   isStockMarketOpen,
   snapshot,
   startGame,
+  timeoutSportsBet,
   timeoutStockMarket,
 } from "./game";
 import type { PropertyKind } from "../shared/types";
-import { autoHumanTimeout, runAiStockMarket, runAiTurn } from "./ai";
+import { autoHumanTimeout, runAiSportsBet, runAiStockMarket, runAiTurn } from "./ai";
 import type { CardId, StockSymbol } from "../shared/types";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -309,6 +312,8 @@ export class RoomManager {
         );
       case "stockConfirm":
         return actionStockConfirm(s, playerId);
+      case "sportsPick":
+        return actionSportsPick(s, playerId, payload.side === "B" ? "B" : "A");
       case "lottery":
         return actionLottery(s, playerId, payload.number === undefined ? undefined : Number(payload.number));
       case "lotterySkip":
@@ -345,6 +350,28 @@ export class RoomManager {
     room.aiTimer = null;
     room.turnTimer = null;
     if (room.state.phase !== "playing") return;
+    if (isSportsBetOpen(room.state)) {
+      const botsPending = room.state.players.some(
+        (p) => needsAiControl(p) && !p.bankrupt && room.state.sportsBet?.picks[p.id] !== "A" && room.state.sportsBet?.picks[p.id] !== "B",
+      );
+      if (botsPending && room.state.sportsBet?.step === "picking") {
+        room.aiTimer = setTimeout(() => {
+          const acted = runAiSportsBet(room.state);
+          if (acted) this.broadcast(room);
+          this.schedule(room);
+        }, AI_DELAY_MS);
+      }
+      const timeoutAt =
+        room.state.sportsBet?.step === "result"
+          ? (room.state.sportsBet.resultUntil ?? Date.now())
+          : (room.state.sportsBet?.timeoutAt ?? Date.now());
+      const waitMs = Math.max(25, timeoutAt - Date.now());
+      room.turnTimer = setTimeout(() => {
+        if (timeoutSportsBet(room.state)) this.broadcast(room);
+        this.schedule(room);
+      }, waitMs);
+      return;
+    }
     if (isStockMarketOpen(room.state)) {
       const botsPending = room.state.players.some(
         (p) => needsAiControl(p) && !p.bankrupt && !room.state.stockMarket?.confirmations[p.id],

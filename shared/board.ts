@@ -82,6 +82,10 @@ function stock(id: number): TileDef {
   return special(id, "股市", "📈股市", "stock", "#fa5252");
 }
 
+function sports(id: number): TileDef {
+  return special(id, "体彩", "⚽体彩", "sports", "#2f9e44");
+}
+
 function rail(id: number, name: string, short: string): TileDef {
   return { id, name, short, kind: "rail", color: "#845ef7", price: 2200 };
 }
@@ -97,60 +101,52 @@ export const TILES: TileDef[] = [
   city(3, "天津", "jingjinji"),
   rail(4, "北京南站", "🚄京南"),
   city(5, "保定", "jingjinji"),
-  stock(6),
-  city(7, "哈尔滨", "dongbei"),
-  special(8, "黑市道具店", "🛒黑市", "market", "#495057"),
-  city(9, "沈阳", "dongbei"),
-  city(10, "大连", "dongbei"),
-  special(11, "全服大事件", "⚡大事件", "swan", "#212529"),
-  city(12, "威海", "haibin"),
-  city(13, "青岛", "haibin"),
+  city(6, "哈尔滨", "dongbei"),
+  special(7, "黑市道具店", "🛒黑市", "market", "#495057"),
+  city(8, "沈阳", "dongbei"),
+  city(9, "大连", "dongbei"),
+  special(10, "全服大事件", "⚡大事件", "swan", "#212529"),
+  city(11, "威海", "haibin"),
+  city(12, "青岛", "haibin"),
+  special(13, "监狱", "⛓️监狱", "jail", "#868e96"),
   city(14, "厦门", "haibin"),
-  special(15, "监狱", "⛓️监狱", "jail", "#868e96"),
-  commerce(16),
-  city(17, "牡丹江", "dongbei"),
-  rail(18, "上海虹桥站", "🚄虹桥"),
-  city(19, "台北", "haibin", STAGE_TWO_UNLOCK_ROUND),
-  city(20, "上海", "yangtze", STAGE_TWO_UNLOCK_ROUND),
-  special(21, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
-  city(22, "杭州", "yangtze"),
-  city(23, "南京", "yangtze"),
+  commerce(15),
+  city(16, "牡丹江", "dongbei"),
+  rail(17, "上海虹桥站", "🚄虹桥"),
+  city(18, "台北", "haibin", STAGE_TWO_UNLOCK_ROUND),
+  city(19, "上海", "yangtze", STAGE_TWO_UNLOCK_ROUND),
+  special(20, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
+  city(21, "杭州", "yangtze"),
+  city(22, "南京", "yangtze"),
+  city(23, "苏州", "yangtze"),
   special(24, "税务局", "🏛️税务", "tax", "#e03131"),
-  city(25, "苏州", "yangtze"),
-  stock(26),
+  city(25, "乌鲁木齐", "xibei"),
+  special(26, "收费停车区", "🅿️停车区", "rest", "#20c997"),
   city(27, "多伦多", "overseas", STAGE_TWO_UNLOCK_ROUND),
   commerce(28),
   city(29, "东京", "overseas", STAGE_TWO_UNLOCK_ROUND),
-  special(30, "收费停车区", "🅿️停车区", "rest", "#20c997"),
-  city(31, "纽约", "overseas", STAGE_TWO_UNLOCK_ROUND),
-  rail(32, "广州南站", "🚄广南"),
-  city(33, "墨尔本", "overseas", STAGE_TWO_UNLOCK_ROUND),
-  city(34, "深圳", "gba", STAGE_TWO_UNLOCK_ROUND),
-  city(35, "广州", "gba", STAGE_TWO_UNLOCK_ROUND),
-  commerce(36),
-  city(37, "香港", "gba", STAGE_TWO_UNLOCK_ROUND),
-  special(38, "黑市道具店", "🛒黑市", "market", "#495057"),
-  city(39, "澳门", "gba", STAGE_TWO_UNLOCK_ROUND),
-  city(40, "武汉", "huazhong", STAGE_TWO_UNLOCK_ROUND),
-  commerce(41),
-  city(42, "长沙", "huazhong"),
-  city(43, "郑州", "huazhong"),
-  special(44, "全服大事件", "⚡大事件", "swan", "#212529"),
-  special(45, "医院", "🏥医院", "hospital", "#ff6b6b"),
-  stock(46),
-  city(47, "西安", "xibei"),
-  commerce(48),
-  city(49, "兰州", "xibei"),
-  city(50, "乌鲁木齐", "xibei"),
-  special(51, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
-  city(52, "成都", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
-  city(53, "重庆", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
-  commerce(54),
-  city(55, "昆明", "xinan"),
-  stock(56),
-  city(57, "桂林", "xinan"),
-  city(58, "拉萨", "xinan"),
-  city(59, "三亚", "xinan", STAGE_TWO_UNLOCK_ROUND),
+  city(30, "纽约", "overseas", STAGE_TWO_UNLOCK_ROUND),
+  sports(31),
+  city(32, "墨尔本", "overseas", STAGE_TWO_UNLOCK_ROUND),
+  city(33, "深圳", "gba", STAGE_TWO_UNLOCK_ROUND),
+  city(34, "广州", "gba", STAGE_TWO_UNLOCK_ROUND),
+  special(35, "黑市道具店", "🛒黑市", "market", "#495057"),
+  city(36, "香港", "gba", STAGE_TWO_UNLOCK_ROUND),
+  city(37, "澳门", "gba", STAGE_TWO_UNLOCK_ROUND),
+  city(38, "武汉", "huazhong", STAGE_TWO_UNLOCK_ROUND),
+  special(39, "医院", "🏥医院", "hospital", "#ff6b6b"),
+  city(40, "长沙", "huazhong"),
+  city(41, "郑州", "huazhong"),
+  special(42, "全服大事件", "⚡大事件", "swan", "#212529"),
+  city(43, "西安", "xibei"),
+  stock(44),
+  city(45, "兰州", "xibei"),
+  city(46, "成都", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
+  city(47, "重庆", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
+  city(48, "昆明", "xinan"),
+  city(49, "桂林", "xinan"),
+  city(50, "拉萨", "xinan"),
+  city(51, "三亚", "xinan", STAGE_TWO_UNLOCK_ROUND),
 ];
 
 export function tileBoardLabel(def: TileDef): string {
@@ -161,6 +157,8 @@ export function tileBoardLabel(def: TileDef): string {
 export const RAIL_IDS = TILES.filter((t) => t.kind === "rail").map((t) => t.id);
 
 export const STOCK_TILE_IDS = TILES.filter((t) => t.kind === "stock").map((t) => t.id);
+
+export const SPORTS_TILE_IDS = TILES.filter((t) => t.kind === "sports").map((t) => t.id);
 
 export function tileById(id: number): TileDef {
   return TILES[id]!;
@@ -202,7 +200,7 @@ export function isStockTile(index: number): boolean {
   return tileById(index).kind === "stock";
 }
 
-/** 非城市、非四角的特殊事件格：奇遇 / 大事件 / 股市 / 黑市 / 税务 / 商业风云 / 高铁。 */
+/** 非城市、非四角的特殊事件格。 */
 export function isSpecialEventTile(index: number): boolean {
   const def = tileById(index);
   return def.kind !== "city" && !isCorner(index);

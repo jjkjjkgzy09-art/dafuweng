@@ -202,6 +202,27 @@ function ensureIcons() {
     ],
     { y: "#f0c14a", w: "#fff8e0" },
   );
+  ICONS.sports = icon(
+    [
+      "................",
+      "....kkkkkkkk....",
+      "...kwwwwwwwwk...",
+      "..kwwkwwwwkwwk..",
+      ".kwwwwkkkkwwwwk.",
+      ".kwkwwkwwkwwkwk.",
+      ".kwwwwkkkkwwwwk.",
+      ".kwkwwkwwkwwkwk.",
+      ".kwwwwkkkkwwwwk.",
+      "..kwwkwwwwkwwk..",
+      "...kwwwwwwwwk...",
+      "....kkkkkkkk....",
+      "................",
+      "................",
+      "................",
+      "................",
+    ],
+    { w: "#f4f1ea" },
+  );
   ICONS.stock = icon(
     [
       "................",
