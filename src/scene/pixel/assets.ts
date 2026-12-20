@@ -3,7 +3,9 @@ import type { AvatarId, PropertyKind, TileKind } from "../../../shared/types";
 export type SpriteImage = HTMLImageElement;
 
 const BUILDING_LEVELS = [0, 1, 2, 3, 4] as const;
+const TYPED_BUILDING_LEVELS = [1, 2, 3, 4] as const;
 const PROPERTY_KINDS: PropertyKind[] = ["residential", "resort", "nightmarket", "signature"];
+const TYPED_BUILDING_KINDS = ["residential", "resort", "nightmarket"] as const;
 const AVATAR_IDS: AvatarId[] = ["panda", "cat", "fox", "shiba", "rabbit", "dino"];
 const FACILITY_FILES: Record<string, string> = {
   start: "start",
@@ -46,9 +48,11 @@ export function loadPixelAssets(): Promise<void> {
   if (loading) return loading;
   const paths = [
     ...BUILDING_LEVELS.map((lv) => `buildings/lv${lv}.png`),
+    ...TYPED_BUILDING_KINDS.flatMap((kind) => TYPED_BUILDING_LEVELS.map((lv) => `buildings/${kind}_lv${lv}.png`)),
     ...PROPERTY_KINDS.map((kind) => `buildings/${kind}.png`),
     ...Object.values(FACILITY_FILES).map((name) => `facilities/${name}.png`),
     ...AVATAR_IDS.map((id) => `characters/${id}.png`),
+    ...AVATAR_IDS.map((id) => `characters/avatars/${id}.png`),
     "ui/flag.png",
     "ui/dice.png",
   ];
@@ -71,8 +75,16 @@ export function getPixelAsset(path: string): SpriteImage | null {
   return images.get(path) ?? null;
 }
 
-export function getBuildingImage(level: number): SpriteImage | null {
+function isTypedBuildingKind(kind: string | null | undefined): kind is (typeof TYPED_BUILDING_KINDS)[number] {
+  return kind === "residential" || kind === "resort" || kind === "nightmarket";
+}
+
+export function getBuildingImage(level: number, buildingType?: PropertyKind | string | null): SpriteImage | null {
   const lv = Math.max(0, Math.min(4, Math.floor(level)));
+  if (lv === 0) return getPixelAsset("buildings/lv0.png");
+  if (isTypedBuildingKind(buildingType)) {
+    return getPixelAsset(`buildings/${buildingType}_lv${lv}.png`) ?? getPixelAsset(`buildings/lv${lv}.png`);
+  }
   return getPixelAsset(`buildings/lv${lv}.png`);
 }
 
@@ -92,6 +104,14 @@ export function getFacilityImage(kind: TileKind | string): SpriteImage | null {
 
 export function getCharacterImage(id: AvatarId | string): SpriteImage | null {
   return getPixelAsset(`characters/${id}.png`);
+}
+
+export function getCharacterAvatarImage(id: AvatarId | string): SpriteImage | null {
+  return getPixelAsset(`characters/avatars/${id}.png`);
+}
+
+export function getCharacterAvatarUrl(id: AvatarId | string): string {
+  return pixelAssetUrl(`characters/avatars/${id}.png`);
 }
 
 export function getFlagImage(): SpriteImage | null {

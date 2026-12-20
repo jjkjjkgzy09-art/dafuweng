@@ -136,7 +136,7 @@ export function getBuildingSprite(
   ownerColor: string,
   visual?: SignatureVisual,
 ): HTMLCanvasElement | HTMLImageElement {
-  const png = getBuildingImage(level);
+  const png = getBuildingImage(level, kind);
   if (png) return png;
   const key = `${kind}-${level}-${ownerColor}-${visual ?? ""}`;
   const hit = cache.get(key);
