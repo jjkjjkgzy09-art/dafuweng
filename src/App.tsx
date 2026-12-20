@@ -63,7 +63,7 @@ export default function App() {
       const el = target instanceof Element ? target : null;
       return Boolean(
         el?.closest(
-          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, .camera-controls, .utility-row, .tile-inspect, .tile-prompt, .history-list, .history-filters, .lottery-history, input, textarea, select, canvas, .board-layer",
+          ".panel, .lobby-screen, .chat-log, .type-grid, .card-list, .log-box, .player-rail, .asset-strip, .camera-controls, .utility-row, .tile-inspect, .tile-prompt, .history-list, .history-filters, .lottery-history, .world-channel, input, textarea, select, canvas, .board-layer",
         ),
       );
     };

@@ -44,12 +44,6 @@ async function dismissNotices(page) {
       await page.waitForTimeout(220);
       continue;
     }
-    const broadcast = page.getByTestId("live-broadcast");
-    if (await broadcast.count()) {
-      await broadcast.click({ force: true });
-      await page.waitForTimeout(180);
-      continue;
-    }
     return;
   }
 }
@@ -120,23 +114,28 @@ try {
     throw new Error(`notice durations mismatch: ${JSON.stringify(durations)}`);
   }
 
+  if (await a.getByTestId("live-broadcast").count()) {
+    throw new Error("normal broadcasts must not pop a top live-broadcast banner");
+  }
   await a.evaluate(() => {
     window.__previewBroadcast?.({ id: "e2e-b1", title: "播报一", text: "第一条行动播报" });
     window.__previewBroadcast?.({ id: "e2e-b2", title: "播报二", text: "第二条行动播报" });
+    window.__previewBroadcast?.({ id: "e2e-b3", title: "播报三", text: "第三条行动播报" });
+    window.__previewBroadcast?.({ id: "e2e-b4", title: "播报四", text: "第四条行动播报" });
     window.__previewFx?.({ fx: "globalEvent", eventId: "boom", eventName: "楼市暴涨", fxText: "楼市暴涨！全服过路费临时翻倍" });
   });
-  await a.getByTestId("live-broadcast").waitFor({ timeout: 4000 });
-  const firstBroadcast = await a.getByTestId("live-broadcast").innerText();
-  if (!firstBroadcast.includes("播报一")) throw new Error(`FIFO must show first broadcast, got ${firstBroadcast}`);
-  const queueLabel = await a.getByTestId("notice-queue-count").innerText();
-  if (queueLabel.trim() !== "1/3") throw new Error(`queue count expected 1/3, got ${queueLabel}`);
-  const broadcastDuration = await a.getByTestId("live-broadcast").getAttribute("data-notice-duration");
-  if (broadcastDuration !== "6000") throw new Error(`broadcast duration attr ${broadcastDuration}`);
-  await a.getByTestId("live-broadcast").click();
-  await a.getByText("播报二", { exact: false }).first().waitFor({ timeout: 3000 });
-  const secondBroadcast = await a.getByTestId("live-broadcast").innerText();
-  if (!secondBroadcast.includes("播报二")) throw new Error(`FIFO must show second broadcast, got ${secondBroadcast}`);
-  await a.getByTestId("live-broadcast").click();
+  await a.getByTestId("world-channel").waitFor({ timeout: 4000 });
+  const channelLines = await a.getByTestId("world-channel-line").allInnerTexts();
+  if (channelLines.length > 3) throw new Error(`world channel must show at most 3 lines, got ${channelLines.length}`);
+  if (!channelLines.at(-1)?.includes("楼市暴涨") && !channelLines.at(-1)?.includes("播报四")) {
+    throw new Error(`newest world-channel line must sit at the bottom, got ${channelLines.join(" | ")}`);
+  }
+  if (channelLines.some((line) => line.includes("播报一"))) {
+    throw new Error(`world channel must drop the oldest of 4 preview lines, got ${channelLines.join(" | ")}`);
+  }
+  if (!channelLines.some((line) => line.includes("播报四"))) {
+    throw new Error(`world channel missing newest preview, got ${channelLines.join(" | ")}`);
+  }
   await a.getByTestId("fx-global-event").waitFor({ timeout: 4000 });
   await a.getByTestId("fx-global-revealed").waitFor({ timeout: 3000 });
   await a.waitForTimeout(4600);
@@ -203,9 +202,14 @@ try {
       cardDesc: "举报对手，强制其上交 25% 现金。",
     });
   });
-  await a.getByTestId("fx-card-draw").waitFor({ timeout: 4000 });
-  const cardDuration = await a.getByTestId("special-fx-overlay").getAttribute("data-notice-duration");
-  if (cardDuration !== "6000") throw new Error(`chance card duration attr ${cardDuration}`);
+  await a.getByTestId("world-channel").waitFor({ timeout: 4000 });
+  const cardChannel = await a.getByTestId("world-channel").innerText();
+  if (!cardChannel.includes("查税卡") && !cardChannel.includes("抽中")) {
+    throw new Error(`chance card notice must enter the world channel, got ${cardChannel}`);
+  }
+  if (await a.getByTestId("fx-card-draw").count()) {
+    throw new Error("chance card notices must not open a full-screen overlay");
+  }
   await dismissNotices(a);
 
   const cities = await a.getByTestId("board-city-list").innerText();
@@ -240,6 +244,60 @@ try {
   await m.waitForTimeout(1400);
   await dismissNotices(m);
   await shot(m, "mobile_3d_board_390x844.png");
+  await m.getByTestId("world-channel").waitFor();
+  const mobileLayout = await m.evaluate(() => {
+    const box = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    const overlap = (a, b) => Boolean(a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+    const channel = box("[data-testid=world-channel]");
+    const camera = box("[data-testid=camera-controls]");
+    const dock = box(".action-dock");
+    return {
+      channel,
+      camera,
+      dock,
+      overlapCamera: overlap(channel, camera),
+      overlapDock: overlap(channel, dock),
+      channelBelowCamera: Boolean(channel && camera && channel.top >= camera.bottom - 1),
+      channelAboveDock: Boolean(channel && dock && channel.bottom <= dock.top + 1),
+    };
+  });
+  if (!mobileLayout.channel) throw new Error("mobile world channel missing");
+  if (mobileLayout.overlapCamera) throw new Error(`world channel overlaps zoom buttons: ${JSON.stringify(mobileLayout)}`);
+  if (mobileLayout.overlapDock) throw new Error(`world channel overlaps bottom dock: ${JSON.stringify(mobileLayout)}`);
+  if (!mobileLayout.channelBelowCamera) throw new Error(`world channel must sit below zoom buttons: ${JSON.stringify(mobileLayout)}`);
+  if (!mobileLayout.channelAboveDock) throw new Error(`world channel must sit above bottom dock: ${JSON.stringify(mobileLayout)}`);
+  await m.evaluate(() => {
+    window.__previewBroadcast?.({ id: "m-b1", title: "频道一", text: "移动端第一条" });
+    window.__previewBroadcast?.({ id: "m-b2", title: "频道二", text: "移动端第二条" });
+    window.__previewBroadcast?.({ id: "m-b3", title: "频道三", text: "移动端第三条" });
+  });
+  const mobileLines = await m.getByTestId("world-channel-line").allInnerTexts();
+  if (mobileLines.length !== 3) throw new Error(`mobile world channel must show 3 lines, got ${mobileLines.join(" | ")}`);
+  if (!mobileLines[2]?.includes("频道三") && !mobileLines[2]?.includes("移动端第三条")) {
+    throw new Error(`mobile newest line must be at the bottom, got ${mobileLines.join(" | ")}`);
+  }
+  await m.getByTestId("world-channel").click();
+  await m.getByTestId("history-panel").waitFor();
+  await m.getByTestId("close-panel").click();
+  await m.getByTestId("history-panel").waitFor({ state: "hidden" });
+  await m.getByTestId("open-stock").click();
+  await m.getByTestId("stock-panel").waitFor();
+  const stockClose = await m.getByTestId("close-panel").boundingBox();
+  if (stockClose) {
+    const top = await m.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return el?.closest("[data-testid]")?.getAttribute("data-testid") ?? el?.className ?? "";
+    }, { x: stockClose.x + stockClose.width / 2, y: stockClose.y + stockClose.height / 2 });
+    if (!String(top).includes("close-panel")) throw new Error(`mobile stock modal blocked by ${top}`);
+  }
+  await shot(m, "mobile_stock_unobstructed_390x844.png");
+  await m.getByTestId("close-panel").click();
+  await m.getByTestId("stock-panel").waitFor({ state: "hidden" });
   await m.getByTestId("open-cards").click();
   await m.getByTestId("cards-panel").waitFor();
   const mobilePlay = await m.getByTestId("play-card").boundingBox();

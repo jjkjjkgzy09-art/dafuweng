@@ -4,17 +4,18 @@ import { GLOBAL_EVENT_CARDS, globalEventById } from "../../shared/events";
 import {
   NOTICE_DURATIONS,
   capNoticeQueue,
-  cashDeltasAlreadyInText,
   enqueueUnique,
   isImmediateNotice,
+  isMajorEventOverlay,
   overlayFxOf,
   policyForAction,
   queueCountLabel,
   requiresManualConfirm,
   shouldQueueNotice,
 } from "../../shared/notifications";
-import type { ActionEvent, BannerState, ClientGameView, SpecialFxKind } from "../../shared/types";
+import type { ActionEvent, ClientGameView, SpecialFxKind } from "../../shared/types";
 import { sfx } from "../audio";
+import { previewWorldChannel } from "../ui/WorldChannel";
 
 const SHUFFLE_MS = 1100;
 
@@ -37,27 +38,17 @@ export interface FxPreviewPayload {
   lotteryRound?: number;
 }
 
-export interface BroadcastPreviewPayload {
-  id?: string;
-  title: string;
-  text: string;
-  actorId?: string;
-  actorName?: string;
-}
-
 interface QueuedNotice {
   id: string;
-  surface: "overlay" | "broadcast";
+  surface: "overlay" | "channel";
   dismiss: "auto" | "manual";
   durationMs: number | null;
   action: ActionEvent | null;
-  banner: BannerState | null;
 }
 
 declare global {
   interface Window {
     __previewFx?: (payload: FxPreviewPayload) => void;
-    __previewBroadcast?: (payload: BroadcastPreviewPayload) => void;
     __noticeDurations?: typeof NOTICE_DURATIONS;
   }
 }
@@ -89,23 +80,23 @@ function noticeFromAction(action: ActionEvent): QueuedNotice {
   const policy = policyForAction(action);
   return {
     id: action.id,
-    surface: policy.surface === "overlay" ? "overlay" : "broadcast",
+    surface: policy.surface === "overlay" ? "overlay" : "channel",
     dismiss: policy.dismiss,
     durationMs: policy.durationMs,
     action,
-    banner: null,
   };
 }
 
-function noticeFromBanner(banner: BannerState): QueuedNotice {
-  return {
-    id: banner.id,
-    surface: "broadcast",
-    dismiss: "auto",
-    durationMs: NOTICE_DURATIONS.broadcast,
-    action: null,
-    banner,
-  };
+function playNoticeSfx(action: ActionEvent | null) {
+  const fx = action ? overlayFxOf(action) : null;
+  if (fx === "cardDraw") sfx.card();
+  if (fx === "cardUse") sfx.boom();
+  if (fx === "stockHype") sfx.jackpot();
+  if (fx === "blackmarket") sfx.market();
+  if (fx === "jail") sfx.jail();
+  if (fx === "globalEvent") sfx.event();
+  if (fx === "lotteryDraw") sfx.jackpot();
+  if (fx === "commerceEvent") sfx.event();
 }
 
 function previewToAction(payload: FxPreviewPayload, fallbackActor: { id: string; name: string }): ActionEvent {
@@ -140,39 +131,6 @@ function previewToAction(payload: FxPreviewPayload, fallbackActor: { id: string;
       (fx === "lotteryDraw" ? [{ id: "preview", name: payload.actorName ?? "暴富小能手", amount: 3600 }] : null),
     lotteryRound: payload.lotteryRound ?? (fx === "lotteryDraw" ? 2 : null),
     cardMode: payload.cardMode ?? (fx === "cardDraw" ? "draw" : fx === "cardUse" ? "use" : null),
-    effects: null,
-  };
-}
-
-function previewBroadcast(payload: BroadcastPreviewPayload, fallbackActor: { id: string; name: string }): ActionEvent {
-  return {
-    id: payload.id ?? `preview_broadcast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    kind: "land",
-    actorId: payload.actorId ?? fallbackActor.id,
-    actorName: payload.actorName ?? fallbackActor.name,
-    targetId: null,
-    targetName: null,
-    tileId: null,
-    tileName: null,
-    cardId: null,
-    cardName: null,
-    cardIcon: null,
-    cardDesc: null,
-    amount: 0,
-    title: payload.title,
-    text: payload.text,
-    deltas: [],
-    at: Date.now(),
-    fx: null,
-    fxTitle: null,
-    fxText: null,
-    eventId: null,
-    eventName: null,
-    winningNumbers: null,
-    jackpot: null,
-    lotteryWinners: null,
-    lotteryRound: null,
-    cardMode: null,
     effects: null,
   };
 }
@@ -241,32 +199,25 @@ export function SpecialEffectOverlay({
 
   const confirmManual = () => dismiss(true);
 
-  const clearBroadcastQueue = () => {
-    if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
-    setQueue((q) => q.filter((item) => item.surface === "overlay"));
-    if (active?.surface === "broadcast") {
-      setActive(null);
-      setLeaving(false);
-    }
-  };
-
   useEffect(() => {
     window.__noticeDurations = NOTICE_DURATIONS;
     window.__previewFx = (payload) => {
       const view = stateRef.current;
       const me = view.players.find((p) => p.id === view.youId) ?? view.players[0];
       const next = previewToAction(payload, { id: me?.id ?? "preview", name: me?.name ?? "暴富小能手" });
-      setQueue((q) => capNoticeQueue(enqueueUnique(q, [noticeFromAction(next)], seenRef.current)));
-    };
-    window.__previewBroadcast = (payload) => {
-      const view = stateRef.current;
-      const me = view.players.find((p) => p.id === view.youId) ?? view.players[0];
-      const next = previewBroadcast(payload, { id: me?.id ?? "preview", name: me?.name ?? "暴富小能手" });
+      if (!isMajorEventOverlay(next)) playNoticeSfx(next);
+      previewWorldChannel({
+        id: next.id,
+        title: next.cardName
+          ? `${next.cardMode === "use" ? "发动" : "抽中"} ${next.cardName}`
+          : (next.fxTitle ?? next.eventName ?? next.title),
+        text: next.fxText || next.cardDesc || next.text,
+      });
+      if (!isMajorEventOverlay(next)) return;
       setQueue((q) => capNoticeQueue(enqueueUnique(q, [noticeFromAction(next)], seenRef.current)));
     };
     return () => {
       delete window.__previewFx;
-      delete window.__previewBroadcast;
       delete window.__noticeDurations;
     };
   }, []);
@@ -298,16 +249,15 @@ export function SpecialEffectOverlay({
       if (holdLandingFx && !isImmediateNotice(item)) return;
       seen.add(item.id);
       if (!shouldQueueNotice(item)) return;
+      if (!isMajorEventOverlay(item)) {
+        playNoticeSfx(item);
+        return;
+      }
       fresh.push(noticeFromAction(item));
     };
     for (const item of feed) consider(item);
     if (state.lastAction) consider(state.lastAction);
     if (state.banner && !seen.has(state.banner.id)) {
-      if (!holdLandingFx) {
-        seen.add(state.banner.id);
-        if (!fresh.length) fresh.push(noticeFromBanner(state.banner));
-      }
-    } else if (state.banner && fresh.length) {
       seen.add(state.banner.id);
     }
     saveSeen(room, seen);
@@ -315,16 +265,8 @@ export function SpecialEffectOverlay({
   }, [state.roomCode, state.actionFeed, state.lastAction, state.banner, holdLandingFx]);
 
   useEffect(() => {
-    if (!deferBroadcasts || !active || active.surface !== "broadcast") return;
-    if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
-    setQueue((q) => capNoticeQueue([active, ...q.filter((item) => item.id !== active.id)]));
-    setActive(null);
-    setLeaving(false);
-  }, [deferBroadcasts, active]);
-
-  useEffect(() => {
     if (active || queue.length === 0) return;
-    const overlayIdx = deferBroadcasts ? queue.findIndex((item) => item.surface === "overlay") : 0;
+    const overlayIdx = queue.findIndex((item) => item.surface === "overlay");
     if (overlayIdx < 0) return;
     const next = queue[overlayIdx]!;
     setQueue((q) => q.filter((_, i) => i !== overlayIdx));
@@ -333,26 +275,18 @@ export function SpecialEffectOverlay({
     const nextFx = next.action ? overlayFxOf(next.action) : null;
     setRevealed(nextFx !== "globalEvent");
     setShuffleIndex(0);
-    if (nextFx === "cardDraw") sfx.card();
-    if (nextFx === "cardUse") sfx.boom();
-    if (nextFx === "stockHype") sfx.jackpot();
-    if (nextFx === "blackmarket") sfx.market();
-    if (nextFx === "jail") sfx.jail();
-    if (nextFx === "globalEvent") sfx.event();
-    if (nextFx === "lotteryDraw") sfx.jackpot();
-    if (nextFx === "commerceEvent") sfx.event();
-  }, [active, queue, deferBroadcasts]);
+    playNoticeSfx(next.action);
+  }, [active, queue]);
 
   useEffect(() => {
     if (!active) return;
     if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
-    if (deferBroadcasts && active.surface === "broadcast") return;
     if (active.dismiss === "manual" || active.durationMs == null) return;
     dismissTimer.current = window.setTimeout(() => dismiss(true), active.durationMs);
     return () => {
       if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
     };
-  }, [active?.id, deferBroadcasts]);
+  }, [active?.id]);
 
   useEffect(() => {
     if (!active?.action || overlayFxOf(active.action) !== "globalEvent") return;
@@ -400,72 +334,7 @@ export function SpecialEffectOverlay({
     </div>
   );
 
-  if (active.surface === "broadcast") {
-    if (deferBroadcasts) return null;
-    const title = active.action?.title ?? active.banner?.title ?? "";
-    const text = active.action?.text ?? active.banner?.text ?? "";
-    const deltas = active.action?.deltas ?? [];
-    const showDeltaLine = deltas.length > 0 && !cashDeltasAlreadyInText(text, deltas);
-    const queuedBroadcasts = queue.filter((item) => item.surface === "broadcast").length;
-    return (
-      <div
-        className={`live-broadcast notice-broadcast ${active.banner ? `tone-${active.banner.tone}` : ""} ${leaving ? "is-leaving" : ""}`}
-        data-testid="live-broadcast"
-        data-notice-surface="broadcast"
-        data-notice-dismiss={active.dismiss}
-        data-notice-duration={active.durationMs ?? ""}
-        data-notice-id={active.id}
-        onClick={() => dismiss(true)}
-        role="status"
-      >
-        {queueLabel ? (
-          <i className="notice-queue-count" data-testid="notice-queue-count">
-            {queueLabel}
-          </i>
-        ) : null}
-        <b>{title}</b>
-        <span>{text}</span>
-        {showDeltaLine ? (
-          <small>
-            {deltas
-              .map((d) => {
-                const who = state.players.find((p) => p.id === d.playerId);
-                const sign = d.amount > 0 ? "+" : "-";
-                return `${who ? avatarEmojiOf(who.avatar) : ""}${who?.name ?? "?"} ${sign}¥${Math.abs(d.amount).toLocaleString("zh-CN")}`;
-              })
-              .join(" · ")}
-          </small>
-        ) : null}
-        <button
-          type="button"
-          className="notice-skip-btn"
-          data-testid="broadcast-skip"
-          aria-label="跳过这条播报"
-          onClick={(event) => {
-            event.stopPropagation();
-            dismiss(true);
-          }}
-        >
-          ✕
-        </button>
-        {queuedBroadcasts > 0 ? (
-          <button
-            type="button"
-            className="notice-clear-btn"
-            data-testid="broadcast-clear"
-            onClick={(event) => {
-              event.stopPropagation();
-              clearBroadcastQueue();
-            }}
-          >
-            清空
-          </button>
-        ) : null}
-      </div>
-    );
-  }
-
-  if (!action || !fx) return null;
+  if (active.surface !== "overlay" || !action || !fx) return null;
 
   return (
     <div

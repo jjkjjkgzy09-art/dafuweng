@@ -29,6 +29,7 @@ import { computeCityToll, nightmarketRuleText } from "../../shared/tolls";
 import { applyCommerceTollAdjustments, commerceBuffBadges, discountedUpgradeCost } from "../../shared/commerce";
 import { cashDeltasAlreadyInText } from "../../shared/notifications";
 import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
+import { WorldChannel } from "./WorldChannel";
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
 
 const SPECIAL_PROMPTS: Partial<
@@ -686,6 +687,8 @@ export function GameHud({
           −
         </button>
       </div>
+
+      <WorldChannel state={state} onOpenHistory={() => openDrawer("history")} />
 
       {diceFx ? (
         <div className="dice-fx" data-testid="dice-fx">
