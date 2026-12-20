@@ -1,6 +1,6 @@
-import { MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
+import { BOARD_SIZE, MARKET_CARD_PRICE, lotterySalesOpen } from "../shared/constants";
 import { TILES, tileById } from "../shared/board";
-import { buildCost } from "../shared/properties";
+import { buildCost, propertyCurrentValue } from "../shared/properties";
 import type { CardId, GameState, PlayerState, PropertyKind } from "../shared/types";
 import {
   actionBuy,
@@ -55,11 +55,11 @@ function tryUseCard(state: GameState, me: PlayerState) {
     if (tryCard("tax", { targetId: rival.id })) return;
   }
   if (cards.includes("roadblock")) {
-    const tileId = (me.position + 3) % 48;
+    const tileId = (me.position + 3) % BOARD_SIZE;
     if (!state.tiles[tileId]!.trap && tryCard("roadblock", { tileId })) return;
   }
   if (cards.includes("bomb")) {
-    const tileId = (me.position + 5) % 48;
+    const tileId = (me.position + 5) % BOARD_SIZE;
     if (!state.tiles[tileId]!.trap && tryCard("bomb", { tileId })) return;
   }
   if (cards.includes("demolish")) {
@@ -72,7 +72,7 @@ function tryUseCard(state: GameState, me: PlayerState) {
   if (cards.includes("forcebuy") && me.cash > 5000) {
     const target = TILES.find((t) => {
       const rt = state.tiles[t.id]!;
-      const price = t.price ?? 2200;
+      const price = propertyCurrentValue(t.name, t.price ?? 2200, rt.level, rt.propertyType);
       return (t.kind === "city" || t.kind === "rail") && rt.ownerId && rt.ownerId !== me.id && me.cash > price + 2000;
     });
     if (target && tryCard("forcebuy", { tileId: target.id })) return;
@@ -86,6 +86,34 @@ function tryUseCard(state: GameState, me: PlayerState) {
   }
   if (cards.includes("scapegoat") && Math.random() < 0.35) {
     tryCard("scapegoat", {});
+  }
+}
+
+function tryStockTrade(state: GameState, me: PlayerState) {
+  if (tileById(me.position).kind !== "stock") return;
+  const ranked = [...state.stocks].sort((a, b) => {
+    const ap = a.prev ? (a.price - a.prev) / a.prev : 0;
+    const bp = b.prev ? (b.price - b.prev) / b.prev : 0;
+    return ap - bp;
+  });
+  const dip = ranked[0];
+  const surge = ranked[ranked.length - 1];
+  if (surge) {
+    const held = me.stocks[surge.symbol];
+    const pct = surge.prev ? (surge.price - surge.prev) / surge.prev : 0;
+    if (held.shares > 0 && pct >= 0.04) {
+      actionStock(state, me.id, surge.symbol, held.shares, "sell", false);
+    }
+    if (held.levShares > 0 && pct >= 0.06) {
+      actionStock(state, me.id, surge.symbol, held.levShares, "sell", true);
+    }
+  }
+  if (dip && me.cash > 2800) {
+    const pct = dip.prev ? (dip.price - dip.prev) / dip.prev : 0;
+    if (pct <= 0.02) {
+      const qty = Math.max(1, Math.floor(Math.min(1200, me.cash - 2200) / dip.price));
+      if (qty > 0) actionStock(state, me.id, dip.symbol, qty, "buy", me.cash > 7000 && Math.random() < 0.18);
+    }
   }
 }
 
@@ -115,11 +143,6 @@ export function runAiTurn(state: GameState): boolean {
     }
     if (me.cash > MARKET_CARD_PRICE + 4000 && me.cards.length < 2 && Math.random() < 0.3) {
       actionBuyCard(state, me.id);
-    }
-    if (me.cash > 5000 && Math.random() < 0.3) {
-      const s = state.stocks[Math.floor(Math.random() * state.stocks.length)]!;
-      const qty = Math.max(1, Math.floor(800 / s.price));
-      actionStock(state, me.id, s.symbol, qty, "buy", Math.random() < 0.2);
     }
     actionRoll(state, me.id);
     return true;
@@ -151,6 +174,7 @@ export function runAiTurn(state: GameState): boolean {
 
   if (state.turnPhase === "postRoll") {
     if (!state.upgradedThisTurn) tryUpgrade(state, me);
+    tryStockTrade(state, me);
     actionEndTurn(state, me.id);
     return true;
   }

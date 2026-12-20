@@ -40,8 +40,8 @@ export const CARDS: Record<CardId, CardDef> = {
   },
   forcebuy: {
     id: "forcebuy",
-    name: "强买卡",
-    desc: "以原价强行抢购对手的一块城市地产。",
+    name: "征地卡",
+    desc: "按当前地块总价值强制收购对手城市（地价 + 各级建筑造价），建筑原样过户。",
     icon: "🏠",
     needsTarget: false,
     needsTile: true,

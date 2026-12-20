@@ -84,6 +84,11 @@ export const SIGNATURES: Record<string, SignatureDef> = {
   三亚: { city: "三亚", name: "海景免税城", icon: "🏝️", desc: "额外抽走对手现金的 6%", visual: "dutyfree", costMult: 1.24 },
   桂林: { city: "桂林", name: "桂林米粉老店", icon: "🍜", desc: "加收 ¥280 + 每级 ¥120 卤菜米粉加料费", visual: "noodles", costMult: 1.16 },
   拉萨: { city: "拉萨", name: "雪域日光客栈", icon: "🏔️", desc: "加收 ¥400 + 每级 ¥150，并强制对手留宿跳过 1 回合", visual: "inn", costMult: 1.2 },
+  威海: { city: "威海", name: "刘公岛海景渔港", icon: "⚓", desc: "加收 ¥420 + 每级 ¥160；35% 概率触发 1.5 倍海鲜大餐暴击", visual: "seafood", costMult: 1.2 },
+  多伦多: { city: "多伦多", name: "CN塔观景餐厅", icon: "🗼", desc: "加收 ¥480 + 每级 ¥180，并额外抽走对手现金的 3%", visual: "finance", costMult: 1.24 },
+  东京: { city: "东京", name: "银座旗舰百货", icon: "🛍️", desc: "加收 ¥560 + 每级 ¥220；额外加收对手当前持股市值的 4%", visual: "mall", costMult: 1.26 },
+  纽约: { city: "纽约", name: "华尔街金融大厦", icon: "🏦", desc: "加收 ¥620 + 每级 ¥240；额外加收房主当前持股市值的 5%", visual: "finance", costMult: 1.28 },
+  墨尔本: { city: "墨尔本", name: "大洋路海景酒庄", icon: "🍷", desc: "加收 ¥460 + 每级 ¥170；40% 概率触发 1.6 倍庄园品鉴暴击", visual: "beer", costMult: 1.22 },
 };
 
 export const RESIDENTIAL_MULT = [0.2, 0.62, 1.28, 2.45, 4.6] as const;
@@ -109,4 +114,17 @@ export function buildCost(levelAfter: number, kind: PropertyKind, city: string):
   return Math.round(base * (def?.costMult ?? 1));
 }
 
-export const MUST_HAVE_CITIES = ["保定", "杭州", "大连", "牡丹江"] as const;
+export function propertyCurrentValue(
+  city: string,
+  basePrice: number,
+  level: number,
+  kind: PropertyKind | null,
+): number {
+  let value = basePrice;
+  if (level > 0 && kind) {
+    for (let lv = 1; lv <= level; lv++) value += buildCost(lv, kind, city);
+  }
+  return value;
+}
+
+export const MUST_HAVE_CITIES = ["保定", "杭州", "大连", "牡丹江", "威海", "多伦多", "东京", "纽约", "墨尔本"] as const;

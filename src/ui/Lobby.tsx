@@ -1,4 +1,4 @@
-import { AVATARS, playerColorOf } from "../../shared/constants";
+import { AVATARS, avatarColorOf, contrastInkOf, playerColorOf } from "../../shared/constants";
 import type { AvatarId, ClientGameView } from "../../shared/types";
 
 export function Lobby({
@@ -47,18 +47,22 @@ export function Lobby({
           />
         </label>
         <div className="avatar-pick">
-          {AVATARS.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              data-testid={`avatar-${a.id}`}
-              className={avatar === a.id ? "picked" : ""}
-              onClick={() => setAvatar(a.id)}
-            >
-              <span>{a.emoji}</span>
-              {a.name}
-            </button>
-          ))}
+          {AVATARS.map((item) => {
+            const color = avatarColorOf(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`avatar-${item.id}`}
+                className={avatar === item.id ? "picked" : ""}
+                style={{ background: color, color: contrastInkOf(color), borderColor: avatar === item.id ? "#3b2414" : color }}
+                onClick={() => setAvatar(item.id)}
+              >
+                <span>{item.emoji}</span>
+                {item.name}
+              </button>
+            );
+          })}
         </div>
         <button className="primary" data-testid="create-room" disabled={connecting} onClick={onCreate}>
           创建房间

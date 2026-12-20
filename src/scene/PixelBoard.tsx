@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { TILES, tileBoardLabel } from "../../shared/board";
-import { HOP_MS_PER_TILE, playerColorOf } from "../../shared/constants";
+import { BOARD_SIZE, HOP_MS_PER_TILE, playerColorOf } from "../../shared/constants";
 import type { ClientGameView, PlayerState, TileRuntime } from "../../shared/types";
 import { sfx } from "../audio";
 import {
@@ -475,7 +475,7 @@ export function PixelBoard({
         px(ctx, TILE, TILE, INTERIOR, INTERIOR, "#6fbf55");
       }
 
-      for (let i = 0; i < 48; i++) drawTile(ctx, i, view, selectedRef.current === i, cam.zoom);
+      for (let i = 0; i < BOARD_SIZE; i++) drawTile(ctx, i, view, selectedRef.current === i, cam.zoom);
 
       const focusId = view.focusTileId;
       const focusAge = view.focusTileAt ? Date.now() - view.focusTileAt : 99999;
@@ -496,7 +496,7 @@ export function PixelBoard({
 
       if (cam.zoom < 0.72) {
         ctx.restore();
-        for (let i = 0; i < 48; i++) {
+        for (let i = 0; i < BOARD_SIZE; i++) {
           const def = TILES[i]!;
           const rt = view.tiles[i]!;
           const r = tileRect(i);
@@ -642,7 +642,7 @@ export function PixelBoard({
       }
 
       if (cam.zoom >= 0.72) {
-        for (let i = 0; i < 48; i++) {
+        for (let i = 0; i < BOARD_SIZE; i++) {
           const def = TILES[i]!;
           const rt = view.tiles[i]!;
           if (!rt.ownerId || (def.kind !== "city" && def.kind !== "rail")) continue;

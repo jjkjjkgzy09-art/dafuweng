@@ -85,7 +85,7 @@ try {
   await a.waitForTimeout(1500);
 
   const cities = await a.getByTestId("board-city-list").innerText();
-  for (const city of ["保定", "杭州", "大连", "牡丹江"]) {
+  for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "多伦多", "东京", "纽约", "墨尔本"]) {
     if (!cities.includes(city)) throw new Error(`3D board missing city ${city}`);
     console.log("found city", city);
   }
@@ -182,7 +182,7 @@ try {
           if (await target.count()) await target.selectOption({ index: 1 });
         }
         if (id?.includes("remote")) {
-          await a.getByRole("button", { name: "4" }).click();
+          await a.getByTestId("cards-panel").getByRole("button", { name: "4", exact: true }).click();
         }
         await a.getByTestId("play-card").click();
       }
@@ -244,6 +244,11 @@ try {
       await page.waitForTimeout(200);
       continue;
     }
+    if (await page.getByTestId("stock-panel").count()) {
+      await page.getByTestId("close-panel").click();
+      await page.waitForTimeout(200);
+      continue;
+    }
     if (await page.getByTestId("roll-dice").count()) {
       await page.getByTestId("roll-dice").click();
       await page.waitForTimeout(900);
@@ -263,7 +268,13 @@ try {
   }
   await a.getByTestId("open-stock").click();
   await a.getByTestId("stock-panel").waitFor();
-  const stockBox = await a.getByTestId("buy-PANDA").boundingBox();
+  const stockPanelText = await a.getByTestId("stock-panel").innerText();
+  if (!stockPanelText.includes("踩中棋盘上的「📈股市」格即可触发行情涨跌并买卖") && !stockPanelText.includes("可以立刻买卖")) {
+    throw new Error(`stock panel missing trade-state hint: ${stockPanelText}`);
+  }
+  const stockBox = (await a.getByTestId("buy-PANDA").count())
+    ? await a.getByTestId("buy-PANDA").boundingBox()
+    : null;
   if (stockBox) {
     const top = await a.evaluate(({ x, y }) => {
       const el = document.elementFromPoint(x, y);
