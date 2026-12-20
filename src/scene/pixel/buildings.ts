@@ -144,12 +144,18 @@ export function getBuildingSprite(
   return sprite;
 }
 
+const flagCache = new Map<string, HTMLCanvasElement>();
+
 export function makeFlagSprite(level: number, ownerColor: string): HTMLCanvasElement {
+  const key = `${level}-${ownerColor}`;
+  const hit = flagCache.get(key);
+  if (hit) return hit;
   const { canvas, ctx } = makeCanvas(16, 20);
   px(ctx, 3, 2, 2, 16, OUT);
   px(ctx, 4, 3, 1, 14, "#8a5a32");
   px(ctx, 5, 3, 8, 6, OUT);
   px(ctx, 6, 4, 6, 4, ownerColor);
   if (level > 0) px(ctx, 7, 5, 2, 2, "#f6d36a");
+  flagCache.set(key, canvas);
   return canvas;
 }
