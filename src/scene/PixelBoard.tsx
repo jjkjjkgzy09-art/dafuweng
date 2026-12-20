@@ -15,7 +15,7 @@ import {
 import { loadPixelAssets } from "./pixel/assets";
 import { getBuildingSprite, getOwnedPlotSprite, getTypeBadgeSprite, makeFlagSprite } from "./pixel/buildings";
 import { drawCrispText, drawSprite, drawSpriteFit, ensurePixelFont, px } from "./pixel/pixels";
-import { getAvatarSprite, getIcon, specialIconName } from "./pixel/sprites";
+import { getAvatarPortraitSprite, getAvatarSprite, getIcon, specialIconName } from "./pixel/sprites";
 import {
   drawBoardWoodFrame,
   drawCreamTile,
@@ -254,7 +254,7 @@ function drawOwnershipLayer(ctx: CanvasRenderingContext2D, state: ClientGameView
     drawOwnerWash(ctx, r.x, r.y, r.w, r.h, color);
     const flag = makeFlagSprite(rt.level, color);
     drawSpriteFit(ctx, flag, r.x + r.w - 22, r.y + r.h - 22, 18, 18);
-    const avatar = getAvatarSprite(owner.avatar);
+    const avatar = getAvatarPortraitSprite(owner.avatar);
     drawSpriteFit(ctx, avatar, r.x + 3, r.y + r.h - 19, 16, 16);
     if (rt.mortgaged) drawMortgageHatch(ctx, r.x, r.y, r.w, r.h);
   }
@@ -485,8 +485,9 @@ function drawPawn(
   const stretch = hopping ? 2 - squash : 1;
   const py = y - arc + idle;
   const sprite = getAvatarSprite(player.avatar);
-  const sw = sprite.width * scale;
-  const sh = sprite.height * scale;
+  const fit = (80 * scale) / Math.max(1, sprite.height);
+  const sw = sprite.width * fit;
+  const sh = sprite.height * fit;
 
   ctx.save();
   ctx.fillStyle = "rgba(40, 24, 12, 0.28)";
@@ -535,7 +536,8 @@ function drawPawn(
   ctx.strokeStyle = "#1a100a";
   ctx.lineWidth = 1.5;
   ctx.strokeRect(-sw / 2 - 1, -sh + 4, sw + 2, sh + 2);
-  drawSprite(ctx, sprite, -sw / 2, -sh + 6, scale);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, Math.round(-sw / 2), Math.round(-sh + 6), Math.round(sw), Math.round(sh));
   ctx.restore();
 
   if (showName) {

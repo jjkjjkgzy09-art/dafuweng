@@ -1,5 +1,5 @@
 import type { AvatarId } from "../../shared/types";
-import { characterSrc } from "../scene/pixel/assets";
+import { getCharacterAvatarUrl } from "../scene/pixel/assets";
 
 export function PixelAvatar({
   id,
@@ -13,7 +13,7 @@ export function PixelAvatar({
   return (
     <img
       className={`pixel-avatar ${className ?? ""}`}
-      src={characterSrc(id)}
+      src={getCharacterAvatarUrl(id)}
       alt=""
       title={title}
       draggable={false}

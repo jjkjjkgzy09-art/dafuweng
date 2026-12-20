@@ -1,5 +1,5 @@
 import type { AvatarId, TileKind } from "../../../shared/types";
-import { getCharacterImage, getFacilityImage } from "./assets";
+import { getCharacterAvatarImage, getCharacterImage, getFacilityImage } from "./assets";
 import { rasterSprite } from "./pixels";
 
 const OUT = "#3b2414";
@@ -823,6 +823,12 @@ export function getAvatarSprite(id: AvatarId): HTMLCanvasElement | HTMLImageElem
   const sprite = rasterSprite(AVATAR_ROWS[id], CHAR_PAL, 4);
   avatarCache.set(id, sprite);
   return sprite;
+}
+
+export function getAvatarPortraitSprite(id: AvatarId): HTMLCanvasElement | HTMLImageElement {
+  const png = getCharacterAvatarImage(id);
+  if (png) return png;
+  return getAvatarSprite(id);
 }
 
 export function getIcon(name: string): HTMLCanvasElement | HTMLImageElement {
