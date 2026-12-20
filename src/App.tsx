@@ -39,6 +39,7 @@ export default function App() {
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
   const [bubbles, setBubbles] = useState<Record<string, string>>({});
   const [diceFx, setDiceFx] = useState<{ a: number; b: number; total: number } | null>(null);
+  const [blockingUi, setBlockingUi] = useState(false);
   const [holdHop, setHoldHop] = useState(false);
   const [hopBusy, setHopBusy] = useState(false);
   const [settledMoveKey, setSettledMoveKey] = useState("");
@@ -314,7 +315,7 @@ export default function App() {
   }
 
   return (
-    <div className="game-root" data-testid="game-root">
+    <div className="game-root" data-testid="game-root" data-defer-broadcasts={blockingUi ? "true" : "false"}>
       <div className="board-layer">
         <PixelBoard
           state={state}
@@ -327,7 +328,7 @@ export default function App() {
           onHopBusy={setHopBusy}
         />
       </div>
-      <SpecialEffectOverlay state={state} holdLandingFx={landingHold} />
+      <SpecialEffectOverlay state={state} holdLandingFx={landingHold} deferBroadcasts={blockingUi} />
       <GameHud
         state={state}
         youId={youId}
@@ -369,6 +370,7 @@ export default function App() {
         onCopyWechat={() => void copyWechatInvite(state.roomCode)}
         onEndGame={() => emit("endGame")}
         onLeaveRoom={() => void exitToLobby()}
+        onBlockingUiChange={setBlockingUi}
       />
     </div>
   );

@@ -1950,7 +1950,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
           targetName = owner.name;
           amount = toll;
           title = result.critMult ? `过路费结算 · 夜市暴击 ×${result.critMult.toFixed(1)}` : "过路费结算";
-          text = `${actorLabel(p)} 踩中 ${actorLabel(owner)} 的 ${def.name}·${label} (Lv${rt.level})。${result.critMult ? `🎆 夜市暴击 ×${result.critMult.toFixed(1)}！` : ""}过路费 ${yuan(toll)}${tollNote ? `（${tollNote}）` : ""} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}${result.skipTurn ? "，并留宿跳过 1 回合" : ""}`;
+          text = `${actorLabel(p)} 踩中 ${actorLabel(owner)} ${def.name}·${label} (Lv${rt.level})，支付过路费 ${yuan(toll)}${result.critMult ? `（夜市暴击 ×${result.critMult.toFixed(1)}）` : ""}${tollNote ? `（${tollNote}）` : ""}${result.skipTurn ? "，并留宿跳过 1 回合" : ""}。`;
           if (!ok) {
             noteAction(state, {
               kind,
@@ -2022,7 +2022,7 @@ function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
           targetName = owner.name;
           amount = toll;
           title = travelNote ? "高铁过路费 · 黄金周×2" : "高铁过路费";
-          text = `${actorLabel(p)} 乘坐 ${actorLabel(owner)} 的高铁（${railCount(state, owner.id)} 座枢纽），过路费 ${yuan(toll)}${travelNote} → ${p.name} -${yuan(toll)} · ${owner.name} +${yuan(toll)}`;
+          text = `${actorLabel(p)} 乘坐 ${actorLabel(owner)} 的高铁（${railCount(state, owner.id)} 座枢纽），支付过路费 ${yuan(toll)}${travelNote}。`;
           if (!paid) {
             noteAction(state, {
               kind,

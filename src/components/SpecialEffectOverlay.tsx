@@ -3,12 +3,15 @@ import { avatarEmojiOf, playerColorOf } from "../../shared/constants";
 import { GLOBAL_EVENT_CARDS, globalEventById } from "../../shared/events";
 import {
   NOTICE_DURATIONS,
+  capNoticeQueue,
+  cashDeltasAlreadyInText,
   enqueueUnique,
   isImmediateNotice,
   overlayFxOf,
   policyForAction,
   queueCountLabel,
   requiresManualConfirm,
+  shouldQueueNotice,
 } from "../../shared/notifications";
 import type { ActionEvent, BannerState, ClientGameView, SpecialFxKind } from "../../shared/types";
 import { sfx } from "../audio";
@@ -174,7 +177,15 @@ function previewBroadcast(payload: BroadcastPreviewPayload, fallbackActor: { id:
   };
 }
 
-export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: ClientGameView; holdLandingFx?: boolean }) {
+export function SpecialEffectOverlay({
+  state,
+  holdLandingFx = false,
+  deferBroadcasts = false,
+}: {
+  state: ClientGameView;
+  holdLandingFx?: boolean;
+  deferBroadcasts?: boolean;
+}) {
   const [queue, setQueue] = useState<QueuedNotice[]>([]);
   const [active, setActive] = useState<QueuedNotice | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -230,19 +241,28 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
 
   const confirmManual = () => dismiss(true);
 
+  const clearBroadcastQueue = () => {
+    if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
+    setQueue((q) => q.filter((item) => item.surface === "overlay"));
+    if (active?.surface === "broadcast") {
+      setActive(null);
+      setLeaving(false);
+    }
+  };
+
   useEffect(() => {
     window.__noticeDurations = NOTICE_DURATIONS;
     window.__previewFx = (payload) => {
       const view = stateRef.current;
       const me = view.players.find((p) => p.id === view.youId) ?? view.players[0];
       const next = previewToAction(payload, { id: me?.id ?? "preview", name: me?.name ?? "暴富小能手" });
-      setQueue((q) => enqueueUnique(q, [noticeFromAction(next)], seenRef.current));
+      setQueue((q) => capNoticeQueue(enqueueUnique(q, [noticeFromAction(next)], seenRef.current)));
     };
     window.__previewBroadcast = (payload) => {
       const view = stateRef.current;
       const me = view.players.find((p) => p.id === view.youId) ?? view.players[0];
       const next = previewBroadcast(payload, { id: me?.id ?? "preview", name: me?.name ?? "暴富小能手" });
-      setQueue((q) => enqueueUnique(q, [noticeFromAction(next)], seenRef.current));
+      setQueue((q) => capNoticeQueue(enqueueUnique(q, [noticeFromAction(next)], seenRef.current)));
     };
     return () => {
       delete window.__previewFx;
@@ -277,6 +297,7 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
       if (seen.has(item.id)) return;
       if (holdLandingFx && !isImmediateNotice(item)) return;
       seen.add(item.id);
+      if (!shouldQueueNotice(item)) return;
       fresh.push(noticeFromAction(item));
     };
     for (const item of feed) consider(item);
@@ -290,13 +311,23 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
       seen.add(state.banner.id);
     }
     saveSeen(room, seen);
-    if (fresh.length) setQueue((q) => enqueueUnique(q, fresh, new Set(q.map((item) => item.id))));
+    if (fresh.length) setQueue((q) => capNoticeQueue(enqueueUnique(q, fresh, new Set(q.map((item) => item.id)))));
   }, [state.roomCode, state.actionFeed, state.lastAction, state.banner, holdLandingFx]);
 
   useEffect(() => {
+    if (!deferBroadcasts || !active || active.surface !== "broadcast") return;
+    if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
+    setQueue((q) => capNoticeQueue([active, ...q.filter((item) => item.id !== active.id)]));
+    setActive(null);
+    setLeaving(false);
+  }, [deferBroadcasts, active]);
+
+  useEffect(() => {
     if (active || queue.length === 0) return;
-    const next = queue[0]!;
-    setQueue((q) => q.slice(1));
+    const overlayIdx = deferBroadcasts ? queue.findIndex((item) => item.surface === "overlay") : 0;
+    if (overlayIdx < 0) return;
+    const next = queue[overlayIdx]!;
+    setQueue((q) => q.filter((_, i) => i !== overlayIdx));
     setActive(next);
     setLeaving(false);
     const nextFx = next.action ? overlayFxOf(next.action) : null;
@@ -310,17 +341,18 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
     if (nextFx === "globalEvent") sfx.event();
     if (nextFx === "lotteryDraw") sfx.jackpot();
     if (nextFx === "commerceEvent") sfx.event();
-  }, [active, queue]);
+  }, [active, queue, deferBroadcasts]);
 
   useEffect(() => {
     if (!active) return;
     if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
+    if (deferBroadcasts && active.surface === "broadcast") return;
     if (active.dismiss === "manual" || active.durationMs == null) return;
     dismissTimer.current = window.setTimeout(() => dismiss(true), active.durationMs);
     return () => {
       if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
     };
-  }, [active?.id]);
+  }, [active?.id, deferBroadcasts]);
 
   useEffect(() => {
     if (!active?.action || overlayFxOf(active.action) !== "globalEvent") return;
@@ -369,12 +401,14 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
   );
 
   if (active.surface === "broadcast") {
+    if (deferBroadcasts) return null;
     const title = active.action?.title ?? active.banner?.title ?? "";
     const text = active.action?.text ?? active.banner?.text ?? "";
     const deltas = active.action?.deltas ?? [];
+    const showDeltaLine = deltas.length > 0 && !cashDeltasAlreadyInText(text, deltas);
+    const queuedBroadcasts = queue.filter((item) => item.surface === "broadcast").length;
     return (
-      <button
-        type="button"
+      <div
         className={`live-broadcast notice-broadcast ${active.banner ? `tone-${active.banner.tone}` : ""} ${leaving ? "is-leaving" : ""}`}
         data-testid="live-broadcast"
         data-notice-surface="broadcast"
@@ -382,6 +416,7 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
         data-notice-duration={active.durationMs ?? ""}
         data-notice-id={active.id}
         onClick={() => dismiss(true)}
+        role="status"
       >
         {queueLabel ? (
           <i className="notice-queue-count" data-testid="notice-queue-count">
@@ -390,7 +425,7 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
         ) : null}
         <b>{title}</b>
         <span>{text}</span>
-        {deltas.length ? (
+        {showDeltaLine ? (
           <small>
             {deltas
               .map((d) => {
@@ -401,7 +436,32 @@ export function SpecialEffectOverlay({ state, holdLandingFx = false }: { state: 
               .join(" · ")}
           </small>
         ) : null}
-      </button>
+        <button
+          type="button"
+          className="notice-skip-btn"
+          data-testid="broadcast-skip"
+          aria-label="跳过这条播报"
+          onClick={(event) => {
+            event.stopPropagation();
+            dismiss(true);
+          }}
+        >
+          ✕
+        </button>
+        {queuedBroadcasts > 0 ? (
+          <button
+            type="button"
+            className="notice-clear-btn"
+            data-testid="broadcast-clear"
+            onClick={(event) => {
+              event.stopPropagation();
+              clearBroadcastQueue();
+            }}
+          >
+            清空
+          </button>
+        ) : null}
+      </div>
     );
   }
 

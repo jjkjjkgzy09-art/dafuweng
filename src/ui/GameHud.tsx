@@ -27,6 +27,7 @@ import { currentRailToll, railTollRuleText, railTransferRuleText } from "../../s
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll, nightmarketRuleText } from "../../shared/tolls";
 import { applyCommerceTollAdjustments, commerceBuffBadges, discountedUpgradeCost } from "../../shared/commerce";
+import { cashDeltasAlreadyInText } from "../../shared/notifications";
 import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
 
@@ -147,7 +148,7 @@ function ActionHistoryPanel({
                   {action.title}
                 </b>
                 <span>{action.text}</span>
-                {action.deltas.length ? (
+                {action.deltas.length && !cashDeltasAlreadyInText(action.text, action.deltas) ? (
                   <small>
                     {action.deltas
                       .map((d) => {
@@ -179,6 +180,7 @@ function Sheet({
   extraClass,
   onClose,
   closeLabel = "✕ 返回棋盘",
+  footer,
   children,
 }: {
   title: string;
@@ -187,6 +189,7 @@ function Sheet({
   extraClass?: string;
   onClose: () => void;
   closeLabel?: string;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -198,6 +201,7 @@ function Sheet({
         </button>
       </div>
       <div className="sheet-body">{children}</div>
+      {footer ? <div className="sheet-footer">{footer}</div> : null}
     </div>
   );
 }
@@ -236,6 +240,7 @@ export function GameHud({
   onCopyWechat,
   onEndGame,
   onLeaveRoom,
+  onBlockingUiChange,
 }: {
   state: ClientGameView;
   youId: string;
@@ -270,6 +275,7 @@ export function GameHud({
   onCopyWechat: () => void;
   onEndGame: () => void;
   onLeaveRoom: () => void;
+  onBlockingUiChange?: (blocking: boolean) => void;
 }) {
   const me = state.players.find((p) => p.id === youId);
   const cur = state.players[state.turnIndex];
@@ -361,6 +367,19 @@ export function GameHud({
   const tintOf = (p: { color?: string; seat: number }) => p.color || playerColorOf(p.seat);
   const humans = state.players.filter((p) => !p.isBot);
   const canSettle = state.phase === "playing" && (state.hostId === youId || humans.length <= 1);
+  const decisionPromptOpen = Boolean(
+    showLotteryPrompt ||
+      (myTurn &&
+        !landingHold &&
+        (state.turnPhase === "awaitBuy" ||
+          state.turnPhase === "awaitBuild" ||
+          state.turnPhase === "awaitUpgrade" ||
+          state.turnPhase === "awaitRailTransfer" ||
+          state.turnPhase === "awaitCommerceSelect")),
+  );
+  const modalOpen = panel !== "none" || menuOpen || state.phase === "ended" || Boolean(myTurn && !landingHold && state.turnPhase === "awaitBuild");
+  const hideStockBanner = modalOpen || decisionPromptOpen;
+  const blockingUi = hideStockBanner || stockTradingOpen;
 
   useEffect(() => {
     setPromptDismissed(null);
@@ -392,6 +411,14 @@ export function GameHud({
     setPromptDismissed(promptKey);
     if (!me?.bankrupt) setPanel("stock");
   }, [stockTradingOpen, diceFx, landingHold, stockMarket?.openedAt, stockMarket?.triggerPlayerId, stockAutoKey, promptKey, me?.bankrupt]);
+
+  useEffect(() => {
+    onBlockingUiChange?.(blockingUi);
+  }, [blockingUi, onBlockingUiChange]);
+
+  useEffect(() => {
+    return () => onBlockingUiChange?.(false);
+  }, [onBlockingUiChange]);
 
   const turnHint = (() => {
     if (state.phase === "ended") return `冠军：${state.players.find((p) => p.id === state.winnerId)?.name ?? "—"}`;
@@ -433,7 +460,12 @@ export function GameHud({
   };
 
   return (
-    <div className={`hud ${railOpen ? "rail-open" : "rail-collapsed"}`} data-testid="game-hud">
+    <div
+      className={`hud ${railOpen ? "rail-open" : "rail-collapsed"} ${modalOpen ? "modal-open" : ""} ${decisionPromptOpen ? "decision-open" : ""} ${hideStockBanner ? "hide-stock-banner" : ""}`}
+      data-testid="game-hud"
+      data-modal-open={modalOpen ? "true" : "false"}
+      data-blocking-ui={blockingUi ? "true" : "false"}
+    >
       <div className="sr-only" data-testid="board-city-list">
         {TILES.filter((t) => t.kind === "city")
           .map((t) => t.name)
@@ -598,7 +630,7 @@ export function GameHud({
         {turnHint}
       </div>
 
-      {stockTradingOpen && stockMarket ? (
+      {stockTradingOpen && stockMarket && !hideStockBanner ? (
         <div className="stock-market-banner" data-testid="stock-market-banner">
           <b>📈 全球股市交易中</b>
           <span data-testid="stock-confirm-progress">
@@ -1040,7 +1072,33 @@ export function GameHud({
       ) : null}
 
       {panel === "stock" ? (
-        <Sheet title={canTradeNow ? "📈 全球股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"} testId="stock-panel" wide onClose={closeDrawer}>
+        <Sheet
+          title={canTradeNow ? "📈 全球股市交易 · 可 3 倍杠杆" : "📈 股市行情 · 只读"}
+          testId="stock-panel"
+          extraClass="stock-sheet"
+          wide
+          onClose={closeDrawer}
+          footer={
+            stockTradingOpen && me && !me.bankrupt ? (
+              <div className="row stock-confirm-row">
+                {stockConfirmed ? (
+                  <p className="sheet-hint" data-testid="stock-already-confirmed">
+                    已确认，等待其他玩家（{stockProgress.confirmed}/{stockProgress.total}）
+                  </p>
+                ) : (
+                  <>
+                    <button className="primary" data-testid="stock-panel-confirm-done" onClick={onStockConfirm}>
+                      完成交易
+                    </button>
+                    <button data-testid="stock-panel-confirm-skip" onClick={onStockConfirm}>
+                      本轮不交易
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : null
+          }
+        >
           <div className="stock-god-bar" data-testid="stock-god-bar">
             {state.stockGodId ? (
               <>
@@ -1154,24 +1212,6 @@ export function GameHud({
               </div>
             );
           })}
-          {stockTradingOpen && me && !me.bankrupt ? (
-            <div className="row stock-confirm-row">
-              {stockConfirmed ? (
-                <p className="sheet-hint" data-testid="stock-already-confirmed">
-                  已确认，等待其他玩家（{stockProgress.confirmed}/{stockProgress.total}）
-                </p>
-              ) : (
-                <>
-                  <button className="primary" data-testid="stock-panel-confirm-done" onClick={onStockConfirm}>
-                    完成交易
-                  </button>
-                  <button data-testid="stock-panel-confirm-skip" onClick={onStockConfirm}>
-                    本轮不交易
-                  </button>
-                </>
-              )}
-            </div>
-          ) : null}
         </Sheet>
       ) : null}
 
@@ -1422,7 +1462,7 @@ export function GameHud({
         ))}
       </div>
 
-      {toast ? (
+      {toast && !modalOpen ? (
         <div className="toast" data-testid="toast" data-notice-duration="5000" data-notice-dismiss="auto">
           {toast}
         </div>

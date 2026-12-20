@@ -323,7 +323,7 @@ try {
 
   let built = false;
   for (let step = 0; step < 120 && !built; step++) {
-    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count()) || (await a.getByTestId("commerce-select-prompt").count()) || (await a.getByTestId("stock-market-banner").count())
+    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count()) || (await a.getByTestId("commerce-select-prompt").count()) || (await a.getByTestId("stock-market-banner").count()) || (await a.getByTestId("stock-panel").count())
       ? a
       : b;
     await dismissNotices(a);
@@ -390,7 +390,14 @@ try {
       await page.waitForTimeout(200);
       continue;
     }
-    if (await a.getByTestId("stock-market-banner").count() || await b.getByTestId("stock-market-banner").count()) {
+    if (
+      (await a.getByTestId("stock-market-banner").count()) ||
+      (await b.getByTestId("stock-market-banner").count()) ||
+      (await a.getByTestId("stock-panel-confirm-skip").count()) ||
+      (await b.getByTestId("stock-panel-confirm-skip").count()) ||
+      (await a.getByTestId("stock-confirm-skip").count()) ||
+      (await b.getByTestId("stock-confirm-skip").count())
+    ) {
       for (const trader of [a, b]) {
         if (await trader.getByTestId("stock-panel-confirm-skip").count()) {
           await trader.getByTestId("stock-panel-confirm-skip").click();

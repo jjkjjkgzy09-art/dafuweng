@@ -10,6 +10,22 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+  /*
+    UI stacking (low → high). HUD itself must not form a stacking context,
+    so broadcasts can sit above board chrome and below open sheets.
+    Major-event overlays sit above every HUD layer.
+  */
+  --z-board: 0;
+  --z-hud-chrome: 44; /* rails, strips, dock, camera, log */
+  --z-hud-banner: 48; /* floating stock-session banner — board view only */
+  --z-broadcast: 52; /* 6s action broadcasts: above board HUD, below open modals */
+  --z-hud-prompt: 55; /* tile / lottery / dice prompts on the board */
+  --z-hud-toast: 58; /* 5s toasts — below open sheets */
+  --z-hud-backdrop: 70;
+  --z-hud-sheet: 72;
+  --z-hud-menu: 74;
+  --z-settle: 76;
+  --z-fx: 95; /* chance-card and manual-confirm major-event overlays */
   font-family: "WenQuanYi Micro Hei", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   color: var(--ink);
 }
@@ -138,7 +154,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .board-layer {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: var(--z-board);
   touch-action: none;
   overscroll-behavior: none;
 }
@@ -147,14 +163,14 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   width: 100%;
   height: 100%;
   position: relative;
-  z-index: 0;
+  z-index: var(--z-board);
   touch-action: none;
   image-rendering: -moz-crisp-edges;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
-.hud { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
+.hud { position: absolute; inset: 0; pointer-events: none; z-index: auto; }
 .hud button, .hud input, .hud select, .hud .panel, .hud .player-rail, .hud .topbar, .hud .action-dock, .hud .taunt-bar, .hud .log-box, .hud .turn-strip, .hud .banner, .hud .toast, .hud .tile-inspect, .hud .rail-toggle, .hud .asset-strip, .hud .utility-row, .hud .turn-hint, .hud .dice-fx, .hud .tile-prompt, .hud .jail-hint, .hud .camera-controls, .hud .sheet-backdrop, .hud .sheet-body, .hud .upgrade-picker, .hud .lottery-prompt, .hud .live-broadcast, .hud .settle-modal, .hud .upgrade-home-prompt, .hud .confirm-sheet, .hud .stock-market-banner, .live-broadcast, .fx-confirm-bar, .fx-confirm-btn, .fx-close-btn {
   pointer-events: auto;
 }
@@ -167,7 +183,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   top: calc(4px + var(--safe-top));
   left: calc(6px + var(--safe-left));
   right: calc(6px + var(--safe-right));
-  z-index: 46;
+  z-index: var(--z-hud-chrome);
   display: flex;
   gap: 5px;
   align-items: center;
@@ -221,7 +237,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   top: calc(86px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 47;
+  z-index: var(--z-hud-chrome);
   max-width: calc(100% - 16px);
   min-height: 26px;
   padding: 3px 10px;
@@ -237,7 +253,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   top: calc(116px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 47;
+  z-index: var(--z-hud-chrome);
   display: grid;
   gap: 4px;
   max-width: calc(100% - 16px);
@@ -285,7 +301,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   top: calc(34px + var(--safe-top));
   left: calc(6px + var(--safe-left));
   right: calc(6px + var(--safe-right));
-  z-index: 45;
+  z-index: var(--z-hud-chrome);
   display: flex;
   gap: 4px;
   align-items: center;
@@ -306,7 +322,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   font-weight: 800;
 }
 .confirm-sheet {
-  z-index: 72;
+  z-index: var(--z-hud-menu);
   top: auto;
   bottom: calc(118px + var(--safe-bottom));
   left: calc(8px + var(--safe-left));
@@ -326,7 +342,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   top: calc(46px + var(--safe-top));
   left: calc(10px + var(--safe-left));
   right: calc(10px + var(--safe-right));
-  z-index: 40;
+  z-index: var(--z-hud-chrome);
   display: flex; justify-content: space-between; gap: 8px; align-items: center;
   background: var(--parchment);
   border: 3px solid var(--wood);
@@ -345,7 +361,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   display: grid;
   gap: 6px;
   width: min(180px, 42vw);
-  z-index: 40;
+  z-index: var(--z-hud-chrome);
 }
 .player-chip {
   background: var(--parchment);
@@ -460,25 +476,57 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   left: 50%;
   transform: translateX(-50%);
   width: min(520px, calc(100% - 20px));
-  z-index: 96;
+  z-index: var(--z-broadcast);
   background: #fff4c8;
-  border: 3px solid var(--wood);
-  border-radius: 6px;
-  padding: 8px 12px;
-  display: grid;
-  gap: 4px;
-  text-align: center;
-  box-shadow: var(--shadow);
+  border: 2px solid var(--wood);
+  border-radius: 999px;
+  padding: 4px 8px 4px 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  box-shadow: 2px 2px 0 #3b2414;
   pointer-events: auto;
+  max-height: 40px;
+  overflow: hidden;
+  cursor: pointer;
 }
-.live-broadcast b { font-size: 13px; }
-.live-broadcast span, .live-broadcast small { font-size: 12px; line-height: 1.35; }
+.live-broadcast b {
+  flex: 0 1 auto;
+  max-width: 38%;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-broadcast span, .live-broadcast small {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notice-skip-btn,
+.notice-clear-btn {
+  flex: 0 0 auto;
+  min-height: 22px;
+  min-width: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+  border-width: 2px;
+  box-shadow: none;
+  line-height: 1;
+}
+.notice-clear-btn { min-width: 36px; }
 .settle-modal {
   position: absolute;
   left: 50%;
   top: 42%;
   transform: translate(-50%, -50%);
-  z-index: 80;
+  z-index: var(--z-settle);
   width: min(420px, calc(100% - 24px));
   background: var(--parchment);
   border: 4px solid var(--wood);
@@ -508,7 +556,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   font-size: 15px;
   font-weight: 800;
   line-height: 1.25;
-  z-index: 41;
+  z-index: var(--z-hud-chrome);
   max-width: min(560px, calc(100% - 16px));
   text-align: center;
   white-space: normal;
@@ -524,7 +572,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   padding: 6px 12px;
   border-radius: 4px;
   font-size: 13px;
-  z-index: 40;
+  z-index: var(--z-hud-chrome);
 }
 .camera-controls {
   position: absolute;
@@ -533,7 +581,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   display: flex;
   flex-direction: row;
   gap: 4px;
-  z-index: 44;
+  z-index: var(--z-hud-chrome);
 }
 .camera-controls button {
   min-width: 32px;
@@ -561,7 +609,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   left: 50%;
   bottom: calc(72px + var(--safe-bottom));
   transform: translateX(-50%);
-  display: grid; gap: 10px; justify-items: center; z-index: 100;
+  display: grid; gap: 10px; justify-items: center; z-index: var(--z-hud-chrome);
   background: var(--parchment);
   border: 4px solid var(--wood);
   padding: 12px 14px;
@@ -580,13 +628,13 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   right: calc(10px + var(--safe-right));
   bottom: calc(10px + var(--safe-bottom));
   justify-content: center;
-  z-index: 45;
+  z-index: var(--z-hud-chrome);
 }
 .taunt-bar button { font-size: 12px; }
 .sheet-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 100;
+  z-index: var(--z-hud-backdrop);
   border: 0;
   padding: 0;
   margin: 0;
@@ -602,7 +650,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   width: min(340px, calc(100% - 20px));
   max-height: min(82dvh, calc(100vh - 80px));
   overflow: hidden;
-  z-index: 101;
+  z-index: var(--z-hud-sheet);
   background: var(--parchment);
   border: 4px solid var(--wood);
   border-radius: 6px;
@@ -673,6 +721,18 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   border-radius: 4px;
 }
 .sheet-hint { margin: 0; font-size: 12px; opacity: 0.8; }
+.sheet-footer {
+  flex: 0 0 auto;
+  padding: 8px 12px 10px;
+  border-top: 2px solid var(--wood-mid);
+  background: var(--parchment);
+}
+.sheet-footer .row {
+  position: static;
+  justify-content: center;
+  background: transparent;
+  padding-top: 0;
+}
 .stock-row { display: grid; gap: 4px; background: #fff8ee; border: 2px solid var(--wood-mid); border-radius: 4px; padding: 8px; }
 .stock-market-banner {
   position: absolute;
@@ -680,7 +740,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   left: 50%;
   transform: translateX(-50%);
   width: min(720px, calc(100% - 24px));
-  z-index: 102;
+  z-index: var(--z-hud-banner);
   background: #fff4c8;
   border: 3px solid var(--wood);
   border-radius: 4px;
@@ -710,6 +770,14 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .stock-market-status i.dead { opacity: 0.6; }
 .stock-market-panel-progress { font-size: 13px; font-weight: 700; }
 .stock-confirm-row { justify-content: center; }
+.stock-sheet .sheet-body .row {
+  position: static;
+  background: transparent;
+  padding-top: 0;
+}
+.stock-sheet .sheet-body {
+  padding-bottom: 12px;
+}
 .stock-row button:disabled, .stock-confirm-row button:disabled { opacity: 0.45; cursor: not-allowed; }
 .up { color: #c44536; font-weight: 700; }
 .down { color: #2f6e38; font-weight: 700; }
@@ -720,7 +788,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   left: calc(10px + var(--safe-left));
   bottom: calc(56px + var(--safe-bottom));
   width: min(280px, 46vw);
-  z-index: 45;
+  z-index: var(--z-hud-chrome);
   background: var(--parchment);
   border: 3px solid var(--wood);
   border-radius: 4px;
@@ -733,7 +801,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   left: 50%;
   top: 42%;
   transform: translate(-50%, -50%);
-  z-index: 70;
+  z-index: var(--z-hud-prompt);
   min-width: 180px;
   padding: 16px 22px 14px;
   border: 4px solid var(--wood);
@@ -768,7 +836,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   left: 50%;
   top: 38%;
   transform: translate(-50%, -50%);
-  z-index: 68;
+  z-index: var(--z-hud-prompt);
   width: min(340px, calc(100% - 28px));
   background: var(--parchment);
   border: 4px solid var(--wood);
@@ -797,7 +865,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   border: 3px solid var(--wood);
   border-radius: 4px;
   padding: 10px 14px;
-  display: grid; text-align: center; box-shadow: var(--shadow); z-index: 55;
+  display: grid; text-align: center; box-shadow: var(--shadow); z-index: var(--z-hud-banner);
   animation: pop 0.35s ease;
 }
 .banner.tone-sabotage { background: #f7d0c8; }
@@ -806,14 +874,28 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .banner.tone-event { background: #d8eef8; }
 .toast {
   position: absolute;
-  bottom: calc(140px + var(--safe-bottom));
+  top: calc(92px + var(--safe-top));
+  bottom: auto;
   left: 50%;
   transform: translateX(-50%);
-  background: #3b2414; color: #fdf3dc; padding: 8px 12px; border: 3px solid var(--gold); border-radius: 4px; z-index: 103;
+  background: #3b2414;
+  color: #fdf3dc;
+  padding: 4px 10px;
+  border: 2px solid var(--gold);
+  border-radius: 999px;
+  z-index: var(--z-hud-toast);
+  max-width: min(420px, calc(100% - 20px));
+  max-height: 32px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 1.25;
 }
 .global-toast {
   position: fixed;
   bottom: calc(28px + var(--safe-bottom));
+  z-index: var(--z-fx);
 }
 .speech-bubble {
   margin-top: 4px; background: #fff4c8; border: 2px solid var(--wood); border-radius: 4px; padding: 4px 6px; font-size: 12px;
@@ -829,7 +911,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   border: 2px solid var(--wood);
   padding: 4px 8px;
   border-radius: 4px;
-  z-index: 62;
+  z-index: var(--z-hud-prompt);
   display: flex;
   gap: 6px;
   align-items: center;
@@ -876,8 +958,8 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   display: inline-block;
   flex: 0 0 auto;
 }
-.lottery-prompt { z-index: 102; }
-.upgrade-picker { z-index: 67; }
+.lottery-prompt { z-index: var(--z-hud-prompt); }
+.upgrade-picker { z-index: var(--z-hud-prompt); }
 .upgrade-list { display: grid; gap: 6px; }
 .upgrade-list button { text-align: left; font-size: 12px; }
 .turn-actions { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
@@ -1024,16 +1106,32 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     min-height: 32px;
     font-size: 11px;
   }
-  .banner, .live-broadcast, .stock-market-banner {
+  .banner, .stock-market-banner {
     top: calc(108px + var(--safe-top));
     padding: 6px 8px;
     font-size: 11px;
   }
-  .hud.rail-open .banner, .hud.rail-open .live-broadcast {
+  .live-broadcast, .hud .toast {
+    top: calc(56px + var(--safe-top));
+    width: min(358px, calc(100% - 16px));
+    max-height: 32px;
+    padding: 3px 6px 3px 8px;
+    font-size: 11px;
+    border-radius: 999px;
+  }
+  .hud.rail-open .banner {
     top: calc(148px + var(--safe-top));
   }
+  .hud.rail-open .live-broadcast,
+  .hud.rail-open .toast {
+    top: calc(56px + var(--safe-top));
+  }
+  .game-root:has(.live-broadcast) .turn-hint,
+  .game-root:has(.toast) .turn-hint {
+    visibility: hidden;
+  }
   .hud.rail-open .player-rail {
-    z-index: 43;
+    z-index: var(--z-hud-chrome);
   }
   .log-box { display: none; }
   .taunt-bar {
@@ -1073,10 +1171,17 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     transform: none;
     max-height: min(82dvh, calc(100vh - 80px));
     border-radius: 6px;
-    z-index: 101;
+    z-index: var(--z-hud-sheet);
     padding: 0;
     overflow: hidden;
   }
+  .stock-sheet {
+    top: calc(8px + var(--safe-top));
+    bottom: calc(8px + var(--safe-bottom));
+    max-height: none;
+  }
+  .stock-sheet .sheet-body .row,
+  .stock-sheet .sheet-footer .row,
   .build-sheet .row {
     position: static;
   }
@@ -1099,7 +1204,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     top: calc(108px + var(--safe-top));
     max-height: min(38dvh, 320px);
   }
-  .toast { bottom: calc(128px + var(--safe-bottom)); font-size: 11px; padding: 5px 8px; }
+  .toast { top: calc(56px + var(--safe-top)); bottom: auto; font-size: 11px; padding: 3px 8px; }
   .avatar-pick { grid-template-columns: repeat(2, 1fr); }
   .lobby-card { padding: 18px; }
   .lobby-card h1 { font-size: 24px; }
@@ -1115,6 +1220,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   .panel-btns button { font-size: 12px; min-height: 28px; }
   .camera-controls button { width: 32px; height: 32px; min-width: 32px; min-height: 32px; font-size: 11px; }
   .turn-hint { font-size: 14px; }
+  .notice-skip-btn, .notice-clear-btn { min-height: 22px; min-width: 22px; padding: 0 5px; }
 }
 
 .sheet-tabs,
@@ -1234,15 +1340,22 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   border-color: #c9a227;
 }
 
+.game-root:has(.live-broadcast) .toast {
+  display: none;
+}
 .game-root:has(.fx-overlay) .live-broadcast,
 .game-root:has(.fx-overlay) .banner,
-.game-root:has(.fx-overlay) .turn-hint {
+.game-root:has(.fx-overlay) .turn-hint,
+.game-root:has(.fx-overlay) .stock-market-banner,
+.game-root[data-defer-broadcasts="true"] .live-broadcast,
+.hud.hide-stock-banner .stock-market-banner,
+.hud.modal-open .toast {
   display: none;
 }
 .fx-overlay {
   position: absolute;
   inset: 0;
-  z-index: 95;
+  z-index: var(--z-fx);
   display: grid;
   place-items: center;
   padding: calc(18px + var(--safe-top)) 14px calc(18px + var(--safe-bottom));
@@ -1892,7 +2005,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   font-weight: 800;
 }
 .live-broadcast .notice-queue-count {
-  justify-self: center;
+  flex: 0 0 auto;
 }
 .fx-decision-hint {
   width: 100%;

@@ -65,12 +65,17 @@ import {
   BROADCAST_MS,
   CHANCE_CARD_MS,
   TOAST_MS,
+  NOTICE_QUEUE_MAX,
+  capNoticeQueue,
+  cashDeltasAlreadyInText,
   dequeueHead,
   enqueueUnique,
+  isTrivialBroadcast,
   policyForAction,
   policyForToast,
   queueCountLabel,
   requiresManualConfirm,
+  shouldQueueNotice,
 } from "../shared/notifications.ts";
 
 function assert(cond, msg) {
@@ -123,6 +128,39 @@ assert(queueCountLabel(true, 0) === null, "single notice must hide the queue cou
   assert(requiresManualConfirm(lottery) && policyForAction(lottery).dismiss === "manual", "lottery draw must wait for manual confirm");
   assert(requiresManualConfirm(commerce) && policyForAction(commerce).dismiss === "manual", "commerce event must wait for manual confirm");
   assert(requiresManualConfirm(forced) && policyForAction(forced).surface === "overlay", "secretary forced-sell notice must wait for manual confirm");
+  const emptyLand = { fx: null, title: "踩中空地", text: "柴犬 踩中空地 保定，可以 ¥1,200 买下。", kind: "land", eventName: null, amount: 1200, deltas: [] };
+  const rent = { fx: null, title: "过路费结算", text: "支付过路费", kind: "rent", eventName: null, amount: 800, deltas: [] };
+  const buy = { fx: null, title: "买下地产", text: "买下保定", kind: "buy", eventName: null, amount: 1200, deltas: [] };
+  assert(isTrivialBroadcast(emptyLand) && !shouldQueueNotice(emptyLand), "landing on empty land must stay out of the broadcast queue");
+  assert(shouldQueueNotice(rent) && shouldQueueNotice(buy), "rent and property purchase must still queue as broadcasts");
+  assert(NOTICE_QUEUE_MAX === 4, `notice queue cap must stay small, got ${NOTICE_QUEUE_MAX}`);
+  const capped = capNoticeQueue(
+    [
+      { id: "b1", surface: "broadcast" },
+      { id: "b2", surface: "broadcast" },
+      { id: "o1", surface: "overlay" },
+      { id: "b3", surface: "broadcast" },
+      { id: "b4", surface: "broadcast" },
+      { id: "b5", surface: "broadcast" },
+    ],
+    4,
+  );
+  assert(capped.length === 4 && capped.some((item) => item.id === "o1"), `queue cap must keep overlays and drop stale broadcasts, got ${capped.map((item) => item.id).join(",")}`);
+  assert(
+    cashDeltasAlreadyInText("兔斯基 踩中 柴柴总 郑州·顶奢豪宅 (Lv1)，支付过路费 ¥1,240。", [
+      { amount: -1240 },
+      { amount: 1240 },
+    ]),
+    "toll sentence that already includes ¥1,240 must hide the repeated cash-delta line",
+  );
+  assert(
+    !cashDeltasAlreadyInText("兔斯基 踩中 柴柴总 的郑州。", [{ amount: -1240 }]),
+    "broadcast without the cash amount must still allow a delta summary line",
+  );
+  assert(
+    cashDeltasAlreadyInText("买下保定，花费 ¥1,200。", [{ amount: -1200 }]),
+    "buy sentence that already includes the price must hide the repeated cash-delta line",
+  );
 }
 
 const newCities = {
