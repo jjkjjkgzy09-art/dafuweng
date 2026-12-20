@@ -1,4 +1,5 @@
 import { TILES, tileById } from "./board";
+import { isStockMarketUnlocked } from "./constants";
 import type { GameState, PlayerState, StockSymbol, TileRuntime } from "./types";
 
 export type CommercePool = "crisis" | "opportunity";
@@ -234,6 +235,7 @@ export function isCommerceEventEligible(state: GameState, player: PlayerState, e
   if (ev.needsActiveProperty && activePropertiesOf(state, player.id).length === 0) return false;
   if (ev.needsNightmarket && activeNightmarketsOf(state, player.id).length === 0) return false;
   if (ev.needsTradableStock && !hasTradableStock(state, player)) return false;
+  if (ev.id === "secretary" && !isStockMarketUnlocked(state.round)) return false;
   return true;
 }
 

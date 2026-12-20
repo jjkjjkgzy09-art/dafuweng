@@ -1309,6 +1309,7 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
     padding: 4px 4px;
     font-size: 12px;
     border-width: 2px;
+    white-space: nowrap;
   }
   .panel, .panel.wide, .build-sheet {
     top: auto;

@@ -321,8 +321,30 @@ try {
   await m.getByTestId("history-panel").waitFor();
   await m.getByTestId("close-panel").click();
   await m.getByTestId("history-panel").waitFor({ state: "hidden" });
-  await m.getByTestId("open-stock").click();
+  const mobileStockBtn = m.getByTestId("open-stock");
+  const mobileStockBtnText = (await mobileStockBtn.innerText()).replace(/\s+/g, "");
+  if (mobileStockBtnText.includes("\n") || mobileStockBtnText.length > 6) {
+    throw new Error(`mobile stock dock button must stay compact, got ${JSON.stringify(mobileStockBtnText)}`);
+  }
+  const mobileStockBtnBox = await mobileStockBtn.boundingBox();
+  const mobileCardsBtnBox = await m.getByTestId("open-cards").boundingBox();
+  if (mobileStockBtnBox && mobileCardsBtnBox && mobileStockBtnBox.height > mobileCardsBtnBox.height + 6) {
+    throw new Error(`mobile stock dock button wrapped: stock=${JSON.stringify(mobileStockBtnBox)} cards=${JSON.stringify(mobileCardsBtnBox)}`);
+  }
+  await mobileStockBtn.click();
   await m.getByTestId("stock-panel").waitFor();
+  const mobileStockPanelText = await m.getByTestId("stock-panel").innerText();
+  if (
+    !mobileStockPanelText.includes("全球股市将于第 51 轮开市") &&
+    !mobileStockPanelText.includes("全球股市未开盘，当前仅可查看价格、持仓与盈亏") &&
+    !mobileStockPanelText.includes("全球股市已开盘")
+  ) {
+    throw new Error(`mobile stock panel missing lock/trade-state hint: ${mobileStockPanelText}`);
+  }
+  if (await m.getByTestId("stock-trade-locked").count()) {
+    const lockedBuyDisabled = await m.getByTestId("buy-PANDA").isDisabled();
+    if (!lockedBuyDisabled) throw new Error("locked stock modal must keep trade controls inactive");
+  }
   const stockClose = await m.getByTestId("close-panel").boundingBox();
   if (stockClose) {
     const top = await m.evaluate(({ x, y }) => {
@@ -580,13 +602,14 @@ try {
   await a.getByTestId("stock-panel").waitFor();
   const stockPanelText = await a.getByTestId("stock-panel").innerText();
   if (
+    !stockPanelText.includes("全球股市将于第 51 轮开市") &&
     !stockPanelText.includes("全球股市未开盘，当前仅可查看价格、持仓与盈亏") &&
     !stockPanelText.includes("全球股市已开盘")
   ) {
     throw new Error(`stock panel missing trade-state hint: ${stockPanelText}`);
   }
   const buyDisabled = await a.getByTestId("buy-PANDA").isDisabled();
-  if (await a.getByTestId("stock-trade-closed").count() && !buyDisabled) {
+  if ((await a.getByTestId("stock-trade-closed").count() || await a.getByTestId("stock-trade-locked").count()) && !buyDisabled) {
     throw new Error("view-only stock menu must disable buy buttons");
   }
   const stockBox = (await a.getByTestId("buy-PANDA").count())

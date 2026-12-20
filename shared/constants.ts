@@ -35,6 +35,22 @@ export function contrastInkOf(color: string): string {
   return lum > 0.62 ? "#2b180c" : "#fff8ee";
 }
 export const STOCK_LEVERAGE = 3;
+export const STOCK_MARKET_UNLOCK_ROUND = 51;
+
+export function isStockMarketUnlocked(round: number): boolean {
+  return round >= STOCK_MARKET_UNLOCK_ROUND;
+}
+
+export function stockMarketLockedNotice(round: number): string {
+  return `📈 全球股市将于第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开市（当前第 ${round}/${MAX_ROUNDS} 轮），暂未开启交易`;
+}
+
+export function stockMarketLockedHint(round: number): string {
+  return `🔒 全球股市将于第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开市（当前第 ${round}/${MAX_ROUNDS} 轮）`;
+}
+
+export const STOCK_MARKET_LOCKED_TRADE_MSG = `全球股市将于第 ${STOCK_MARKET_UNLOCK_ROUND} 轮正式开市`;
+export const STOCK_MARKET_UNLOCK_ANNOUNCEMENT = `📈 第 ${STOCK_MARKET_UNLOCK_ROUND} 轮到！全球股市正式开市，踩中股市格即可开启全员同步交易！`;
 export const LOAN_MAX = 8000;
 export const LOAN_INTEREST = 0.2;
 export const MORTGAGE_RATIO = 0.5;

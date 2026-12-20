@@ -9,7 +9,13 @@ import {
   MAX_ROUNDS,
   PARKING_TILE,
   STARTING_CARDS,
+  STOCK_MARKET_LOCKED_TRADE_MSG,
+  STOCK_MARKET_UNLOCK_ANNOUNCEMENT,
+  STOCK_MARKET_UNLOCK_ROUND,
+  isStockMarketUnlocked,
   lotterySalesOpen,
+  stockMarketLockedHint,
+  stockMarketLockedNotice,
 } from "../shared/constants.ts";
 import { CORNER_TILES, RAIL_IDS, SIDE_TILES, STOCK_TILE_IDS, TILES, cityTileByName, isCorner, isSpecialEventTile, tileById } from "../shared/board.ts";
 import { SIGNATURES, propertyCurrentValue } from "../shared/properties.ts";
@@ -101,6 +107,12 @@ assert(LOTTERY_DRAW_EVERY === 3, "lottery must draw every 3 rounds");
 assert(LOTTERY_WIN_COUNT / (LOTTERY_MAX - LOTTERY_MIN + 1) === 0.4, "win rate must be 40%");
 assert(lotterySalesOpen(3) && lotterySalesOpen(6) && lotterySalesOpen(99), "rounds 3/6/9 must sell lottery tickets");
 assert(!lotterySalesOpen(1) && !lotterySalesOpen(2) && !lotterySalesOpen(4) && !lotterySalesOpen(5), "non-multiple-of-3 rounds must close lottery sales");
+assert(STOCK_MARKET_UNLOCK_ROUND === 51, `stock market must unlock at round 51, got ${STOCK_MARKET_UNLOCK_ROUND}`);
+assert(!isStockMarketUnlocked(1) && !isStockMarketUnlocked(50), "stock market must stay locked through round 50");
+assert(isStockMarketUnlocked(51) && isStockMarketUnlocked(100), "stock market must unlock from round 51");
+assert(stockMarketLockedNotice(1).includes("第 51 轮") && stockMarketLockedNotice(1).includes("当前第 1/100 轮"), "locked landing notice must name round 51 and current round");
+assert(stockMarketLockedHint(50).includes("第 51 轮") && stockMarketLockedHint(50).includes("当前第 50/100 轮"), "locked UI hint must name round 51 and current round");
+assert(STOCK_MARKET_LOCKED_TRADE_MSG.includes("第 51 轮"), "locked trade rejection must name round 51");
 assert(GLOBAL_EVENT_CARDS.length === 6, "global event deck must have 6 cards");
 assert(TOAST_MS === 5000, `normal toast duration must be 5000ms, got ${TOAST_MS}`);
 assert(BROADCAST_MS === 6000, `action broadcast duration must be 6000ms, got ${BROADCAST_MS}`);
@@ -224,6 +236,8 @@ assert(TILES.filter((t) => t.kind === "hospital").length === 1, "hospital tile c
 assert(TILES.filter((t) => t.kind === "tax").length === 1, "tax tile count");
 assert(35 + 4 + 3 + 3 + 2 + 0 + 6 + 2 + 5 === 60, "tile count formula must equal 60");
 assert(TILES.length === 60, "board must stay 60 tiles");
+const stockRule = tileRuleText(TILES.find((t) => t.kind === "stock"));
+assert(stockRule.includes("第 51 轮起正式开市"), `stock tile rule must mention round 51 unlock: ${stockRule}`);
 const commerceRule = tileRuleText(TILES.find((t) => t.kind === "commerce"));
 assert(commerceRule.includes("1–3") && commerceRule.includes("4–6"), `commerce rule missing dice split: ${commerceRule}`);
 assert(commerceRule.includes("商业危机") && commerceRule.includes("商业机遇"), `commerce rule missing event types: ${commerceRule}`);
@@ -327,6 +341,12 @@ const round6Buy = actionLottery(state, me.id, 8);
 assert(round6Buy === null, `round 6 lottery buy should succeed, got ${round6Buy}`);
 
 me.position = 0;
+const lockedBuy = actionStock(state, me.id, "PANDA", 1, "buy", false);
+assert(typeof lockedBuy === "string" && lockedBuy.includes("第 51 轮"), `stock buy before round 51 should fail, got ${lockedBuy}`);
+assert(typeof actionStock(state, me.id, "PANDA", 1, "sell", false) === "string", "stock sell before round 51 should fail");
+assert(typeof actionStock(state, me.id, "PANDA", 1, "buy", true) === "string", "stock leverage before round 51 should fail");
+assert(typeof actionStockConfirm(state, me.id) === "string" && String(actionStockConfirm(state, me.id)).includes("第 51 轮"), "stock confirm before round 51 should fail");
+state.round = 51;
 const blockedStock = actionStock(state, me.id, "PANDA", 1, "buy", false);
 assert(typeof blockedStock === "string" && blockedStock.includes("股市"), `stock buy during normal turn should fail, got ${blockedStock}`);
 me.position = STOCK_TILE_IDS[0];
@@ -568,6 +588,7 @@ assert(godState.actionFeed.some((a) => String(a.text).includes("股神易主")),
 const hypeState = createLobbyState("TEST07", "hype0");
 for (let i = 0; i < 6; i++) hypeState.players.push(makePlayer(`hype${i}`, `喜报${i}`, "fox", i, i === 0, i > 0));
 assert(!startGame(hypeState), "stock hype test should start");
+hypeState.round = 51;
 const trader = hypeState.players[0];
 hypeState.turnIndex = 0;
 trader.position = STOCK_TILE_IDS[0];
@@ -782,7 +803,62 @@ function confirmAllHumansAndBots(s) {
   }
 }
 
+function assertLockedStockLanding(code, round) {
+  const locked = startSix(code);
+  locked.round = round;
+  const lander = locked.players[0];
+  const pricesBefore = locked.stocks.map((s) => s.price);
+  const historyBefore = locked.marketHistory.length;
+  assert(rollExact(locked, lander, 0, 3, 3) === null, `round ${round} roll onto stock tile should succeed`);
+  assert(lander.position === 6, `round ${round} expected stock tile 6, got ${lander.position}`);
+  assert(locked.stockMarket == null, `round ${round} stock landing must not open stockSession`);
+  assert(locked.turnPhase === "postRoll", `round ${round} locked stock landing must not stall the turn, got ${locked.turnPhase}`);
+  assert(locked.stocks.every((s, i) => s.price === pricesBefore[i]), `round ${round} locked stock landing must not change prices`);
+  assert(locked.marketHistory.length === historyBefore, `round ${round} locked stock landing must not tick market history`);
+  const notice = stockMarketLockedNotice(round);
+  assert(
+    locked.log.some((l) => l.text.includes(notice) || (l.text.includes("第 51 轮") && l.text.includes(`当前第 ${round}/100 轮`))),
+    `round ${round} locked landing must log the unlock notice`,
+  );
+  assert(
+    locked.actionFeed.some((a) => String(a.text).includes("第 51 轮") && String(a.text).includes(`当前第 ${round}/100 轮`)),
+    `round ${round} locked landing must enter history/world channel`,
+  );
+  assert(typeof actionStock(locked, lander.id, "PANDA", 1, "buy", false) === "string", `round ${round} buy must be rejected`);
+  assert(String(actionStock(locked, lander.id, "PANDA", 1, "buy", false)).includes("第 51 轮"), `round ${round} buy reject must mention round 51`);
+  assert(typeof actionStock(locked, lander.id, "HOTPOT", 1, "sell", false) === "string", `round ${round} sell must be rejected`);
+  assert(typeof actionStock(locked, lander.id, "PANDA", 1, "buy", true) === "string", `round ${round} leverage must be rejected`);
+  assert(typeof actionStockConfirm(locked, lander.id) === "string", `round ${round} confirm must be rejected`);
+  lander.stocks.PANDA.shares = 8;
+  assert(
+    !eligibleCommerceEvents(locked, lander, "crisis").some((e) => e.id === "secretary"),
+    `round ${round} 帅哥秘书的谗言 must stay ineligible even with tradable stock`,
+  );
+  assert(actionEndTurn(locked, lander.id) === null, `round ${round} locked stock landing must allow ending the turn`);
+}
+
+assertLockedStockLanding("STKLOCK1", 1);
+assertLockedStockLanding("STKLOCK50", 50);
+
+const unlockAnnounce = startSix("STK51A");
+unlockAnnounce.round = 50;
+for (let i = 0; i < 6; i++) {
+  unlockAnnounce.turnIndex = i;
+  unlockAnnounce.turnPhase = "postRoll";
+  unlockAnnounce.pending = null;
+  unlockAnnounce.players[i].hospitalTurns = 0;
+  unlockAnnounce.players[i].jailTurns = 0;
+  assert(actionEndTurn(unlockAnnounce, unlockAnnounce.players[i].id) === null, `end round 50 turn for player ${i}`);
+}
+assert(unlockAnnounce.round === 51, `round 50 wrap must enter round 51, got ${unlockAnnounce.round}`);
+assert(unlockAnnounce.log.some((l) => l.text.includes(STOCK_MARKET_UNLOCK_ANNOUNCEMENT)), "entering round 51 must announce stock market unlock in log");
+assert(
+  unlockAnnounce.actionFeed.some((a) => String(a.text).includes(STOCK_MARKET_UNLOCK_ANNOUNCEMENT) || String(a.title).includes("全球股市正式开市")),
+  "entering round 51 must announce stock market unlock in history",
+);
+
 const viewOnly = startSix("STK0");
+viewOnly.round = 51;
 const viewer = viewOnly.players[0];
 viewer.position = STOCK_TILE_IDS[0];
 viewOnly.turnPhase = "postRoll";
@@ -790,6 +866,7 @@ assert(typeof actionStock(viewOnly, viewer.id, "PANDA", 1, "buy", false) === "st
 assert(typeof actionStock(viewOnly, viewer.id, "HOTPOT", 1, "sell", false) === "string", "normal-turn sell must be rejected");
 
 const landState = startSix("STK1");
+landState.round = 51;
 const lander = landState.players[0];
 const other = landState.players[1];
 other.isBot = false;
@@ -834,6 +911,7 @@ assert(actionEndTurn(landState, lander.id) === null, "triggering player must be 
 assert(landState.turnIndex === 1, `turn should advance once after resume, got ${landState.turnIndex}`);
 
 const bankruptState = startSix("STK2");
+bankruptState.round = 51;
 const live = bankruptState.players[0];
 const dead = bankruptState.players[5];
 dead.bankrupt = true;
@@ -850,6 +928,7 @@ assert(actionStockConfirm(bankruptState, live.id) === null, "remaining human con
 assert(bankruptState.stockMarket === null, "AI + remaining human confirms must close the market");
 
 const timeoutState = startSix("STK3");
+timeoutState.round = 51;
 const timeoutPlayer = timeoutState.players[0];
 timeoutPlayer.cash = 40000;
 for (const p of timeoutState.players) p.isBot = false;
@@ -916,7 +995,11 @@ assert(!eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").some((e) => e.i
 giveCity(eligEmpty, emptyP, 3, 1, "nightmarket");
 assert(eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").some((e) => e.id === "celebrity"), "nightmarket unlocks 明星代言");
 emptyP.stocks.PANDA.shares = 8;
-assert(eligibleCommerceEvents(eligEmpty, emptyP, "crisis").some((e) => e.id === "secretary"), "tradable stock unlocks 帅哥秘书的谗言");
+assert(!eligibleCommerceEvents(eligEmpty, emptyP, "crisis").some((e) => e.id === "secretary"), "round 1 must keep 帅哥秘书的谗言 ineligible even with tradable stock");
+eligEmpty.round = 50;
+assert(!eligibleCommerceEvents(eligEmpty, emptyP, "crisis").some((e) => e.id === "secretary"), "round 50 must keep 帅哥秘书的谗言 ineligible even with tradable stock");
+eligEmpty.round = 51;
+assert(eligibleCommerceEvents(eligEmpty, emptyP, "crisis").some((e) => e.id === "secretary"), "tradable stock unlocks 帅哥秘书的谗言 from round 51");
 eligEmpty.tiles[1].mortgaged = true;
 eligEmpty.tiles[3].mortgaged = true;
 assert(!eligibleCommerceEvents(eligEmpty, emptyP, "opportunity").some((e) => e.id === "influencer"), "mortgaged property must not count as active");
@@ -1062,7 +1145,14 @@ assert(suckerVisitor.position === 1, `sucker should land on Beijing, got ${sucke
 assert(suckerVisitor.commerce.nextRentPayPenalty === false, "冤大头客户 must consume after first paid toll");
 assert(suckerVisitor.cash === suckerCash - Math.round(suckerBase * 1.2), `冤大头客户 should increase paid toll, cash ${suckerVisitor.cash}`);
 
+const secLocked = startSix("COM17L");
+const secLockedP = secLocked.players[0];
+secLockedP.stocks.PANDA.shares = 10;
+assert(applyCommerceEventById(secLocked, secLockedP.id, "secretary", 1) === "done", "pre-unlock secretary apply should resolve without registering");
+assert(!secLockedP.commerce.pendingForcedSell, "secretary must not register forced sell before round 51");
+
 const secState = startSix("COM17");
+secState.round = 51;
 const secP = secState.players[0];
 const secTrigger = secState.players[1];
 secP.stocks.PANDA.shares = 10;
@@ -1086,6 +1176,7 @@ assert(secState.stockMarket?.step === "trading", "forced sell must finish before
 assert(secState.log.some((l) => l.text.includes("帅哥秘书的谗言") && l.text.includes("强制卖出")), "forced sell must broadcast");
 
 const secGone = startSix("COM18");
+secGone.round = 51;
 const goneP = secGone.players[0];
 goneP.stocks.PANDA.shares = 5;
 assert(applyCommerceEventById(secGone, goneP.id, "secretary", 1) === "done", "secretary pending for no-op test");
@@ -1185,6 +1276,7 @@ assert(comNotice.actionFeed.some((a) => a.fx === "commerceEvent" && String(a.tit
 assert(comNotice.turnPhase === "preRoll", "commerce reading notice must not change server turn phase by itself");
 
 const forceNotice = startSix("NTC4");
+forceNotice.round = 51;
 const forceP = forceNotice.players[0];
 forceP.stocks.PANDA.shares = 20;
 forceP.stocks.PANDA.spotAvgCost = 40;
@@ -1204,6 +1296,7 @@ assert(actionRailTransfer(railNotice, railNoticeP.id, null) === null, "stay tran
 assert(railNotice.actionFeed.some((a) => String(a.title).includes("留在当前车站") || String(a.text).includes("留在")), "rail stay must enter history");
 
 const stockNotice = startSix("NTC6");
+stockNotice.round = 51;
 const stockTile = TILES.find((t) => t.kind === "stock");
 assert(stockTile, "board must include a stock tile");
 const stockFrom = (stockTile.id - 2 + 60) % 60;
@@ -1295,6 +1388,7 @@ assert(
   `rent receiver must emit 收租 cash flow, got ${JSON.stringify((cashRent.cashFlows ?? []).slice(-6))}`,
 );
 const cashStock = startSix("CASH3");
+cashStock.round = 51;
 const cashTrader = cashStock.players[0];
 openGlobalStockMarket(cashStock, cashTrader);
 cashStock.stockMarket.step = "trading";

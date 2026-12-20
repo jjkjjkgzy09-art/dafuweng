@@ -6,6 +6,7 @@ import {
   LOTTERY_TICKET_PRICE,
   PARKING_FEE,
   PASS_START_SALARY,
+  STOCK_MARKET_UNLOCK_ROUND,
   TAX_TILE_MIN,
   TAX_TILE_RATE,
 } from "./constants";
@@ -71,7 +72,7 @@ export function tileRuleText(def: TileDef): string {
     case "swan":
       return "踩中⚡全服大事件会立刻抽出一张全服事件卡：楼市暴涨、严查豪门、股灾熔断、全民消费券、政策大礼包或黄金周出行潮。效果对全场生效。";
     case "stock":
-      return "任意玩家踩中「📈股市」格会立刻刷新全场行情，并开启全球同步交易。所有未破产玩家都可买卖股票、使用 3 倍杠杆，确认后才会继续回合。平时打开股市只能查看价格、持仓与盈亏。";
+      return `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮起正式开市。开市后，任意玩家踩中「📈股市」格会立刻刷新全场行情，并开启全球同步交易。所有未破产玩家都可买卖股票、使用 3 倍杠杆，确认后才会继续回合。第 ${STOCK_MARKET_UNLOCK_ROUND} 轮前踩中股市格不会开市，平时打开股市只能查看价格、持仓与盈亏。`;
     case "lottery":
       return `超级彩票站。逢第 3/6/9… 轮开放购买，可花 ¥${LOTTERY_TICKET_PRICE} 买 1 张，1~10 选号。3 轮后开 4 个中奖号，中奖率 40%。多张中奖均分奖池，无人中奖则奖池滚存。`;
     case "market":
