@@ -198,11 +198,17 @@ try {
 
   let built = false;
   for (let step = 0; step < 120 && !built; step++) {
-    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count()) || (await a.getByTestId("stock-market-banner").count())
+    const page = (await a.getByTestId("roll-dice").count()) || (await a.getByTestId("buy-city").count()) || (await a.getByTestId("build-picker").count()) || (await a.getByTestId("end-turn").count()) || (await a.getByTestId("skip-upgrade").count()) || (await a.getByTestId("rail-transfer-stay").count()) || (await a.getByTestId("commerce-select-prompt").count()) || (await a.getByTestId("stock-market-banner").count())
       ? a
       : b;
     if (await page.getByTestId("rail-transfer-stay").count()) {
       await page.getByTestId("rail-transfer-stay").click();
+      await page.waitForTimeout(300);
+      continue;
+    }
+    const commercePick = page.locator("[data-testid^=commerce-pick-]").first();
+    if (await commercePick.count()) {
+      await commercePick.click();
       await page.waitForTimeout(300);
       continue;
     }

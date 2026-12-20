@@ -26,6 +26,7 @@ import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../sha
 import { currentRailToll, railTollRuleText, railTransferRuleText } from "../../shared/rails";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll, nightmarketRuleText } from "../../shared/tolls";
+import { applyCommerceTollAdjustments, commerceBuffBadges, discountedUpgradeCost } from "../../shared/commerce";
 import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
 type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
 
@@ -215,6 +216,7 @@ export function GameHud({
   onBuy,
   onSkipBuy,
   onRailTransfer,
+  onCommerceSelect,
   onEndTurn,
   onUpgrade,
   onSkipBuild,
@@ -248,6 +250,7 @@ export function GameHud({
   onBuy: () => void;
   onSkipBuy: () => void;
   onRailTransfer: (tileId: number | null) => void;
+  onCommerceSelect: (tileId: number) => void;
   onEndTurn: () => void;
   onUpgrade: (tileId: number, propertyType?: PropertyKind) => void;
   onSkipBuild: () => void;
@@ -339,6 +342,7 @@ export function GameHud({
       state.turnPhase !== "awaitBuild" &&
       state.turnPhase !== "awaitUpgrade" &&
       state.turnPhase !== "awaitRailTransfer" &&
+      state.turnPhase !== "awaitCommerceSelect" &&
       state.turnPhase !== "awaitStockMarket",
   );
   const lotteryRule = `逢第 3/6/9… 轮开放购买，3 轮后开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率`;
@@ -365,7 +369,7 @@ export function GameHud({
   }, [state.turnIndex, state.round]);
 
   useEffect(() => {
-    if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitBuild" || state.turnPhase === "awaitRailTransfer") {
+    if (state.turnPhase === "awaitBuy" || state.turnPhase === "awaitBuild" || state.turnPhase === "awaitRailTransfer" || state.turnPhase === "awaitCommerceSelect") {
       setPanel("none");
     }
   }, [state.turnPhase]);
@@ -415,8 +419,9 @@ export function GameHud({
     if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
     if (state.turnPhase === "awaitBuy") return "踩中空地！决定买下或放弃";
     if (state.turnPhase === "awaitRailTransfer") return "高铁换乘：可留在当前车站，或前往另外两座车站之一";
+    if (state.turnPhase === "awaitCommerceSelect") return "网红探店：请选择 1 处自己未抵押的房产，过路费 +25%";
     if (state.turnPhase === "awaitBuild") return "首次买地可直接盖 1 级建筑，或先留空地";
-    if (landed?.kind === "commerce") return "踩中商业风云：1–3 商业危机 / 4–6 商业机遇，本阶段先通知";
+    if (landed?.kind === "commerce") return "踩中商业风云：个人事件骰 1–3 商业危机 / 4–6 商业机遇";
     if (state.turnPhase === "awaitUpgrade" || (state.turnPhase === "postRoll" && canUpgradeNow))
       return "回到自家地！可以升级这一块，或暂不升级";
     if (special) {
@@ -488,6 +493,21 @@ export function GameHud({
           {state.event.badge || `⚡ ${state.event.name}`}
         </button>
       ) : null}
+      {(() => {
+        const badges = state.players.flatMap((p) =>
+          commerceBuffBadges(p).map((text) => `${p.name} · ${text}`),
+        );
+        if (!badges.length) return null;
+        return (
+          <div className="commerce-status-stack" data-testid="commerce-status-badges">
+            {badges.map((text) => (
+              <span key={text} className="commerce-status-badge">
+                {text}
+              </span>
+            ))}
+          </div>
+        );
+      })()}
 
       {state.lastAction && !broadcastHidden && !landingHold ? (
         <button
@@ -772,6 +792,16 @@ export function GameHud({
             </button>
           </div>
         ) : null}
+        {myTurn && !landingHold && state.turnPhase === "awaitCommerceSelect" && state.pending?.type === "commerceSelect" ? (
+          <div className="buy-box rail-transfer-box" data-testid="commerce-select-prompt">
+            <span>网红探店：选择 1 处自己未抵押的房产，过路费 +25%，持续到你的下回合开始前。</span>
+            {state.pending.tileIds.map((id) => (
+              <button key={id} className="primary" data-testid={`commerce-pick-${id}`} onClick={() => onCommerceSelect(id)}>
+                {tileById(id).name}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {myTurn && !landingHold && state.turnPhase === "awaitRailTransfer" && state.pending?.type === "railTransfer" ? (
           <div className="buy-box rail-transfer-box" data-testid="rail-transfer-prompt">
             <span>
@@ -889,7 +919,7 @@ export function GameHud({
               const sig = signatureOf(city);
               const title = pt.id === "signature" ? sig?.name ?? pt.name : pt.name;
               const icon = pt.id === "signature" ? sig?.icon ?? pt.icon : pt.icon;
-              const cost = buildCost(1, pt.id, city);
+              const cost = discountedUpgradeCost(buildCost(1, pt.id, city), Boolean(me?.commerce?.upgradeDiscount));
               const signature = pt.id === "signature";
               return (
                 <button
@@ -921,16 +951,17 @@ export function GameHud({
                 : pickedType === "nightmarket"
                   ? nightmarketRuleText()
                   : picked?.desc ?? "";
-            const previewToll = computeCityToll(
-              {
-                ...state,
-                tiles: state.tiles.map((tile) =>
-                  tile.id === buildTileId ? { ...tile, ownerId: youId, level: 1, propertyType: pickedType, mortgaged: false } : tile,
-                ),
-              },
+            const previewState = {
+              ...state,
+              tiles: state.tiles.map((tile) =>
+                tile.id === buildTileId ? { ...tile, ownerId: youId, level: 1, propertyType: pickedType, mortgaged: false } : tile,
+              ),
+            };
+            const previewToll = applyCommerceTollAdjustments(
+              previewState,
               buildTileId,
               state.players.find((p) => p.id !== youId) ?? null,
-              false,
+              computeCityToll(previewState, buildTileId, state.players.find((p) => p.id !== youId) ?? null, false).toll,
             ).toll;
             return (
               <div className="build-preview" data-testid="build-preview">
@@ -1324,9 +1355,10 @@ export function GameHud({
           {inspectCities.map((t) => {
             const rt = state.tiles[t.id]!;
             const sig = signatureOf(t.name);
+            const visitor = me && me.id !== inspectPlayer.id ? me : null;
             const toll =
               t.kind === "city"
-                ? computeCityToll(state, t.id, me && me.id !== inspectPlayer.id ? me : null, false).toll
+                ? applyCommerceTollAdjustments(state, t.id, visitor, computeCityToll(state, t.id, visitor, false).toll).toll
                 : t.kind === "rail"
                   ? currentRailToll(state, t.id)
                   : 0;
@@ -1354,7 +1386,7 @@ export function GameHud({
                 ) : null}
                 {viewingSelf && t.kind === "city" && me?.position === t.id && rt.level > 0 && rt.level < 4 ? (
                   <button data-testid={`upgrade-${t.id}`} disabled={gate.disabled} onClick={() => onUpgrade(t.id)}>
-                    {gate.label ?? `升级 ${rt.propertyType ? buildCost(rt.level + 1, rt.propertyType, t.name) : ""}`}
+                    {gate.label ?? `升级 ${rt.propertyType ? discountedUpgradeCost(buildCost(rt.level + 1, rt.propertyType, t.name), Boolean(me?.commerce?.upgradeDiscount)) : ""}`}
                   </button>
                 ) : viewingSelf && t.kind === "city" && rt.level < 4 ? (
                   <small>首次买地可直接盖 1 级；之后要回到这块地才能升级</small>
@@ -1519,9 +1551,10 @@ export function GameHud({
             const rt = state.tiles[selectedTile]!;
             const owner = rt.ownerId ? state.players.find((p) => p.id === rt.ownerId) : null;
             const ownerColor = owner ? tintOf(owner) : undefined;
+            const visitor = me && me.id !== rt.ownerId ? me : null;
             const toll =
               info.def.kind === "city" && rt.ownerId
-                ? computeCityToll(state, selectedTile, me && me.id !== rt.ownerId ? me : null, false).toll
+                ? applyCommerceTollAdjustments(state, selectedTile, visitor, computeCityToll(state, selectedTile, visitor, false).toll).toll
                 : info.def.kind === "rail" && rt.ownerId
                   ? currentRailToll(state, selectedTile)
                   : 0;
@@ -1537,8 +1570,8 @@ export function GameHud({
             const nextCost =
               rt.level <= 0
                 ? null
-                : rt.propertyType
-                  ? buildCost(rt.level + 1, rt.propertyType, info.def.name)
+                  : rt.propertyType
+                  ? discountedUpgradeCost(buildCost(rt.level + 1, rt.propertyType, info.def.name), Boolean(me?.commerce?.upgradeDiscount))
                   : null;
             return (
               <>

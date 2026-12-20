@@ -5,6 +5,7 @@ import { AI_DELAY_MS, HOP_MS_PER_TILE, TURN_TIMEOUT_MS } from "../shared/constan
 import {
   actionBuy,
   actionBuyCard,
+  actionCommerceSelect,
   actionEndGame,
   actionEndTurn,
   actionLoan,
@@ -205,6 +206,8 @@ export class RoomManager {
           playerId,
           payload.tileId === undefined || payload.tileId === null ? null : Number(payload.tileId),
         );
+      case "commerceSelect":
+        return actionCommerceSelect(s, playerId, Number(payload.tileId));
       case "upgrade":
         return actionUpgrade(s, playerId, Number(payload.tileId), payload.propertyType as PropertyKind | undefined);
       case "skipBuild":
