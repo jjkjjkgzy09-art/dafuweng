@@ -251,7 +251,7 @@ export function GameHud({
   diceFx: { a: number; b: number; total: number } | null;
   landingHold?: boolean;
   onMute: () => void;
-  onCamera: (type: "fit" | "me" | "in" | "out") => void;
+  onCamera: (type: "fit" | "me" | "turn" | "in" | "out") => void;
   onRoll: () => void;
   onBuy: () => void;
   onSkipBuy: () => void;
@@ -603,7 +603,7 @@ export function GameHud({
           data-testid="rail-action-history"
           onClick={() => openDrawer("history")}
         >
-          📜 操作历史
+          操作历史
         </button>
         <button className="rail-menu-btn" data-testid="rail-game-menu" onClick={() => setMenuOpen(true)}>
           🏁 结束 / 返回大厅
@@ -669,26 +669,6 @@ export function GameHud({
           </div>
         </div>
       ) : null}
-
-      <div className="camera-controls" data-testid="camera-controls">
-        <button data-testid="fit-board" onClick={() => onCamera("fit")}>
-          全图
-        </button>
-        <button data-testid="overview-toggle" className="sr-only" onClick={() => onCamera("fit")}>
-          全图
-        </button>
-        <button data-testid="center-me" onClick={() => onCamera("me")}>
-          我
-        </button>
-        <button data-testid="zoom-in" onClick={() => onCamera("in")}>
-          +
-        </button>
-        <button data-testid="zoom-out" onClick={() => onCamera("out")}>
-          −
-        </button>
-      </div>
-
-      <WorldChannel state={state} onOpenHistory={() => openDrawer("history")} />
 
       {diceFx ? (
         <div className="dice-fx" data-testid="dice-fx">
@@ -762,6 +742,30 @@ export function GameHud({
           </div>
         </div>
       ) : null}
+
+      <div className="tour-controls">
+      <div className="camera-controls" data-testid="camera-controls">
+        <button data-testid="fit-board" onClick={() => onCamera("fit")}>
+          全图
+        </button>
+        <button data-testid="overview-toggle" className="sr-only" onClick={() => onCamera("fit")}>
+          全图
+        </button>
+        <button data-testid="center-me" onClick={() => onCamera("me")}>
+          我
+        </button>
+        <button data-testid="follow-turn" onClick={() => onCamera("turn")} aria-label="跟随当前行动玩家">
+          跟随
+        </button>
+        <button data-testid="zoom-in" onClick={() => onCamera("in")}>
+          +
+        </button>
+        <button data-testid="zoom-out" onClick={() => onCamera("out")}>
+          −
+        </button>
+      </div>
+
+      <WorldChannel state={state} onOpenHistory={() => openDrawer("history")} />
 
       <div className="action-dock">
         {myTurn && state.turnPhase === "preRoll" ? (
@@ -873,11 +877,12 @@ export function GameHud({
             聊天
           </button>
           <button data-testid="open-history-dock" onClick={() => (panel === "history" ? closeDrawer() : openDrawer("history"))}>
-            📜 操作历史
+            操作历史
           </button>
         </div>
       </div>
 
+      </div>
       <div className="taunt-bar">
         {TAUNTS.map((t) => (
           <button key={t} data-testid={`taunt-${t}`} onClick={() => onTaunt(t)}>
@@ -1422,7 +1427,7 @@ export function GameHud({
               data-testid="chat-tab-history"
               onClick={() => setChatTab("history")}
             >
-              📜 操作历史
+              操作历史
             </button>
           </div>
           {chatTab === "history" ? (
@@ -1454,7 +1459,7 @@ export function GameHud({
       ) : null}
 
       {panel === "history" ? (
-        <Sheet title="📜 操作历史" testId="history-panel" onClose={closeDrawer}>
+        <Sheet title="操作历史" testId="history-panel" onClose={closeDrawer}>
           <ActionHistoryPanel state={state} filterId={historyFilter} onFilter={setHistoryFilter} />
         </Sheet>
       ) : null}
@@ -1586,19 +1591,6 @@ export function GameHud({
                   {info.category}
                   {info.def.price ? ` · 地价 ¥${info.def.price.toLocaleString("zh-CN")}` : ""}
                 </small>
-                <p>{info.rule}</p>
-                {info.def.kind === "city" ? (
-                  <p data-testid="tile-nightmarket-rule">🎡 夜市游乐场：{nightmarketRuleText()}</p>
-                ) : null}
-                {rt.propertyType === "nightmarket" ? (
-                  <p data-testid="tile-nightmarket-built">当前建筑夜市游乐场 · {nightmarketRuleText()}</p>
-                ) : null}
-                {info.def.kind === "city" && signatureOf(info.def.name) ? (
-                  <p data-testid="tile-signature-desc">
-                    {signatureOf(info.def.name)!.icon}
-                    {signatureOf(info.def.name)!.name}：{signatureOf(info.def.name)!.desc}
-                  </p>
-                ) : null}
                 {owner ? (
                   <div className="tile-card-owner" style={{ borderColor: ownerColor }}>
                     <i className="avatar-badge" style={{ background: ownerColor }}>
@@ -1641,6 +1633,22 @@ export function GameHud({
                     ))}
                   </div>
                 ) : null}
+                <details className="tile-rules" key={selectedTile}>
+                  <summary>查看地块规则</summary>
+                <p>{info.rule}</p>
+                {info.def.kind === "city" ? (
+                  <p data-testid="tile-nightmarket-rule">🎡 夜市游乐场：{nightmarketRuleText()}</p>
+                ) : null}
+                {rt.propertyType === "nightmarket" ? (
+                  <p data-testid="tile-nightmarket-built">当前建筑夜市游乐场 · {nightmarketRuleText()}</p>
+                ) : null}
+                {info.def.kind === "city" && signatureOf(info.def.name) ? (
+                  <p data-testid="tile-signature-desc">
+                    {signatureOf(info.def.name)!.icon}
+                    {signatureOf(info.def.name)!.name}：{signatureOf(info.def.name)!.desc}
+                  </p>
+                ) : null}
+                </details>
               </>
             );
           })()}
