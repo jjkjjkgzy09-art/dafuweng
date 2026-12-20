@@ -218,26 +218,28 @@ export function RoomLobby({
             );
           })}
         </div>
-        {isHost ? (
-          <div className="lobby-actions">
-            <button data-testid="add-bot" onClick={onAddBot} disabled={state.players.length >= 6}>
-              添加电脑玩家
-            </button>
-            <button
-              className="primary"
-              data-testid="start-game"
-              onClick={onStart}
-              disabled={state.players.length < 6}
-            >
-              开始对局
-            </button>
-          </div>
-        ) : (
-          <p>等待房主开始… 你是 {me?.name}</p>
-        )}
-        <button data-testid="leave-room" onClick={onLeave}>
-          退出回到大厅
-        </button>
+        <div className="lobby-footer">
+          {isHost ? (
+            <div className="lobby-actions">
+              <button data-testid="add-bot" onClick={onAddBot} disabled={state.players.length >= 6}>
+                添加电脑玩家
+              </button>
+              <button
+                className="primary"
+                data-testid="start-game"
+                onClick={onStart}
+                disabled={state.players.length < 6}
+              >
+                开始对局
+              </button>
+            </div>
+          ) : (
+            <p>等待房主开始… 你是 {me?.name}</p>
+          )}
+          <button data-testid="leave-room" onClick={onLeave}>
+            退出回到大厅
+          </button>
+        </div>
       </div>
     </div>
   );
