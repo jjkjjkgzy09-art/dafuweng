@@ -164,7 +164,20 @@ export interface CashDelta {
 
 export type ActionKind = "land" | "rent" | "fee" | "card" | "lottery" | "event" | "upgrade" | "buy" | "build";
 
-export type SpecialFxKind = "cardDraw" | "blackmarket" | "jail" | "globalEvent";
+export type SpecialFxKind = "cardDraw" | "blackmarket" | "jail" | "globalEvent" | "lotteryDraw";
+
+export interface LotteryWinnerShare {
+  id: string;
+  name: string;
+  amount: number;
+}
+
+export interface LotteryDrawRecord {
+  round: number;
+  winningNumbers: number[];
+  jackpot: number;
+  winners: LotteryWinnerShare[];
+}
 
 export interface ActionEvent {
   id: string;
@@ -189,6 +202,11 @@ export interface ActionEvent {
   fxText: string | null;
   eventId: string | null;
   eventName: string | null;
+  winningNumbers: number[] | null;
+  jackpot: number | null;
+  lotteryWinners: LotteryWinnerShare[] | null;
+  lotteryRound: number | null;
+  cardMode: "draw" | "use" | null;
 }
 
 export interface ChatMessage {
@@ -276,6 +294,7 @@ export interface GameState {
   pending: PendingAction;
   lastAction: ActionEvent | null;
   actionFeed: ActionEvent[];
+  lotteryHistory: LotteryDrawRecord[];
   winnerId: string | null;
   chat: ChatMessage[];
   remoteDice: number | null;

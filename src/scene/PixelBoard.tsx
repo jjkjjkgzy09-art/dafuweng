@@ -1,11 +1,8 @@
 import { useEffect, useRef } from "react";
 import { TILES, tileBoardLabel } from "../../shared/board";
-import { HOP_MS_PER_TILE, avatarEmojiOf, playerColorOf } from "../../shared/constants";
-import { signatureOf } from "../../shared/properties";
-import { buildingTypeIcon, starLabel } from "../../shared/tileInfo";
-import type { ClientGameView, PlayerState } from "../../shared/types";
+import { HOP_MS_PER_TILE, playerColorOf } from "../../shared/constants";
+import type { ClientGameView, PlayerState, TileRuntime } from "../../shared/types";
 import { sfx } from "../audio";
-import { getBuildingSprite, makeFlagSprite } from "./pixel/buildings";
 import {
   BOARD,
   INTERIOR,
@@ -145,6 +142,26 @@ function drawBoardFrame(ctx: CanvasRenderingContext2D) {
   px(ctx, 0, 0, BOARD, BOARD, "#5aaa45");
 }
 
+function contrastInk(hex: string): string {
+  const raw = hex.replace("#", "");
+  const n = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+  const r = Number.parseInt(n.slice(0, 2), 16) || 0;
+  const g = Number.parseInt(n.slice(2, 4), 16) || 0;
+  const b = Number.parseInt(n.slice(4, 6), 16) || 0;
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return lum > 0.62 ? "#2b180c" : "#fff8ee";
+}
+
+function ownedTileStatus(rt: TileRuntime): string {
+  if (rt.mortgaged) return "抵押中";
+  if (rt.level <= 0) return "已买";
+  if (rt.propertyType === "residential") return `Lv${rt.level} 豪宅`;
+  if (rt.propertyType === "resort") return `Lv${rt.level} 酒店`;
+  if (rt.propertyType === "nightmarket") return `Lv${rt.level} 夜市`;
+  if (rt.propertyType === "signature") return `Lv${rt.level} 限定`;
+  return `已买 Lv${rt.level}`;
+}
+
 function drawTile(
   ctx: CanvasRenderingContext2D,
   index: number,
@@ -159,64 +176,54 @@ function drawTile(
   const ownerColor = owner ? owner.color || playerColorOf(owner.seat) : undefined;
 
   px(ctx, r.x, r.y, r.w, r.h, selected ? "#e6b86a" : "#6b3e26");
-  px(ctx, r.x + 2, r.y + 2, r.w - 4, r.h - 4, "#fdf3dc");
+  const ownedFill = ownerColor && (def.kind === "city" || def.kind === "rail") ? ownerColor : "#fdf3dc";
+  px(ctx, r.x + 2, r.y + 2, r.w - 4, r.h - 4, ownedFill);
 
-  const banner = def.color ?? "#c9a06a";
-  if (r.side === 0) px(ctx, r.x + 3, r.y + r.h - 11, r.w - 6, 8, banner);
-  else if (r.side === 2) px(ctx, r.x + 3, r.y + 3, r.w - 6, 8, banner);
-  else if (r.side === 1) px(ctx, r.x + 3, r.y + 3, 8, r.h - 6, banner);
-  else px(ctx, r.x + r.w - 11, r.y + 3, 8, r.h - 6, banner);
-
-  if (ownerColor && owner) {
-    if (r.side === 0) px(ctx, r.x + 2, r.y + 2, r.w - 4, 12, ownerColor);
-    else if (r.side === 2) px(ctx, r.x + 2, r.y + r.h - 14, r.w - 4, 12, ownerColor);
-    else if (r.side === 1) px(ctx, r.x + r.w - 14, r.y + 2, 12, r.h - 4, ownerColor);
-    else px(ctx, r.x + 2, r.y + 2, 12, r.h - 4, ownerColor);
-    const emoji = avatarEmojiOf(owner.avatar);
-    const bx0 = r.side === 1 ? r.x + r.w - 24 : r.x + 3;
-    const by0 = r.side === 2 ? r.y + r.h - 24 : r.y + 3;
-    px(ctx, bx0, by0, 16, 16, "#3b2414");
-    px(ctx, bx0 + 1, by0 + 1, 14, 14, ownerColor);
-    drawCrispText(ctx, emoji, bx0 + 8, by0 + 8, { size: 10, color: "#fff8ee" });
+  if (!ownerColor) {
+    const banner = def.color ?? "#c9a06a";
+    if (r.side === 0) px(ctx, r.x + 3, r.y + r.h - 11, r.w - 6, 8, banner);
+    else if (r.side === 2) px(ctx, r.x + 3, r.y + 3, r.w - 6, 8, banner);
+    else if (r.side === 1) px(ctx, r.x + 3, r.y + 3, 8, r.h - 6, banner);
+    else px(ctx, r.x + r.w - 11, r.y + 3, 8, r.h - 6, banner);
   }
 
   const title = tileBoardLabel(def);
-  const nameX = r.side === 1 ? r.x + 28 : r.side === 3 ? r.x + 30 : r.x + r.w / 2;
-  const nameY = r.side === 0 ? r.y + 40 : r.side === 2 ? r.y + 22 : r.y + 22;
+  const ink = ownerColor && (def.kind === "city" || def.kind === "rail") ? contrastInk(ownerColor) : "#3b2414";
+  const nameX = r.x + r.w / 2;
   if (zoom >= 0.72) {
-    drawCrispText(ctx, title, nameX, nameY, { size: title.length > 4 ? 9 : 11, maxWidth: r.side === 1 || r.side === 3 ? 36 : r.w - 10 });
-    if (def.price) {
-      drawCrispText(ctx, `¥${def.price}`, nameX, nameY + 12, { size: 10, color: "#8d5524", weight: "700" });
+    if (owner && (def.kind === "city" || def.kind === "rail")) {
+      const nameY = r.side === 0 ? r.y + 16 : r.side === 2 ? r.y + 36 : r.y + 22;
+      const statusY = r.side === 0 ? r.y + 50 : r.side === 2 ? r.y + 50 : r.y + 42;
+      drawCrispText(ctx, title, nameX, nameY, {
+        size: title.length > 4 ? 10 : 12,
+        color: ink,
+        weight: "800",
+        maxWidth: r.w - 10,
+      });
+      drawCrispText(ctx, ownedTileStatus(rt), nameX, statusY, {
+        size: 10,
+        color: ink,
+        weight: "800",
+        maxWidth: r.w - 10,
+      });
+    } else {
+      const nameY = r.side === 0 ? r.y + 40 : r.side === 2 ? r.y + 22 : r.y + 22;
+      drawCrispText(ctx, title, nameX, nameY, { size: title.length > 4 ? 9 : 11, maxWidth: r.w - 10 });
+      if (def.price) {
+        drawCrispText(ctx, `¥${def.price}`, nameX, nameY + 12, { size: 10, color: "#8d5524", weight: "700" });
+      }
     }
   }
-  if (def.kind !== "city" && (zoom >= 0.72 || !def.price)) {
+  if (def.kind !== "city" && def.kind !== "rail" && (zoom >= 0.72 || !def.price)) {
     const icon = getIcon(specialIconName(def.kind));
     const ix = r.side === 1 ? r.x + 28 : r.side === 3 ? r.x + 18 : r.x + (r.w - 16) / 2;
     const iy = r.side === 0 ? r.y + 14 : r.side === 2 ? r.y + 34 : r.y + 36;
     drawSprite(ctx, icon, ix, iy, 1);
+  } else if (def.kind === "rail" && !owner && zoom >= 0.72) {
+    const icon = getIcon(specialIconName(def.kind));
+    drawSprite(ctx, icon, r.x + (r.w - 16) / 2, r.side === 0 ? r.y + 14 : r.y + 36, 1);
   }
 
-  const bx = r.side === 1 ? r.x + 22 : r.side === 3 ? r.x + 8 : r.x + 16;
-  const by = r.side === 0 ? r.y + 12 : r.side === 2 ? r.y + 22 : r.y + 26;
-  if (def.kind === "city" && rt.ownerId && rt.level > 0 && rt.propertyType) {
-    const visual = rt.propertyType === "signature" ? signatureOf(def.name)?.visual : undefined;
-    const bld = getBuildingSprite(rt.propertyType, rt.level, ownerColor ?? "#ff6b6b", visual);
-    drawSprite(ctx, bld, bx, by, 1);
-    const badge = `${owner ? avatarEmojiOf(owner.avatar) : ""}${buildingTypeIcon(rt.propertyType)}${starLabel(rt.level)}`;
-    drawCrispText(ctx, badge, r.x + r.w / 2, r.side === 0 ? r.y + 54 : r.y + 12, {
-      size: 9,
-      color: "#3b2414",
-      maxWidth: r.w - 8,
-    });
-  } else if (def.kind === "city" && rt.ownerId) {
-    const flag = makeFlagSprite(rt.level, ownerColor ?? "#ff6b6b");
-    drawSprite(ctx, flag, bx + 8, by + 4, 1);
-    drawCrispText(ctx, "地契", r.x + r.w / 2, r.side === 0 ? r.y + 54 : r.y + 12, { size: 9, color: "#8d5524" });
-  }
-
-  if (rt.mortgaged) {
-    drawCrispText(ctx, "抵押", r.x + r.w / 2, r.y + 50, { size: 9, color: "#8a2a22" });
-  }
   if (rt.trap === "roadblock") drawSprite(ctx, getIcon("roadblock"), r.x + 4, r.y + 44, 1);
   if (rt.trap === "bomb") drawSprite(ctx, getIcon("bomb"), r.x + 42, r.y + 44, 1);
 }
@@ -498,20 +505,21 @@ export function PixelBoard({
           const size = Math.max(8, Math.min(11, Math.round(TILE * cam.zoom * 0.32)));
           const owner = rt.ownerId ? view.players.find((p) => p.id === rt.ownerId) : null;
           const ownerColor = owner ? owner.color || playerColorOf(owner.seat) : undefined;
+          const owned = Boolean(owner && (def.kind === "city" || def.kind === "rail"));
           const boxW = Math.max(22, Math.round(TILE * cam.zoom * 0.92));
           const boxH = owner || def.price ? 20 : 14;
-          ctx.fillStyle = "rgba(253,243,220,0.94)";
+          ctx.fillStyle = owned && ownerColor ? ownerColor : "rgba(253,243,220,0.94)";
           ctx.fillRect(Math.round(screen.x - boxW / 2), Math.round(screen.y - boxH / 2), boxW, boxH);
-          if (ownerColor) {
-            ctx.fillStyle = ownerColor;
-            ctx.fillRect(Math.round(screen.x - boxW / 2), Math.round(screen.y - boxH / 2), boxW, 3);
-          }
-          drawCrispText(ctx, title, screen.x, screen.y - (owner || def.price ? 3 : 0), { size, maxWidth: boxW - 2 });
-          if (owner) {
-            const mark = `${avatarEmojiOf(owner.avatar)}${rt.level > 0 ? buildingTypeIcon(rt.propertyType) + starLabel(rt.level) : "旗"}`;
-            drawCrispText(ctx, mark, screen.x, screen.y + 6, {
+          const ink = owned && ownerColor ? contrastInk(ownerColor) : "#3b2414";
+          drawCrispText(ctx, title, screen.x, screen.y - (owner || def.price ? 3 : 0), {
+            size,
+            color: ink,
+            maxWidth: boxW - 2,
+          });
+          if (owned) {
+            drawCrispText(ctx, ownedTileStatus(rt), screen.x, screen.y + 6, {
               size: Math.max(8, size - 1),
-              color: ownerColor ?? "#8d5524",
+              color: ink,
               weight: "800",
               maxWidth: boxW - 2,
             });
@@ -631,6 +639,34 @@ export function PixelBoard({
           moving ? moveTag : undefined,
           t,
         );
+      }
+
+      if (cam.zoom >= 0.72) {
+        for (let i = 0; i < 48; i++) {
+          const def = TILES[i]!;
+          const rt = view.tiles[i]!;
+          if (!rt.ownerId || (def.kind !== "city" && def.kind !== "rail")) continue;
+          const owner = view.players.find((p) => p.id === rt.ownerId);
+          if (!owner) continue;
+          const ownerColor = owner.color || playerColorOf(owner.seat);
+          const r = tileRect(i);
+          const ink = contrastInk(ownerColor);
+          const title = tileBoardLabel(def);
+          const nameY = r.side === 0 ? r.y + 16 : r.side === 2 ? r.y + 36 : r.y + 22;
+          const statusY = r.side === 0 ? r.y + 50 : r.side === 2 ? r.y + 50 : r.y + 42;
+          drawCrispText(ctx, title, r.x + r.w / 2, nameY, {
+            size: title.length > 4 ? 10 : 12,
+            color: ink,
+            weight: "800",
+            maxWidth: r.w - 10,
+          });
+          drawCrispText(ctx, ownedTileStatus(rt), r.x + r.w / 2, statusY, {
+            size: 10,
+            color: ink,
+            weight: "800",
+            maxWidth: r.w - 10,
+          });
+        }
       }
 
       if (view.lastAction && view.lastAction.id !== lastActionId.current) {

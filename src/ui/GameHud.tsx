@@ -17,8 +17,8 @@ import { REGIONS, TILES, tileById } from "../../shared/board";
 import { PROPERTY_TYPES, buildCost, propertyLabel, signatureOf } from "../../shared/properties";
 import { buildingTypeIcon, explainTile, starLabel } from "../../shared/tileInfo";
 import { computeCityToll } from "../../shared/tolls";
-import type { CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
-type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat";
+import type { ActionEvent, CardId, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
+type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history";
 
 const SPECIAL_PROMPTS: Partial<
   Record<TileKind, { title: string; text: string; cta: string; panel: Panel; hint: string }>
@@ -63,6 +63,92 @@ function stockHoldValue(state: ClientGameView, youId: string): number {
     if ((h?.levShares ?? 0) > 0) v += Math.max(0, h.levShares * s.price - h.levDebt);
   }
   return Math.round(v);
+}
+
+function actionInvolvesPlayer(action: ActionEvent, playerId: string): boolean {
+  if (action.actorId === playerId || action.targetId === playerId) return true;
+  if (action.deltas.some((d) => d.playerId === playerId)) return true;
+  if (action.lotteryWinners?.some((w) => w.id === playerId)) return true;
+  return false;
+}
+
+function formatDelta(amount: number): string {
+  const sign = amount > 0 ? "+" : "-";
+  return `${sign}¥${Math.abs(amount).toLocaleString("zh-CN")}`;
+}
+
+function ActionHistoryPanel({
+  state,
+  filterId,
+  onFilter,
+}: {
+  state: ClientGameView;
+  filterId: string | "all";
+  onFilter: (id: string | "all") => void;
+}) {
+  const tintOf = (p: { color?: string; seat: number }) => p.color || playerColorOf(p.seat);
+  const rows = (state.actionFeed ?? []).filter((action) => filterId === "all" || actionInvolvesPlayer(action, filterId));
+  return (
+    <div className="action-history" data-testid="action-history">
+      <div className="history-filters" data-testid="history-filters">
+        <button
+          type="button"
+          className={filterId === "all" ? "picked" : ""}
+          data-testid="history-filter-all"
+          onClick={() => onFilter("all")}
+        >
+          全部
+        </button>
+        {state.players.map((p) => (
+          <button
+            type="button"
+            key={p.id}
+            className={`history-chip ${filterId === p.id ? "picked" : ""}`}
+            data-testid={`history-filter-${p.seat}`}
+            onClick={() => onFilter(p.id)}
+            title={p.name}
+          >
+            <i className="avatar-badge tiny" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
+              {avatarEmojiOf(p.avatar)}
+            </i>
+            {p.name}
+          </button>
+        ))}
+      </div>
+      <div className="history-list" data-testid="history-list">
+        {rows.length === 0 ? (
+          <p className="empty-cards">还没有操作记录</p>
+        ) : (
+          rows.map((action) => {
+            const actor = state.players.find((p) => p.id === action.actorId);
+            return (
+              <article key={action.id} className="history-row">
+                <b>
+                  {actor ? (
+                    <i className="avatar-badge tiny" style={{ background: tintOf(actor), borderColor: tintOf(actor) }}>
+                      {avatarEmojiOf(actor.avatar)}
+                    </i>
+                  ) : null}
+                  {action.title}
+                </b>
+                <span>{action.text}</span>
+                {action.deltas.length ? (
+                  <small>
+                    {action.deltas
+                      .map((d) => {
+                        const who = state.players.find((p) => p.id === d.playerId);
+                        return `${who ? avatarEmojiOf(who.avatar) : ""}${who?.name ?? "?"} ${formatDelta(d.amount)}`;
+                      })
+                      .join(" · ")}
+                  </small>
+                ) : null}
+              </article>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 }
 
 function upgradeGate(myTurn: boolean, upgradedThisTurn: boolean): { disabled: boolean; label: string | null } {
@@ -178,6 +264,8 @@ export function GameHud({
   const [bannerHidden, setBannerHidden] = useState(false);
   const [broadcastHidden, setBroadcastHidden] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<string | "all">("all");
+  const [chatTab, setChatTab] = useState<"chat" | "history">("chat");
   const myCities = useMemo(
     () => TILES.filter((t) => state.tiles[t.id]?.ownerId === youId),
     [state.tiles, youId],
@@ -380,6 +468,13 @@ export function GameHud({
             <small>身家 {p.netWorth.toLocaleString("zh-CN")}</small>
           </div>
         ))}
+        <button
+          className="rail-menu-btn"
+          data-testid="rail-action-history"
+          onClick={() => openDrawer("history")}
+        >
+          📜 操作历史
+        </button>
         <button className="rail-menu-btn" data-testid="rail-game-menu" onClick={() => setMenuOpen(true)}>
           🏁 结束 / 返回大厅
         </button>
@@ -565,6 +660,9 @@ export function GameHud({
           </button>
           <button data-testid="open-chat" onClick={() => (panel === "chat" ? closeDrawer() : openDrawer("chat"))}>
             聊天
+          </button>
+          <button data-testid="open-history-dock" onClick={() => (panel === "history" ? closeDrawer() : openDrawer("history"))}>
+            📜 操作历史
           </button>
         </div>
       </div>
@@ -847,6 +945,30 @@ export function GameHud({
           <button className="primary" data-testid="buy-lottery" disabled={!salesOpen} onClick={() => onLottery(lotto)}>
             {salesOpen ? "买一张" : "双轮暂停售票"}
           </button>
+          <section className="lottery-history" data-testid="lottery-history">
+            <h4>开奖历史</h4>
+            {(state.lotteryHistory ?? []).length === 0 ? (
+              <p className="empty-cards">还没有开奖记录，双轮开奖后会出现在这里。</p>
+            ) : (
+              [...(state.lotteryHistory ?? [])].reverse().map((draw) => (
+                <article key={`${draw.round}-${draw.winningNumbers.join("-")}`} className="lottery-history-row">
+                  <b>
+                    第 {draw.round} 轮 · {draw.winningNumbers.join("、")}
+                  </b>
+                  <span>奖池 ¥{draw.jackpot.toLocaleString("zh-CN")}</span>
+                  {draw.winners.length ? (
+                    <small>
+                      {draw.winners
+                        .map((w) => `${w.name} +¥${w.amount.toLocaleString("zh-CN")}`)
+                        .join(" · ")}
+                    </small>
+                  ) : (
+                    <small>无人中奖，奖池滚存至 ¥{draw.jackpot.toLocaleString("zh-CN")}</small>
+                  )}
+                </article>
+              ))
+            )}
+          </section>
         </Sheet>
       ) : null}
 
@@ -896,25 +1018,50 @@ export function GameHud({
 
       {panel === "chat" ? (
         <Sheet title="房间聊天" testId="chat-panel" extraClass="chat-panel" onClose={closeDrawer}>
-          <div className="chat-log">
-            {state.chat.map((m) => (
-              <div key={m.id} className={`chat-line ${m.kind}`}>
-                <b>{m.name}</b> {m.text}
-              </div>
-            ))}
-          </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onChat(chat);
-              setChat("");
-            }}
-          >
-            <input data-testid="chat-input" value={chat} onChange={(e) => setChat(e.target.value)} placeholder="说点什么…" />
-            <button data-testid="chat-send" type="submit">
-              发送
+          <div className="sheet-tabs" data-testid="chat-tabs">
+            <button type="button" className={chatTab === "chat" ? "picked" : ""} data-testid="chat-tab-chat" onClick={() => setChatTab("chat")}>
+              聊天
             </button>
-          </form>
+            <button
+              type="button"
+              className={chatTab === "history" ? "picked" : ""}
+              data-testid="chat-tab-history"
+              onClick={() => setChatTab("history")}
+            >
+              📜 操作历史
+            </button>
+          </div>
+          {chatTab === "history" ? (
+            <ActionHistoryPanel state={state} filterId={historyFilter} onFilter={setHistoryFilter} />
+          ) : (
+            <>
+              <div className="chat-log">
+                {state.chat.map((m) => (
+                  <div key={m.id} className={`chat-line ${m.kind}`}>
+                    <b>{m.name}</b> {m.text}
+                  </div>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onChat(chat);
+                  setChat("");
+                }}
+              >
+                <input data-testid="chat-input" value={chat} onChange={(e) => setChat(e.target.value)} placeholder="说点什么…" />
+                <button data-testid="chat-send" type="submit">
+                  发送
+                </button>
+              </form>
+            </>
+          )}
+        </Sheet>
+      ) : null}
+
+      {panel === "history" ? (
+        <Sheet title="📜 操作历史" testId="history-panel" onClose={closeDrawer}>
+          <ActionHistoryPanel state={state} filterId={historyFilter} onFilter={setHistoryFilter} />
         </Sheet>
       ) : null}
 
