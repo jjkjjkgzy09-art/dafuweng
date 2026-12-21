@@ -2751,6 +2751,53 @@ export function debugLandOnSports(state: GameState, playerId: string): string | 
   return null;
 }
 
+export function debugPrepareRound(state: GameState, round: number): string | null {
+  if (process.env.DAFUWENG_TEST !== "1") return "未知操作";
+  if (state.phase !== "playing") return "对局未开始";
+  const next = Math.max(1, Math.min(MAX_ROUNDS, Math.floor(Number(round) || 1)));
+  state.round = next;
+  syncMapPhase(state);
+  state.turnIndex = 0;
+  state.pending = null;
+  state.dice = null;
+  state.lastMove = null;
+  state.sportsBet = null;
+  state.stockMarket = null;
+  state.upgradedThisTurn = false;
+  for (const p of state.players) {
+    p.hospitalTurns = 0;
+    p.jailTurns = 0;
+    p.hotelTurns = 0;
+    p.stayOnTile = false;
+    p.lotteryPromptedRound = lotterySalesOpen(state.round) ? 0 : state.round;
+  }
+  if (lotterySalesOpen(state.round) && !state.lotteryHistory.some((draw) => draw.round === state.round)) {
+    drawLottery(state);
+  }
+  if (state.round === STOCK_MARKET_UNLOCK_ROUND) announceStockMarketUnlock(state);
+  beginTurn(state);
+  refreshNetWorth(state);
+  return null;
+}
+
+export function debugLandOnTile(state: GameState, playerId: string, tileId: number): string | null {
+  if (process.env.DAFUWENG_TEST !== "1") return "未知操作";
+  const blocked = stockMarketTurnBlockMessage(state);
+  if (blocked) return blocked;
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "preRoll") return "现在不能指定落点";
+  if (!Number.isInteger(tileId) || !isTileIdActive(state, tileId)) return "该格子当前不可用";
+  markLotteryPrompted(p, state.round);
+  const from = p.position;
+  p.position = tileId;
+  state.dice = [1, 1];
+  state.lastMove = { playerId: p.id, from, to: tileId, path: [tileId] };
+  log(state, `${p.name} 测试落地 ${tileById(tileId).name}。`);
+  resolveLanding(state, p, true);
+  return null;
+}
+
 export function actionBuy(state: GameState, playerId: string, accept: boolean): string | null {
   const blocked = stockMarketTurnBlockMessage(state);
   if (blocked) return blocked;
