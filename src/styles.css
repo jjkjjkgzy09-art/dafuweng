@@ -2442,12 +2442,11 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .avatar-picker-label { font-size: 15px; font-weight: 800; margin-bottom: -5px; }
 .lobby-card .avatar-pick { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
 .lobby-card .avatar-pick button {
-  position: relative; background: #fff9e7; color: #4a3826; border: 2px solid #cbb189; border-radius: 6px; padding: 10px 3px 5px;
-  box-shadow: 0 2px 0 #baa075; min-width: 0; gap: 3px; min-height: 80px;
+  position: relative; background: #fff9e7; color: #4a3826; border: 2px solid #cbb189; border-radius: 6px; padding: 5px 3px;
+  box-shadow: 0 2px 0 #baa075; min-width: 0; gap: 0; min-height: 80px;
 }
 .lobby-card .avatar-pick button.picked { border-color: #608454; outline: 2px solid #608454; background: #f1f2cd; transform: none; box-shadow: 0 2px 0 #608454; }
-.lobby-character { width: 58px; height: 58px; object-fit: contain; image-rendering: pixelated; display: block; }
-.avatar-pick .avatar-name { font-size: 13px; font-weight: 800; white-space: nowrap; }
+.lobby-character { width: 68px; height: 68px; object-fit: contain; image-rendering: pixelated; display: block; }
 .avatar-color-mark { position: absolute; top: 6px; left: 6px; width: 9px; height: 9px; border-radius: 3px; background: var(--avatar-color); border: 1px solid #765f47; }
 .avatar-check { position: absolute; top: 3px; right: 5px; color: #fff; background: #518253; border-radius: 4px; font-style: normal; font-size: 12px; padding: 0 3px; }
 .lobby-card input { min-width: 0; border-width: 2px; font-size: 16px; min-height: 42px; padding: 7px 9px; color: #432f1d; }

@@ -93,12 +93,12 @@ export function Lobby({
                 className={avatar === item.id ? "picked" : ""}
                 style={{ ["--avatar-color" as string]: color }}
                 aria-pressed={avatar === item.id}
+                aria-label={item.name}
                 onClick={() => setAvatar(item.id)}
               >
                 <i className="avatar-color-mark" />
                 {avatar === item.id ? <i className="avatar-check" aria-hidden="true">✓</i> : null}
                 <img className="lobby-character" src={`/assets/sprites/characters/${item.id}.png`} alt="" draggable={false} />
-                <span className="avatar-name">{item.name}</span>
               </button>
             );
           })}
@@ -209,7 +209,6 @@ export function RoomLobby({
                         {p.isHost ? " · 房主" : ""}
                         {p.isBot ? " · 电脑" : ""}
                       </b>
-                      <div>{AVATARS.find((a) => a.id === p.avatar)?.name}</div>
                     </div>
                     {isHost && p.isBot ? (
                       <button className="tiny" data-testid={`remove-bot-${p.id}`} onClick={() => onRemoveBot(p.id)}>
