@@ -50,6 +50,7 @@ import {
 } from "../shared/constants";
 import {
   RAIL_IDS,
+  SPORTS_TILE_IDS,
   TILES,
   activeForwardDistance,
   activeTileIdsOf,
@@ -2727,6 +2728,25 @@ export function actionRoll(state: GameState, playerId: string): string | null {
   const { path } = moveAlong(state, p, steps);
   state.lastMove = { playerId: p.id, from, to: p.position, path };
   log(state, `${p.name} 掷出 ${d1}${d2 ? `+${d2}` : ""} = ${steps} 点，来到 ${tileById(p.position).name}。`);
+  resolveLanding(state, p, true);
+  return null;
+}
+
+export function debugLandOnSports(state: GameState, playerId: string): string | null {
+  if (process.env.DAFUWENG_TEST !== "1") return "未知操作";
+  const blocked = stockMarketTurnBlockMessage(state);
+  if (blocked) return blocked;
+  const p = requireTurn(state, playerId);
+  if (typeof p === "string") return p;
+  if (state.turnPhase !== "preRoll") return "现在不能落地体彩";
+  const sportsId = SPORTS_TILE_IDS.find((id) => isTileIdActive(state, id));
+  if (sportsId === undefined) return "本局没有体彩格";
+  markLotteryPrompted(p, state.round);
+  const from = p.position;
+  p.position = sportsId;
+  state.dice = [1, 1];
+  state.lastMove = { playerId: p.id, from, to: sportsId, path: [sportsId] };
+  log(state, `${p.name} 测试落地⚽体彩。`);
   resolveLanding(state, p, true);
   return null;
 }

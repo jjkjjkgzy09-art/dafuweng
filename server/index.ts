@@ -124,6 +124,7 @@ io.on("connection", (socket) => {
     "stock",
     "stockConfirm",
     "sportsPick",
+    "debugLandSports",
     "lottery",
     "lotterySkip",
     "mortgage",
