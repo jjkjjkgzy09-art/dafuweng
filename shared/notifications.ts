@@ -8,6 +8,8 @@ export const BROADCAST_MS = 6000;
 export const CHANCE_CARD_MS = 6000;
 /** 其他行动类全屏提示（入狱、黑市、股市喜报） */
 export const ACTION_OVERLAY_MS = 6000;
+/** 彩票开奖 / 第 31 轮扩图仍可手动确认，但超时后必须自动关闭，避免挡住购票和掷骰。 */
+export const BLOCKING_OVERLAY_AUTO_RELEASE_MS = 8000;
 
 export const NOTICE_DURATIONS = {
   toast: TOAST_MS,
@@ -103,6 +105,14 @@ export function isMapExpansionNotice(
   if (!action) return false;
   const blob = `${action.title ?? ""} ${action.text ?? ""} ${action.eventName ?? ""}`;
   return blob.includes("第 31 轮开启") && blob.includes("地图扩展至 42 格");
+}
+
+/** Lottery draws and map expansion can land on a buy/roll decision; never leave them blocking forever. */
+export function shouldAutoReleaseBlockingOverlay(
+  action: Pick<ActionEvent, "fx" | "title" | "text" | "eventName"> | null | undefined,
+): boolean {
+  if (!action) return false;
+  return action.fx === "lotteryDraw" || isMapExpansionNotice(action);
 }
 
 export function overlayFxOf(

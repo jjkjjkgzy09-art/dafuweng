@@ -27,6 +27,8 @@ import {
   actionSkipUpgrade,
   actionSportsPick,
   debugLandOnSports,
+  debugLandOnTile,
+  debugPrepareRound,
   actionStock,
   actionStockConfirm,
   actionUpgrade,
@@ -306,6 +308,10 @@ export class RoomManager {
         return actionSportsPick(s, playerId, payload.side === "B" ? "B" : "A");
       case "debugLandSports":
         return debugLandOnSports(s, playerId);
+      case "debugPrepareRound":
+        return debugPrepareRound(s, Number(payload.round));
+      case "debugLandTile":
+        return debugLandOnTile(s, playerId, Number(payload.tileId));
       case "lottery":
         return actionLottery(s, playerId, payload.number === undefined ? undefined : Number(payload.number));
       case "lotterySkip":
@@ -383,10 +389,8 @@ export class RoomManager {
         room.state.turnPhase === "preRoll" ? AI_DELAY_MS : AI_DELAY_MS + hops * HOP_MS_PER_TILE + 320;
       room.aiTimer = setTimeout(() => {
         const acted = runAiTurn(room.state);
-        if (acted) {
-          this.broadcast(room);
-          this.schedule(room);
-        }
+        if (acted) this.broadcast(room);
+        this.schedule(room);
       }, delay);
     } else {
       room.turnTimer = setTimeout(() => {

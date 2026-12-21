@@ -276,7 +276,7 @@ export default function App() {
     const ms = DICE_FX_MS + state.lastMove.path.length * 160 + HOP_SETTLE_MS + 900;
     const t = window.setTimeout(() => setSettledMoveKey(moveKey), ms);
     return () => window.clearTimeout(t);
-  }, [landingHold, state?.lastMove, moveKey]);
+  }, [landingHold, moveKey, state?.lastMove?.path.length]);
 
   const lobbyToast = toast ? (
     <div className="toast global-toast" data-testid="toast" data-notice-duration={TOAST_MS} data-notice-dismiss="auto">

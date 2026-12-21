@@ -3,6 +3,7 @@ import { PHASE2_CITY_IDS, TILES } from "../../shared/board";
 import { avatarEmojiOf, playerColorOf, STAGE_TWO_UNLOCK_ROUND } from "../../shared/constants";
 import { GLOBAL_EVENT_CARDS, globalEventById } from "../../shared/events";
 import {
+  BLOCKING_OVERLAY_AUTO_RELEASE_MS,
   NOTICE_DURATIONS,
   capNoticeQueue,
   enqueueUnique,
@@ -12,6 +13,7 @@ import {
   policyForAction,
   queueCountLabel,
   requiresManualConfirm,
+  shouldAutoReleaseBlockingOverlay,
   shouldQueueNotice,
 } from "../../shared/notifications";
 import type { ActionEvent, ClientGameView, SpecialFxKind } from "../../shared/types";
@@ -284,8 +286,10 @@ export function SpecialEffectOverlay({
   useEffect(() => {
     if (!active) return;
     if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
-    if (active.dismiss === "manual" || active.durationMs == null) return;
-    dismissTimer.current = window.setTimeout(() => dismiss(true), active.durationMs);
+    const autoRelease = shouldAutoReleaseBlockingOverlay(active.action);
+    if ((active.dismiss === "manual" || active.durationMs == null) && !autoRelease) return;
+    const waitMs = autoRelease ? BLOCKING_OVERLAY_AUTO_RELEASE_MS : (active.durationMs ?? BLOCKING_OVERLAY_AUTO_RELEASE_MS);
+    dismissTimer.current = window.setTimeout(() => dismiss(true), waitMs);
     return () => {
       if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
     };
