@@ -318,14 +318,14 @@ try {
       dock,
       overlapCamera: overlap(channel, camera),
       overlapDock: overlap(channel, dock),
-      channelBelowCamera: Boolean(channel && camera && channel.top >= camera.bottom - 1),
+      cameraBelowDock: Boolean(camera && dock && camera.top >= dock.bottom - 1),
       channelAboveDock: Boolean(channel && dock && channel.bottom <= dock.top + 1),
     };
   });
   if (!mobileLayout.channel) throw new Error("mobile world channel missing");
   if (mobileLayout.overlapCamera) throw new Error(`world channel overlaps zoom buttons: ${JSON.stringify(mobileLayout)}`);
   if (mobileLayout.overlapDock) throw new Error(`world channel overlaps bottom dock: ${JSON.stringify(mobileLayout)}`);
-  if (!mobileLayout.channelBelowCamera) throw new Error(`world channel must sit below zoom buttons: ${JSON.stringify(mobileLayout)}`);
+  if (!mobileLayout.cameraBelowDock) throw new Error(`overview camera controls must sit below the action dock: ${JSON.stringify(mobileLayout)}`);
   if (!mobileLayout.channelAboveDock) throw new Error(`world channel must sit above bottom dock: ${JSON.stringify(mobileLayout)}`);
   await m.evaluate(() => {
     window.__previewBroadcast?.({ id: "m-b1", title: "频道一", text: "移动端第一条" });

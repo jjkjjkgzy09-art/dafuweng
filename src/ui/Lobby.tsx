@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { AVATARS, MAX_PLAYERS, MIN_PLAYERS, avatarColorOf, contrastInkOf, playerColorOf } from "../../shared/constants";
+import { AVATARS, MAX_PLAYERS, MIN_PLAYERS, avatarColorOf, playerColorOf } from "../../shared/constants";
 import { pickRandomNickname } from "../../shared/nicknames";
 import type { AvatarId, ClientGameView } from "../../shared/types";
-import { PixelAvatar } from "./PixelAvatar";
 
 function NicknameField({
   name,
@@ -71,15 +70,19 @@ export function Lobby({
   return (
     <div className="lobby-screen" data-testid="lobby-home">
       <div className="lobby-card">
-        <div className="logo-row">
-          <PixelAvatar id="panda" className="logo-avatar" title="熊猫团子" />
-          <div>
-            <h1>暴富还是破产</h1>
-            <p>星露风像素小镇 · 2–6 人实时联机</p>
+        <header className="town-title">
+          <div className="logo-row">
+            <span className="title-dice" aria-hidden="true"><img src="/assets/sprites/ui/dice.png" alt="" /></span>
+            <div>
+              <h1>暴富还是破产</h1>
+              <p className="town-subtitle">百城物语</p>
+            </div>
           </div>
-        </div>
+          <p className="town-caption">2–6 人实时联机</p>
+        </header>
         <NicknameField name={name} setName={setName} />
-        <div className="avatar-pick">
+        <div className="avatar-picker-label">选择你的角色</div>
+        <div className="avatar-pick" role="group" aria-label="选择你的角色">
           {AVATARS.map((item) => {
             const color = avatarColorOf(item.id);
             return (
@@ -88,11 +91,14 @@ export function Lobby({
                 type="button"
                 data-testid={`avatar-${item.id}`}
                 className={avatar === item.id ? "picked" : ""}
-                style={{ background: color, color: contrastInkOf(color), borderColor: avatar === item.id ? "#3b2414" : color }}
+                style={{ ["--avatar-color" as string]: color }}
+                aria-pressed={avatar === item.id}
+                aria-label={item.name}
                 onClick={() => setAvatar(item.id)}
               >
-                <PixelAvatar id={item.id} title={item.name} />
-                {item.name}
+                <i className="avatar-color-mark" />
+                {avatar === item.id ? <i className="avatar-check" aria-hidden="true">✓</i> : null}
+                <img className="lobby-character" src={`/assets/sprites/characters/${item.id}.png`} alt="" draggable={false} />
               </button>
             );
           })}
@@ -173,7 +179,7 @@ export function RoomLobby({
   return (
     <div className="lobby-screen" data-testid="room-lobby">
       <div className="lobby-card wide">
-        <h1>房间大厅</h1>
+        <header className="room-title"><h1>百城物语 · 房间大厅</h1><p>{state.players.length} / {MAX_PLAYERS} 位玩家</p></header>
         {me && onRename ? <RoomNicknameEditor current={me.name} takenNames={takenNames} onRename={onRename} /> : null}
         <div className="room-code-box">
           <div>
@@ -194,16 +200,15 @@ export function RoomLobby({
               <div key={i} className={`seat ${p ? "filled" : ""}`} data-testid={`seat-${i}`}>
                 {p ? (
                   <>
-                    <div className="seat-avatar avatar-badge" style={{ background: p.color || playerColorOf(p.seat) }}>
-                      <PixelAvatar id={p.avatar} />
+                    <div className="seat-avatar" style={{ background: p.color || playerColorOf(p.seat) }}>
+                      <img className="lobby-character" src={`/assets/sprites/characters/${p.avatar}.png`} alt="" draggable={false} />
                     </div>
-                    <div>
+                    <div className="seat-info">
                       <b>
                         {p.name}
                         {p.isHost ? " · 房主" : ""}
                         {p.isBot ? " · 电脑" : ""}
                       </b>
-                      <div>{AVATARS.find((a) => a.id === p.avatar)?.name}</div>
                     </div>
                     {isHost && p.isBot ? (
                       <button className="tiny" data-testid={`remove-bot-${p.id}`} onClick={() => onRemoveBot(p.id)}>
@@ -212,7 +217,7 @@ export function RoomLobby({
                     ) : null}
                   </>
                 ) : (
-                  <span>空座位</span>
+                  <span className="empty-seat">等待伙伴加入</span>
                 )}
               </div>
             );
