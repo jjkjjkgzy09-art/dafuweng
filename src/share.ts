@@ -6,9 +6,9 @@ export function inviteUrl(roomCode?: string) {
 export function wechatInviteText(roomCode?: string) {
   const url = inviteUrl(roomCode);
   if (roomCode) {
-    return `🐼 来玩《暴富还是破产：中国大富翁》！\n房间码：${roomCode}\n微信里点开就能进：${url}\n六人局，暴富还是破产一夜之间～`;
+    return `🐼 来玩《暴富还是破产之百城物语》！\n房间码：${roomCode}\n微信里点开就能进：${url}\n2–6 人联机，环游小镇！`;
   }
-  return `🐼 来玩《暴富还是破产：中国大富翁》！\n微信里点开就能玩：${url}\n叫上朋友，六人局马上开！`;
+  return `🐼 来玩《暴富还是破产之百城物语》！\n微信里点开就能玩：${url}\n叫上朋友，马上开局！`;
 }
 
 export async function copyText(text: string): Promise<boolean> {

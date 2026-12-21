@@ -2289,3 +2289,223 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   .opening-skyline img:nth-child(3) { animation-delay: .20s; }
   @keyframes townRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 }
+
+/* 百城物语 · fixed-size board. Keep the interactive dashboard within the
+   route's inner rectangle. Detailed camera retains the established HUD. */
+.board-dashboard { display: contents; }
+.world-channel-heading { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.world-channel-history { display: none; }
+.game-root[data-board-view="overview"] { background: #88a66d; }
+.game-root[data-board-view="overview"] .board-dashboard {
+  position: absolute;
+  left: var(--board-inner-left);
+  top: var(--board-inner-top);
+  width: var(--board-inner-width);
+  height: var(--board-inner-height);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 7px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  pointer-events: auto;
+}
+.game-root[data-board-view="overview"] .board-dashboard .tour-controls { display: contents; }
+.game-root[data-board-view="overview"] .asset-strip {
+  top: calc(5px + var(--safe-top)); left: 6px; right: 6px; min-height: 32px;
+  background: #fff0d1; color: #3d3424; font-size: 12px; border: 2px solid #61462b;
+  border-radius: 6px; gap: 7px; justify-content: space-between; padding: 4px 8px;
+  box-shadow: 0 2px 0 #4c3e27; overflow-x: auto;
+}
+.game-root[data-board-view="overview"] .asset-strip .asset-sep { display: none; }
+.game-root[data-board-view="overview"] .asset-strip b { font-size: 13px; }
+.game-root[data-board-view="overview"] .asset-strip .debt { color: #a13b2e; }
+.game-root[data-board-view="overview"] .asset-strip .asset-cash.pulse-in b { color: #237647; text-shadow: none; }
+.game-root[data-board-view="overview"] .asset-strip .asset-cash.pulse-out b { color: #b44335; text-shadow: none; }
+.game-root[data-board-view="overview"] .utility-row {
+  top: calc(42px + var(--safe-top)); height: 28px; left: 6px; right: 6px; justify-content: flex-start; gap: 5px; overflow: auto;
+}
+.game-root[data-board-view="overview"] .utility-row button {
+  min-height: 28px; height: 28px; padding: 0 8px; font-size: 12px; font-weight: 700;
+}
+.game-root[data-board-view="overview"] .utility-row .my-color-badge { height: 28px; min-height: 28px; font-size: 11px; margin-left: auto; }
+.game-root[data-board-view="overview"] .utility-row .stock-god-chip.is-empty { display: none; }
+.game-root[data-board-view="overview"] .player-rail {
+  position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%; gap: 5px; padding: 5px; overflow: visible;
+  flex: 0 0 auto; background: #f8ecd1; border: 2px solid #735330; border-radius: 7px;
+  box-shadow: 0 2px 0 #56422c;
+}
+.game-root[data-board-view="overview"] .player-rail.collapsed { display: none; }
+.game-root[data-board-view="overview"] .player-chip {
+  min-width: 0; padding: 3px 3px 4px; min-height: 44px; background: #fff9ea;
+  border-width: 2px; border-radius: 4px; box-shadow: none;
+}
+.game-root[data-board-view="overview"] .player-chip.active { background: #fff0ba; outline: 2px solid #f3bc50; outline-offset: -1px; }
+.game-root[data-board-view="overview"] .player-chip.dead { opacity: .55; }
+.game-root[data-board-view="overview"] .player-chip-main { gap: 2px; }
+.game-root[data-board-view="overview"] .player-chip-name { display: flex; flex-wrap: nowrap; gap: 3px; font-size: 12px; line-height: 17px; }
+.game-root[data-board-view="overview"] .player-chip-name .avatar-badge { padding: 0; border: 1px solid #a18a66; width: 18px; height: 18px; min-width: 18px; border-radius: 4px; }
+.game-root[data-board-view="overview"] .player-chip-name .pixel-avatar { width: 16px; height: 16px; }
+.game-root[data-board-view="overview"] .player-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.game-root[data-board-view="overview"] .player-chip-main .player-cash { font-size: 12px; font-weight: 800; line-height: 17px; letter-spacing: -.2px; color: #2e5a3c; white-space: nowrap; text-align: center; }
+.game-root[data-board-view="overview"] .player-chip-main small,
+.game-root[data-board-view="overview"] .player-chip-main em,
+.game-root[data-board-view="overview"] .player-chip .stock-god-badge,
+.game-root[data-board-view="overview"] .player-rail .rail-menu-btn { display: none; }
+.game-root[data-board-view="overview"] .turn-strip { display: none; }
+.game-root[data-board-view="overview"] .turn-hint {
+  position: static; transform: none; flex: 0 0 auto; width: 100%; max-width: none;
+  border: 2px solid #725334; border-radius: 6px; background: #503d2a; color: #fff0ca;
+  padding: 6px 5px; font-size: 13px; font-weight: 700; min-height: 32px;
+  line-height: 1.35; box-shadow: 0 2px 0 #58452d;
+}
+.game-root[data-board-view="overview"] .world-channel {
+  display: flex; flex-direction: column; gap: 3px; position: static; transform: none; width: 100%;
+  min-height: 83px; max-height: unset; flex: 0 0 auto; padding: 5px 7px; border-radius: 6px;
+  background: #fff7e7; border: 2px solid #795c37; box-shadow: 0 2px 0 #58452d;
+}
+.game-root[data-board-view="overview"] .world-channel-heading { justify-content: space-between; width: 100%; color: #74522e; }
+.game-root[data-board-view="overview"] .world-channel-tag { padding: 0; color: #77532e; background: transparent; border: 0; font-size: 12px; line-height: 15px; letter-spacing: 0; }
+.game-root[data-board-view="overview"] .world-channel-tag::before { content: "● "; color: #488347; }
+.game-root[data-board-view="overview"] .world-channel-history { display: inline; font-size: 11px; font-weight: 700; }
+.game-root[data-board-view="overview"] .world-channel-lines { gap: 2px; }
+.game-root[data-board-view="overview"] .world-channel-line { font-size: 12px; line-height: 16px; opacity: 1; }
+.game-root[data-board-view="overview"] .world-channel-line.rank-3,
+.game-root[data-board-view="overview"] .world-channel-line.rank-2 { opacity: .88; }
+.game-root[data-board-view="overview"] .world-channel-line.rank-1 { color: #3e3528; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.game-root[data-board-view="overview"] .camera-controls {
+  position: fixed; left: 50%; right: auto; bottom: calc(5px + var(--safe-bottom)); top: auto;
+  transform: translateX(-50%); width: max-content; display: flex; gap: 5px; justify-content: center;
+  padding: 3px 5px; background: #e7d9b7; border: 2px solid #715838; border-radius: 7px;
+}
+.game-root[data-board-view="overview"] .camera-controls button:not(.sr-only) {
+  font-size: 13px; min-width: 35px; height: 30px; min-height: 30px; padding: 0 8px;
+}
+.game-root[data-board-view="overview"] .camera-controls button[data-testid="fit-board"] { background: #a5c28b; }
+.game-root[data-board-view="overview"] .action-dock {
+  position: static; transform: none; margin-top: auto; flex: 0 0 auto; width: 100%;
+  border: 2px solid #735330; border-radius: 6px; background: #fcf0d5; box-shadow: 0 2px 0 #58452d;
+  padding: 6px; gap: 6px; max-height: none; overflow: visible;
+}
+.game-root[data-board-view="overview"] .action-dock button.big { width: 100%; min-height: 36px; padding: 4px 8px; font-size: 16px; }
+.game-root[data-board-view="overview"] .action-dock .panel-btns { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 100%; gap: 5px; }
+.game-root[data-board-view="overview"] .action-dock .panel-btns button { font-size: 12px; min-width: 0; min-height: 30px; font-weight: 700; padding: 3px 0; border-width: 2px; box-shadow: 1px 2px 0 #795531; }
+.game-root[data-board-view="overview"] .action-dock .panel-btns button:last-child { grid-column: auto; }
+.game-root[data-board-view="overview"] .action-dock :is(.buy-box,.upgrade-home-prompt,.jail-hint) { font-size: 13px; max-height: 160px; overflow-y: auto; }
+.game-root[data-board-view="overview"] .action-dock :is(.buy-box,.upgrade-home-prompt) button { min-height: 33px; padding: 4px; font-size: 13px; }
+.game-root[data-board-view="overview"] .buy-box small { font-size: 12px; }
+.game-root[data-board-view="overview"] .turn-actions { width: 100%; }
+.game-root[data-board-view="overview"] .log-box { display: none; }
+.game-root[data-board-view="overview"] .event-status-badge { top: calc(72px + var(--safe-top)); left: 50%; transform: translateX(-50%); }
+.game-root[data-board-view="overview"] .commerce-status-stack { top: calc(103px + var(--safe-top)); left: 50%; transform: translateX(-50%); max-width: 90%; }
+.game-root[data-board-view="overview"] .stock-market-banner,
+.game-root[data-board-view="overview"] .tile-prompt,
+.game-root[data-board-view="overview"] .tile-inspect.tile-card {
+  position: absolute; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%,-50%);
+  width: min(340px, calc(100% - 26px)); max-height: min(68dvh, 510px); overflow-y: auto;
+  border: 3px solid #725033; border-radius: 9px; padding: 12px; background: #fff3d9;
+  font-size: 15px; box-shadow: 0 5px 0 #4b382b, 0 0 0 9999px #34271850;
+}
+.game-root[data-board-view="overview"] .stock-market-banner b,
+.game-root[data-board-view="overview"] .tile-prompt b { font-size: 17px; }
+.game-root[data-board-view="overview"] .tile-card small,
+.game-root[data-board-view="overview"] .tile-card p,
+.game-root[data-board-view="overview"] .tile-card-owner { font-size: 14px; line-height: 1.55; }
+.game-root[data-board-view="overview"] .tile-inspect.tile-card .tile-card-head { top: -12px; background: #fff3d9; }
+.game-root[data-board-view="overview"] .panel:not(.stock-sheet) { bottom: calc(12px + var(--safe-bottom)); }
+.game-root[data-board-view="overview"] .cash-flow-stack { z-index: 50; }
+.settle-hero { text-align: center; display: grid; gap: 5px; font-size: 22px; }
+.settle-hero span { font-size: 46px; }
+
+/* Lobby and room: original full-body characters on warm paper over the town. */
+.lobby-screen {
+  background: linear-gradient(180deg,#233c4466,#223d30a8), url("/assets/town-tour.webp") center 38% / cover no-repeat, #88a66d;
+  padding: calc(12px + var(--safe-top)) 12px calc(16px + var(--safe-bottom));
+}
+.lobby-card {
+  max-width: 430px; background: #fff4d8; border: 3px solid #68472d;
+  padding: 14px; gap: 11px; border-radius: 10px;
+  box-shadow: inset 0 0 0 3px #e4c590, 0 5px 0 #4b3323, 0 14px 28px #253b2c5e;
+}
+.lobby-card.wide { max-width: 510px; }
+.town-title { display: grid; place-items: center; gap: 6px; padding: 3px 0 7px; border-bottom: 2px dashed #d5b785; }
+.town-title .logo-row { gap: 7px; }
+.title-dice { width: 50px; height: 50px; background: #e9c17a; border: 2px solid #8c602f; border-radius: 8px; display: grid; place-items: center; box-shadow: 0 3px 0 #b28449; transform: rotate(-5deg); }
+.title-dice img { width: 40px; height: 40px; image-rendering: pixelated; object-fit: contain; }
+.town-title h1 { font-size: clamp(25px,7.2vw,34px); white-space: nowrap; font-weight: 900; color: #884d32; line-height: 1.2; letter-spacing: .02em; text-shadow: 0 2px 0 #ebcf98; }
+.lobby-card .town-subtitle { font-size: 23px; color: #476c52; letter-spacing: .26em; font-weight: 800; opacity: 1; line-height: 1.1; text-align: center; }
+.lobby-card .town-caption { font-size: 13px; opacity: 1; color: #6c5b41; }
+.avatar-picker-label { font-size: 15px; font-weight: 800; margin-bottom: -5px; }
+.lobby-card .avatar-pick { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.lobby-card .avatar-pick button {
+  position: relative; background: #fff9e7; color: #4a3826; border: 2px solid #cbb189; border-radius: 6px; padding: 10px 3px 5px;
+  box-shadow: 0 2px 0 #baa075; min-width: 0; gap: 3px; min-height: 80px;
+}
+.lobby-card .avatar-pick button.picked { border-color: #608454; outline: 2px solid #608454; background: #f1f2cd; transform: none; box-shadow: 0 2px 0 #608454; }
+.lobby-character { width: 58px; height: 58px; object-fit: contain; image-rendering: pixelated; display: block; }
+.avatar-pick .avatar-name { font-size: 13px; font-weight: 800; white-space: nowrap; }
+.avatar-color-mark { position: absolute; top: 6px; left: 6px; width: 9px; height: 9px; border-radius: 3px; background: var(--avatar-color); border: 1px solid #765f47; }
+.avatar-check { position: absolute; top: 3px; right: 5px; color: #fff; background: #518253; border-radius: 4px; font-style: normal; font-size: 12px; padding: 0 3px; }
+.lobby-card input { min-width: 0; border-width: 2px; font-size: 16px; min-height: 42px; padding: 7px 9px; color: #432f1d; }
+.lobby-card button:not(.avatar-pick button) { min-height: 41px; font-size: 14px; font-weight: 700; border-width: 2px; border-radius: 5px; }
+.lobby-card button[data-testid="create-room"] { font-size: 17px; min-height: 46px; }
+.lobby-card .join-row { grid-template-columns: minmax(0,1fr) auto; gap: 7px; }
+.lobby-card .join-row button { min-width: 84px; width: auto; }
+.lobby-card .room-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; }
+.lobby-card .room-title h1 { font-size: 21px; color: #78452e; }
+.lobby-card .room-title p { font-weight: 800; color: #45664b; }
+.lobby-card .room-code-box { padding: 9px; background: #f3e4ba; border-radius: 6px; border: 2px solid #ad8c57; gap: 5px; }
+.lobby-card .room-code-box strong { font-size: 25px; font-weight: 900; letter-spacing: 2px; display: block; margin: 2px 0; }
+.lobby-card .invite-url { font-size: 11px; color: #76664d; }
+.lobby-card .seat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.lobby-card .seat { padding: 6px; min-height: 74px; min-width: 0; gap: 5px; background: #fcf5df; border: 2px solid #b9a37b; border-radius: 6px; display: grid; grid-template-columns: auto minmax(0,1fr); }
+.lobby-card .seat:not(.filled) { border-style: dashed; display: grid; place-items: center; grid-template-columns: 1fr; color: #8d7b5c; }
+.lobby-card .seat-avatar { width: 40px; height: 46px; border-radius: 5px; display: grid; place-items: center; }
+.lobby-card .seat-avatar .lobby-character { width: 40px; height: 44px; }
+.seat-info { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.seat-info b { font-size: 13px; }
+.lobby-card .seat button.tiny { grid-column: 2; min-height: 24px; padding: 1px 4px; font-size: 11px; }
+.lobby-card .lobby-footer { background: #fff4d8; bottom: calc(-16px - var(--safe-bottom)); }
+.lobby-card .lobby-footer .lobby-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+.lobby-card .lobby-footer .lobby-actions small { grid-column: 1 / -1; font-size: 12px; color: #6d5e46; text-align: center; }
+@media (max-height: 700px), (max-width: 360px) {
+  .game-root[data-board-view="overview"] .board-dashboard { gap: 4px; padding: 2px; }
+  .game-root[data-board-view="overview"] .player-rail { gap: 3px; padding: 3px; }
+  .game-root[data-board-view="overview"] .player-chip { padding: 2px; min-height: 40px; }
+  .game-root[data-board-view="overview"] .player-chip-name,
+  .game-root[data-board-view="overview"] .player-chip-main .player-cash { font-size: 11px; }
+  .game-root[data-board-view="overview"] .world-channel { min-height: 72px; padding: 3px 5px; }
+  .game-root[data-board-view="overview"] .world-channel-line { font-size: 11px; line-height: 14px; }
+  .game-root[data-board-view="overview"] .action-dock { padding: 4px; gap: 4px; }
+  .game-root[data-board-view="overview"] .action-dock .panel-btns { gap: 3px; }
+  .game-root[data-board-view="overview"] .action-dock .panel-btns button { min-height: 28px; font-size: 11px; }
+  .game-root[data-board-view="overview"] .turn-hint { padding: 3px; font-size: 12px; }
+}
+
+/* Detail view uses the same compact player information without blocking the map. */
+.game-root[data-board-view="detail"] .player-rail.open {
+  top: calc(73px + var(--safe-top)); left: 7px; right: 7px; width: auto;
+  display: flex; gap: 5px; padding: 3px 2px; flex-wrap: nowrap; overflow-x: auto;
+  scrollbar-width: thin; overscroll-behavior: contain;
+}
+.game-root[data-board-view="detail"] .player-chip {
+  min-width: 100px; flex: 1 0 100px; min-height: 45px; padding: 3px 5px;
+  border-width: 2px; border-radius: 5px; box-shadow: 0 2px 0 #503c2b;
+}
+.game-root[data-board-view="detail"] .player-chip-main { gap: 2px; padding: 0; }
+.game-root[data-board-view="detail"] .player-chip-name { display: flex; align-items: center; flex-wrap: nowrap; gap: 3px; font-size: 12px; }
+.game-root[data-board-view="detail"] .player-chip-name .avatar-badge { width: 18px; height: 18px; min-width: 18px; }
+.game-root[data-board-view="detail"] .player-chip-name .pixel-avatar { width: 16px; height: 16px; }
+.game-root[data-board-view="detail"] .player-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.game-root[data-board-view="detail"] .player-chip-main .player-cash { font-size: 12px; font-weight: 800; color: #276748; text-align: center; }
+.game-root[data-board-view="detail"] .player-chip-main small,
+.game-root[data-board-view="detail"] .player-chip-main em,
+.game-root[data-board-view="detail"] .player-chip .stock-god-badge,
+.game-root[data-board-view="detail"] .player-rail .rail-menu-btn,
+.game-root[data-board-view="detail"] .turn-strip { display: none; }
+.game-root[data-board-view="detail"] .turn-hint { top: calc(124px + var(--safe-top)); font-size: 13px; padding: 4px 7px; }
+.game-root[data-board-view="detail"] .player-rail.collapsed ~ .turn-hint { top: calc(74px + var(--safe-top)); }

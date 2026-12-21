@@ -300,7 +300,7 @@ export function GameHud({
   const [lotto, setLotto] = useState(7);
   const [shares, setShares] = useState(5);
   const [pickedType, setPickedType] = useState<PropertyKind>("signature");
-  const [railOpen, setRailOpen] = useState(() => typeof window === "undefined" || window.innerWidth > 720);
+  const [railOpen, setRailOpen] = useState(true);
   const [promptDismissed, setPromptDismissed] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<string | "all">("all");
@@ -628,7 +628,7 @@ export function GameHud({
           data-testid="player-rail-toggle"
           onClick={() => setRailOpen((v) => !v)}
         >
-          {railOpen ? "收起" : `👥 ${state.players.length}`}
+          {railOpen ? `玩家 ${state.players.length} ▴` : `玩家 ${state.players.length} ▾`}
         </button>
         <button data-testid="mute-toggle" onClick={onMute}>
           {muted ? "🔇" : "🔊"}
@@ -637,7 +637,7 @@ export function GameHud({
           邀请
         </button>
         <button data-testid="open-game-menu" onClick={() => setMenuOpen(true)}>
-          🏁 结束
+          菜单
         </button>
         {me ? (
           <div
@@ -657,19 +657,21 @@ export function GameHud({
           </div>
         ) : (
           <div className="stock-god-chip is-empty" data-testid="board-stock-god">
-            👑 股神虚位以待
+            👑 股神待定
           </div>
         )}
         <span className="sr-only" data-testid="jackpot-label">
           奖池 {state.lottery.jackpot.toLocaleString("zh-CN")}
         </span>
       </div>
+      <div className="board-dashboard" data-testid="board-dashboard">
       <aside className={`player-rail ${railOpen ? "open" : "collapsed"}`} data-testid="player-rail">
         {state.players.map((p) => (
           <div
             key={p.id}
             className={`player-chip ${p.id === cur?.id ? "active" : ""} ${p.bankrupt ? "dead" : ""}`}
             data-testid={`player-${p.seat}`}
+            style={{ borderColor: tintOf(p) }}
           >
             <button
               type="button"
@@ -684,11 +686,10 @@ export function GameHud({
                 <i className="avatar-badge" style={{ background: tintOf(p), borderColor: tintOf(p) }}>
                   <PixelAvatar id={p.avatar} />
                 </i>
-                {p.name}
-                {p.id === youId ? "（你）" : ""}
+                <span className="player-name-text" title={p.name}>{p.name}{p.id === youId ? " · 你" : ""}</span>
                 {state.stockGodId === p.id ? <i className="stock-god-badge" data-testid={`stock-god-badge-${p.seat}`}>👑 股神</i> : null}
               </b>
-              <span>{p.bankrupt ? "破产" : `${p.cash.toLocaleString("zh-CN")} 元`}</span>
+              <span className="player-cash">{p.bankrupt ? "破产" : `¥${p.cash.toLocaleString("zh-CN")}`}</span>
               <small>身家 {p.netWorth.toLocaleString("zh-CN")}</small>
               <em>看资产</em>
             </button>
@@ -725,6 +726,149 @@ export function GameHud({
           </i>
         ) : null}
         {turnHint}
+      </div>
+      <div className="tour-controls">
+      <div className="camera-controls" data-testid="camera-controls">
+        <button data-testid="fit-board" onClick={() => onCamera("fit")}>
+          全图
+        </button>
+        <button data-testid="overview-toggle" className="sr-only" onClick={() => onCamera("fit")}>
+          全图
+        </button>
+        <button data-testid="center-me" onClick={() => onCamera("me")}>
+          我
+        </button>
+        <button data-testid="follow-turn" onClick={() => onCamera("turn")} aria-label="跟随当前行动玩家">
+          跟随
+        </button>
+        <button data-testid="zoom-in" onClick={() => onCamera("in")}>
+          +
+        </button>
+        <button data-testid="zoom-out" onClick={() => onCamera("out")}>
+          −
+        </button>
+      </div>
+
+      <WorldChannel state={state} onOpenHistory={() => openDrawer("history")} />
+
+      <div className="action-dock">
+        {myTurn && state.turnPhase === "preRoll" ? (
+          <button className="primary big" data-testid="roll-dice" onClick={onRoll}>
+            {(me?.jailTurns ?? 0) > 0 ? "摇骰子出狱" : "掷骰子"}
+          </button>
+        ) : null}
+        {myTurn && !landingHold && state.turnPhase === "awaitBuy" && state.pending?.type === "buy" ? (
+          <div className="buy-box" data-testid="buy-prompt">
+            <span>
+              购买 {tileById(state.pending.tileId).name}？{state.pending.price} 元
+              {tileById(state.pending.tileId).kind === "rail" ? ` · ${railTollRuleText()}` : ""}
+            </span>
+            <button className="primary" data-testid="buy-city" onClick={onBuy}>
+              买下
+            </button>
+            <button data-testid="skip-buy" onClick={onSkipBuy}>
+              放弃
+            </button>
+          </div>
+        ) : null}
+        {myTurn && !landingHold && state.turnPhase === "awaitCommerceSelect" && state.pending?.type === "commerceSelect" ? (
+          <div className="buy-box rail-transfer-box" data-testid="commerce-select-prompt">
+            <span>网红探店：选择 1 处自己未抵押的房产，过路费 +25%，持续到你的下回合开始前。</span>
+            {state.pending.tileIds.map((id) => (
+              <button key={id} className="primary" data-testid={`commerce-pick-${id}`} onClick={() => onCommerceSelect(id)}>
+                {tileById(id).name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {myTurn && !landingHold && state.turnPhase === "awaitRailTransfer" && state.pending?.type === "railTransfer" ? (
+          <div className="buy-box rail-transfer-box" data-testid="rail-transfer-prompt">
+            <span>
+              高铁换乘：留在 {tileById(state.pending.fromTileId).name}，或前往另一座车站。每回合最多 1 次，直达且不领起点薪水。
+            </span>
+            <small>{railTransferRuleText()}</small>
+            <button className="primary" data-testid="rail-transfer-stay" onClick={() => onRailTransfer(null)}>
+              留在当前车站
+            </button>
+            {state.pending.destinations.map((id) => (
+              <button key={id} data-testid={`rail-transfer-${id}`} onClick={() => onRailTransfer(id)}>
+                乘坐高铁前往{tileById(id).name}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {myTurn && !landingHold && state.turnPhase === "awaitUpgrade" && state.pending?.type === "upgrade" ? (
+          <div className="upgrade-home-prompt" data-testid="upgrade-home-prompt">
+            <b>
+              回到自家 {tileById(state.pending.tileId).name} (Lv{state.pending.fromLevel})！花 ¥
+              {state.pending.cost.toLocaleString("zh-CN")} 升级到 Lv{state.pending.toLevel}？
+            </b>
+            {state.tiles[state.pending.tileId]?.propertyType === "nightmarket" ? (
+              <small data-testid="upgrade-nightmarket-rule">{nightmarketRuleText()}</small>
+            ) : null}
+            <div className="row">
+              <button
+                className="upgrade-cta"
+                data-testid="upgrade-now"
+                onClick={() => onUpgrade(me?.position ?? 0)}
+              >
+                立即升级 (¥{state.pending.cost.toLocaleString("zh-CN")})
+              </button>
+              <button data-testid="skip-upgrade" onClick={onSkipUpgrade}>
+                暂不升级
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {myTurn && !landingHold && state.turnPhase === "postRoll" ? (
+          <div className="turn-actions">
+            <button className="primary big" data-testid="end-turn" onClick={onEndTurn}>
+              结束回合
+            </button>
+          </div>
+        ) : null}
+        {myTurn && (me?.jailTurns ?? 0) > 0 ? (
+          <div className="jail-hint" data-testid="jail-hint">
+            监狱（掷出双数即可出狱）· 剩余 {me!.jailTurns} 次
+            {state.turnPhase === "preRoll" ? (
+              <button data-testid="pay-jail" onClick={onPayJail}>
+                交 ¥{JAIL_BAIL} 保释金
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="panel-btns">
+          <button data-testid="open-cards" onClick={() => (panel === "cards" ? closeDrawer() : openDrawer("cards"))}>
+            机会卡 {me?.cards.length ?? 0}
+          </button>
+          <button data-testid="open-stock" onClick={() => (panel === "stock" ? closeDrawer() : openDrawer("stock"))}>
+            {stockUnlocked ? "股市" : "🔒股市"}
+          </button>
+          <button data-testid="open-bank" onClick={() => (panel === "bank" ? closeDrawer() : openDrawer("bank"))}>
+            银行
+          </button>
+          <button data-testid="open-lottery" onClick={() => (panel === "lottery" ? closeDrawer() : openDrawer("lottery"))}>
+            彩票
+          </button>
+          <button
+            data-testid="open-assets"
+            onClick={() => {
+              if (panel === "assets") closeDrawer();
+              else {
+                setInspectId(youId);
+                openDrawer("assets");
+              }
+            }}
+          >
+            资产
+          </button>
+          <button data-testid="open-history-dock" onClick={() => (panel === "history" ? closeDrawer() : openDrawer("history"))}>
+            操作历史
+          </button>
+        </div>
+      </div>
+
+      </div>
       </div>
 
       {stockTradingOpen && stockMarket && !hideStockBanner ? (
@@ -889,149 +1033,6 @@ export function GameHud({
           </div>
         </div>
       ) : null}
-
-      <div className="tour-controls">
-      <div className="camera-controls" data-testid="camera-controls">
-        <button data-testid="fit-board" onClick={() => onCamera("fit")}>
-          全图
-        </button>
-        <button data-testid="overview-toggle" className="sr-only" onClick={() => onCamera("fit")}>
-          全图
-        </button>
-        <button data-testid="center-me" onClick={() => onCamera("me")}>
-          我
-        </button>
-        <button data-testid="follow-turn" onClick={() => onCamera("turn")} aria-label="跟随当前行动玩家">
-          跟随
-        </button>
-        <button data-testid="zoom-in" onClick={() => onCamera("in")}>
-          +
-        </button>
-        <button data-testid="zoom-out" onClick={() => onCamera("out")}>
-          −
-        </button>
-      </div>
-
-      <WorldChannel state={state} onOpenHistory={() => openDrawer("history")} />
-
-      <div className="action-dock">
-        {myTurn && state.turnPhase === "preRoll" ? (
-          <button className="primary big" data-testid="roll-dice" onClick={onRoll}>
-            {(me?.jailTurns ?? 0) > 0 ? "摇骰子出狱" : "掷骰子"}
-          </button>
-        ) : null}
-        {myTurn && !landingHold && state.turnPhase === "awaitBuy" && state.pending?.type === "buy" ? (
-          <div className="buy-box" data-testid="buy-prompt">
-            <span>
-              购买 {tileById(state.pending.tileId).name}？{state.pending.price} 元
-              {tileById(state.pending.tileId).kind === "rail" ? ` · ${railTollRuleText()}` : ""}
-            </span>
-            <button className="primary" data-testid="buy-city" onClick={onBuy}>
-              买下
-            </button>
-            <button data-testid="skip-buy" onClick={onSkipBuy}>
-              放弃
-            </button>
-          </div>
-        ) : null}
-        {myTurn && !landingHold && state.turnPhase === "awaitCommerceSelect" && state.pending?.type === "commerceSelect" ? (
-          <div className="buy-box rail-transfer-box" data-testid="commerce-select-prompt">
-            <span>网红探店：选择 1 处自己未抵押的房产，过路费 +25%，持续到你的下回合开始前。</span>
-            {state.pending.tileIds.map((id) => (
-              <button key={id} className="primary" data-testid={`commerce-pick-${id}`} onClick={() => onCommerceSelect(id)}>
-                {tileById(id).name}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {myTurn && !landingHold && state.turnPhase === "awaitRailTransfer" && state.pending?.type === "railTransfer" ? (
-          <div className="buy-box rail-transfer-box" data-testid="rail-transfer-prompt">
-            <span>
-              高铁换乘：留在 {tileById(state.pending.fromTileId).name}，或前往另一座车站。每回合最多 1 次，直达且不领起点薪水。
-            </span>
-            <small>{railTransferRuleText()}</small>
-            <button className="primary" data-testid="rail-transfer-stay" onClick={() => onRailTransfer(null)}>
-              留在当前车站
-            </button>
-            {state.pending.destinations.map((id) => (
-              <button key={id} data-testid={`rail-transfer-${id}`} onClick={() => onRailTransfer(id)}>
-                乘坐高铁前往{tileById(id).name}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {myTurn && !landingHold && state.turnPhase === "awaitUpgrade" && state.pending?.type === "upgrade" ? (
-          <div className="upgrade-home-prompt" data-testid="upgrade-home-prompt">
-            <b>
-              回到自家 {tileById(state.pending.tileId).name} (Lv{state.pending.fromLevel})！花 ¥
-              {state.pending.cost.toLocaleString("zh-CN")} 升级到 Lv{state.pending.toLevel}？
-            </b>
-            {state.tiles[state.pending.tileId]?.propertyType === "nightmarket" ? (
-              <small data-testid="upgrade-nightmarket-rule">{nightmarketRuleText()}</small>
-            ) : null}
-            <div className="row">
-              <button
-                className="upgrade-cta"
-                data-testid="upgrade-now"
-                onClick={() => onUpgrade(me?.position ?? 0)}
-              >
-                立即升级 (¥{state.pending.cost.toLocaleString("zh-CN")})
-              </button>
-              <button data-testid="skip-upgrade" onClick={onSkipUpgrade}>
-                暂不升级
-              </button>
-            </div>
-          </div>
-        ) : null}
-        {myTurn && !landingHold && state.turnPhase === "postRoll" ? (
-          <div className="turn-actions">
-            <button className="primary big" data-testid="end-turn" onClick={onEndTurn}>
-              结束回合
-            </button>
-          </div>
-        ) : null}
-        {myTurn && (me?.jailTurns ?? 0) > 0 ? (
-          <div className="jail-hint" data-testid="jail-hint">
-            监狱（掷出双数即可出狱）· 剩余 {me!.jailTurns} 次
-            {state.turnPhase === "preRoll" ? (
-              <button data-testid="pay-jail" onClick={onPayJail}>
-                交 ¥{JAIL_BAIL} 保释金
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="panel-btns">
-          <button data-testid="open-cards" onClick={() => (panel === "cards" ? closeDrawer() : openDrawer("cards"))}>
-            机会卡 {me?.cards.length ?? 0}
-          </button>
-          <button data-testid="open-stock" onClick={() => (panel === "stock" ? closeDrawer() : openDrawer("stock"))}>
-            {stockUnlocked ? "股市" : "🔒股市"}
-          </button>
-          <button data-testid="open-bank" onClick={() => (panel === "bank" ? closeDrawer() : openDrawer("bank"))}>
-            银行
-          </button>
-          <button data-testid="open-lottery" onClick={() => (panel === "lottery" ? closeDrawer() : openDrawer("lottery"))}>
-            彩票
-          </button>
-          <button
-            data-testid="open-assets"
-            onClick={() => {
-              if (panel === "assets") closeDrawer();
-              else {
-                setInspectId(youId);
-                openDrawer("assets");
-              }
-            }}
-          >
-            资产
-          </button>
-          <button data-testid="open-history-dock" onClick={() => (panel === "history" ? closeDrawer() : openDrawer("history"))}>
-            操作历史
-          </button>
-        </div>
-      </div>
-
-      </div>
 
       {panel !== "none" ? (
         <button
@@ -1679,7 +1680,7 @@ export function GameHud({
 
       {state.phase === "ended" ? (
         <div className="settle-modal" data-testid="settle-modal">
-          <b>最终结算排行榜</b>
+          <div className="settle-hero"><span aria-hidden="true">🏆</span><b>百城富豪榜</b></div>
           <p>
             冠军：{state.players.find((p) => p.id === state.winnerId)?.name ?? "—"} · 第 {Math.min(state.round, MAX_ROUNDS)}/
             {MAX_ROUNDS} 轮

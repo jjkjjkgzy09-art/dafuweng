@@ -96,7 +96,7 @@ export function WorldChannel({
       aria-label="世界频道，点此打开操作历史"
       onClick={onOpenHistory}
     >
-      <span className="world-channel-tag">世界</span>
+      <span className="world-channel-heading"><span className="world-channel-tag">实时播报</span><span className="world-channel-history">历史 ›</span></span>
       <span className="world-channel-lines">
         {lines.length === 0 ? (
           <span className="world-channel-line is-empty" data-testid="world-channel-line">
