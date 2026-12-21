@@ -339,7 +339,18 @@ export function GameHud({
           }
         : SPECIAL_PROMPTS[landed.kind]
       : undefined;
-  const showSpecialPrompt = Boolean(special && promptKey && promptDismissed !== promptKey && panel === "none" && !diceFx && !landingHold);
+  const sportsBet = state.sportsBet;
+  const sportsOpen = Boolean(sportsBet);
+  const showSpecialPrompt = Boolean(
+    special &&
+      promptKey &&
+      promptDismissed !== promptKey &&
+      panel === "none" &&
+      !diceFx &&
+      !landingHold &&
+      !sportsOpen &&
+      landed?.kind !== "sports",
+  );
   const openDrawer = (next: Panel) => {
     if (promptKey) setPromptDismissed(promptKey);
     setPanel(next);
@@ -383,8 +394,6 @@ export function GameHud({
   const lotteryQuota = `本轮已购 ${lotteryBought}/${LOTTERY_MAX_TICKETS_PER_ROUND} 张 · ¥${LOTTERY_TICKET_PRICE}/张`;
   const lotteryRule = `逢第 3/6/9… 轮开放购买，3 轮后开奖 · 1~10 选号 · 每${LOTTERY_DRAW_EVERY}轮开${LOTTERY_WIN_COUNT}个号 · 40%中奖率 · ${lotteryQuota}`;
   const stockMarket = state.stockMarket;
-  const sportsBet = state.sportsBet;
-  const sportsOpen = Boolean(sportsBet);
   const sportsRemainSec = sportsBet
     ? Math.max(0, Math.ceil((((sportsBet.step === "result" ? sportsBet.resultUntil : sportsBet.timeoutAt) ?? Date.now()) - nowMs) / 1000))
     : 0;
@@ -460,6 +469,13 @@ export function GameHud({
       setPanel("none");
     }
   }, [state.turnPhase]);
+
+  useEffect(() => {
+    if (!sportsOpen) return;
+    setPanel("none");
+    setMenuOpen(false);
+    if (promptKey) setPromptDismissed(promptKey);
+  }, [sportsOpen, sportsBet?.openedAt, promptKey]);
 
   useEffect(() => {
     if (!stockTradingOpen && !sportsOpen) return;
@@ -910,13 +926,15 @@ export function GameHud({
         </div>
       ) : null}
 
-      {sportsOpen && sportsBet && !hideStockBanner ? (
+      {sportsOpen && sportsBet ? (
         <div className="stock-market-banner sports-bet-banner" data-testid="sports-bet-modal">
           <b>⚽ 体彩竞猜 · {sportsBet.teamA} vs {sportsBet.teamB}</b>
           <span data-testid="sports-bet-pot">
             奖池 ¥{sportsBet.pot.toLocaleString("zh-CN")} · 强制下注 ¥{SPORTS_BET_AMOUNT}
           </span>
-          <span data-testid="sports-bet-countdown">剩余 {Math.round(sportsRemainSec)}s</span>
+          <span data-testid="sports-bet-countdown">
+            {sportsBet.step === "result" ? "开奖结果展示中" : `剩余 ${Math.round(sportsRemainSec)}s`}
+          </span>
           <div className="stock-market-status" data-testid="sports-bet-status">
             {state.players.map((p) => {
               const pick = sportsBet.picks[p.id];
@@ -940,9 +958,25 @@ export function GameHud({
               </b>
               <p>
                 {sportsBet.refund
-                  ? "无人猜中，全员退还 ¥500 本金"
+                  ? "无人猜中，全员退还本金"
                   : `猜中玩家均分奖池，每人约 ¥${Math.floor(sportsBet.pot / Math.max(1, Object.values(sportsBet.payouts).filter((n) => n > 0).length)).toLocaleString("zh-CN")}`}
               </p>
+              <ul className="sports-bet-payouts" data-testid="sports-bet-payouts">
+                {state.players
+                  .filter((p) => !p.bankrupt)
+                  .map((p) => {
+                    const payout = sportsBet.payouts[p.id] ?? 0;
+                    const stake = sportsBet.stakes[p.id] ?? 0;
+                    const pick = sportsBet.picks[p.id];
+                    const team = pick === "A" ? sportsBet.teamA : pick === "B" ? sportsBet.teamB : "未选定";
+                    const line = sportsBet.refund
+                      ? `${p.name} 选 ${team} · 退还 ¥${payout.toLocaleString("zh-CN")}`
+                      : payout > 0
+                        ? `${p.name} 选 ${team} · 分得 ¥${payout.toLocaleString("zh-CN")}`
+                        : `${p.name} 选 ${team} · 未猜中（已扣 ¥${stake.toLocaleString("zh-CN")}）`;
+                    return <li key={p.id}>{line}</li>;
+                  })}
+              </ul>
             </div>
           ) : me && !me.bankrupt && mySportsPick !== "A" && mySportsPick !== "B" ? (
             <div className="row sports-pick-row">
@@ -959,7 +993,7 @@ export function GameHud({
         </div>
       ) : null}
 
-      {diceFx ? (
+      {diceFx && !sportsOpen ? (
         <div className="dice-fx" data-testid="dice-fx">
           <div className="dice-fx-dice">
             <img className="pixel-dice" src="/assets/sprites/ui/dice.png" alt="" />

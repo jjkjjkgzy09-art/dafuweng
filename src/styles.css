@@ -916,9 +916,22 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   box-shadow: var(--shadow);
 }
 .stock-market-banner .row { justify-content: center; }
-.sports-bet-banner { background: #e8f8ea; }
+.sports-bet-banner {
+  background: #e8f8ea;
+  z-index: var(--z-hud-toast);
+  pointer-events: auto;
+}
 .sports-pick-row { gap: 10px; }
 .sports-team-btn { min-height: 48px; min-width: 140px; font-size: 16px; font-weight: 800; }
+.sports-bet-payouts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  text-align: left;
+}
 .card-target-detail { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; }
 .card-target-detail .owner-dot { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
 .jail-hint button { margin-left: 8px; }
@@ -1529,9 +1542,9 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .game-root:has(.fx-overlay) .live-broadcast,
 .game-root:has(.fx-overlay) .banner,
 .game-root:has(.fx-overlay) .turn-hint,
-.game-root:has(.fx-overlay) .stock-market-banner,
+.game-root:has(.fx-overlay) .stock-market-banner:not(.sports-bet-banner),
 .game-root[data-defer-broadcasts="true"] .live-broadcast,
-.hud.hide-stock-banner .stock-market-banner,
+.hud.hide-stock-banner .stock-market-banner:not(.sports-bet-banner),
 .hud.modal-open .toast,
 .hud.modal-open .world-channel {
   display: none;
@@ -2409,6 +2422,10 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
   width: min(340px, calc(100% - 26px)); max-height: min(68dvh, 510px); overflow-y: auto;
   border: 3px solid #725033; border-radius: 9px; padding: 12px; background: #fff3d9;
   font-size: 15px; box-shadow: 0 5px 0 #4b382b, 0 0 0 9999px #34271850;
+}
+.game-root[data-board-view="overview"] .sports-bet-banner {
+  z-index: var(--z-hud-toast);
+  background: #e8f8ea;
 }
 .game-root[data-board-view="overview"] .stock-market-banner b,
 .game-root[data-board-view="overview"] .tile-prompt b { font-size: 17px; }

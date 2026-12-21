@@ -26,6 +26,7 @@ import {
   actionSkipBuild,
   actionSkipUpgrade,
   actionSportsPick,
+  debugLandOnSports,
   actionStock,
   actionStockConfirm,
   actionUpgrade,
@@ -303,6 +304,8 @@ export class RoomManager {
         return actionStockConfirm(s, playerId);
       case "sportsPick":
         return actionSportsPick(s, playerId, payload.side === "B" ? "B" : "A");
+      case "debugLandSports":
+        return debugLandOnSports(s, playerId);
       case "lottery":
         return actionLottery(s, playerId, payload.number === undefined ? undefined : Number(payload.number));
       case "lotterySkip":

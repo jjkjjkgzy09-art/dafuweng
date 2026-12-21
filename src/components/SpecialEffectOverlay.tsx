@@ -178,7 +178,8 @@ export function SpecialEffectOverlay({
       state.turnPhase === "awaitUpgrade" ||
       state.turnPhase === "awaitRailTransfer" ||
       state.turnPhase === "awaitCommerceSelect" ||
-      state.turnPhase === "awaitStockMarket",
+      state.turnPhase === "awaitStockMarket" ||
+      state.turnPhase === "awaitSportsBet",
   );
 
   const finishActive = () => {
@@ -250,6 +251,7 @@ export function SpecialEffectOverlay({
       if (holdLandingFx && !isImmediateNotice(item)) return;
       seen.add(item.id);
       if (!shouldQueueNotice(item)) return;
+      if (item.fx === "sportsBet") return;
       if (!isMajorEventOverlay(item)) {
         playNoticeSfx(item);
         return;
@@ -288,6 +290,10 @@ export function SpecialEffectOverlay({
       if (dismissTimer.current) window.clearTimeout(dismissTimer.current);
     };
   }, [active?.id]);
+
+  useEffect(() => {
+    if (active?.action && overlayFxOf(active.action) === "sportsBet") finishActive();
+  }, [active?.id, active?.action]);
 
   useEffect(() => {
     if (!active?.action || overlayFxOf(active.action) !== "globalEvent") return;
@@ -336,6 +342,7 @@ export function SpecialEffectOverlay({
   );
 
   if (active.surface !== "overlay" || !action || !fx) return null;
+  if (fx === "sportsBet") return null;
 
   return (
     <div

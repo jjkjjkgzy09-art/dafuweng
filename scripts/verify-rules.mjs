@@ -200,6 +200,7 @@ assert(queueCountLabel(true, 0) === null, "single notice must hide the queue cou
   const globalEv = { fx: "globalEvent", title: "全服大事件", text: "楼市暴涨", kind: "event", eventName: "楼市暴涨" };
   const lottery = { fx: "lotteryDraw", title: "超级彩票开奖", text: "开出 1、2、3、4", kind: "lottery", eventName: null };
   const commerce = { fx: "commerceEvent", title: "商业风云 · 商业补贴", text: "获得补贴", kind: "event", eventName: "商业补贴" };
+  const sportsBetNotice = { fx: "sportsBet", title: "⚽ 体彩竞猜开始", text: "全员强制下注", kind: "event", eventName: "体彩" };
   const forced = { fx: null, title: "帅哥秘书的谗言 · 强制卖出", text: "强制卖出股票", kind: "event", eventName: null };
   assert(policyForAction(cardDraw).surface === "channel" && policyForAction(cardDraw).dismiss === "auto", "chance card draw must flow into the world channel");
   assert(policyForAction(cardUse).surface === "channel" && policyForAction(cardUse).dismiss === "auto", "chance card use must flow into the world channel");
@@ -207,6 +208,7 @@ assert(queueCountLabel(true, 0) === null, "single notice must hide the queue cou
   assert(requiresManualConfirm(globalEv) && policyForAction(globalEv).dismiss === "manual" && policyForAction(globalEv).durationMs === null, "global event must wait for manual confirm");
   assert(requiresManualConfirm(lottery) && policyForAction(lottery).dismiss === "manual", "lottery draw must wait for manual confirm");
   assert(requiresManualConfirm(commerce) && policyForAction(commerce).dismiss === "manual", "commerce event must wait for manual confirm");
+  assert(!requiresManualConfirm(sportsBetNotice) && policyForAction(sportsBetNotice).surface === "channel", "sports betting must not open a blocking overlay that hides team picks");
   assert(requiresManualConfirm(forced) && policyForAction(forced).surface === "overlay", "secretary forced-sell notice must wait for manual confirm");
   assert(policyForAction(globalEv).surface === "overlay" && policyForAction(lottery).surface === "overlay" && policyForAction(commerce).surface === "overlay", "major events must keep confirm overlays");
   const emptyLand = { fx: null, title: "踩中空地", text: "柴犬 踩中空地 保定，可以 ¥1,200 买下。", kind: "land", eventName: null, amount: 1200, deltas: [] };

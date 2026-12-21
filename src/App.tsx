@@ -166,6 +166,18 @@ export default function App() {
     });
   };
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("dafuwengTest") !== "1") return;
+    const w = window as Window & { __dafuwengEmit?: (event: string, payload?: unknown) => void };
+    w.__dafuwengEmit = (event, payload) => {
+      socketRef.current?.emit(event, payload ?? {}, () => {});
+    };
+    return () => {
+      delete w.__dafuwengEmit;
+    };
+  }, [state?.roomCode, state?.phase]);
+
   const onCreate = async () => {
     if (!socketRef.current) return;
     sfx.click();

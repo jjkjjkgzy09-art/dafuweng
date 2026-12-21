@@ -92,7 +92,7 @@ export function requiresManualConfirm(
   action: Pick<ActionEvent, "fx" | "title" | "text" | "eventName" | "kind"> | null | undefined,
 ): boolean {
   if (!action) return false;
-  if (action.fx === "globalEvent" || action.fx === "lotteryDraw" || action.fx === "commerceEvent" || action.fx === "sportsBet") return true;
+  if (action.fx === "globalEvent" || action.fx === "lotteryDraw" || action.fx === "commerceEvent") return true;
   if (isMapExpansionNotice(action)) return true;
   return isCommerceNotice(action);
 }
