@@ -10,7 +10,6 @@ import {
   MAX_BUILDING_LEVEL,
   MAX_ROUNDS,
   SPORTS_BET_AMOUNT,
-  TAUNTS,
   avatarEmojiOf,
   contrastInkOf,
   isStockMarketUnlocked,
@@ -36,7 +35,7 @@ import { formatCashFlowBadge, formatCashFlowHistoryLine } from "../../shared/cas
 import type { ActionEvent, CardId, CashFlowEvent, ClientGameView, PropertyKind, StockSymbol, TileKind } from "../../shared/types";
 import { WorldChannel } from "./WorldChannel";
 import { CashText } from "./CashText";
-type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "chat" | "history" | "event";
+type Panel = "none" | "stock" | "bank" | "lottery" | "cards" | "assets" | "history" | "event";
 
 const SPECIAL_PROMPTS: Partial<
   Record<TileKind, { title: string; text: string; cta: string; panel: Panel; hint: string }>
@@ -251,8 +250,6 @@ export function GameHud({
   onMortgage,
   onLoan,
   onPayJail,
-  onChat,
-  onTaunt,
   onSelectTile,
   onCopyWechat,
   onEndGame,
@@ -287,8 +284,6 @@ export function GameHud({
   onMortgage: (tileId: number, on: boolean) => void;
   onLoan: (amount: number, repay: boolean) => void;
   onPayJail: () => void;
-  onChat: (text: string) => void;
-  onTaunt: (text: string) => void;
   onSelectTile: (id: number | null) => void;
   onCopyWechat: () => void;
   onEndGame: () => void;
@@ -299,7 +294,6 @@ export function GameHud({
   const cur = state.players[state.turnIndex];
   const myTurn = cur?.id === youId && !me?.bankrupt;
   const [panel, setPanel] = useState<Panel>("none");
-  const [chat, setChat] = useState("");
   const [card, setCard] = useState<CardId | null>(null);
   const [targetId, setTargetId] = useState<string>("");
   const [dicePick, setDicePick] = useState(6);
@@ -310,7 +304,6 @@ export function GameHud({
   const [promptDismissed, setPromptDismissed] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<string | "all">("all");
-  const [chatTab, setChatTab] = useState<"chat" | "history">("chat");
   const [inspectId, setInspectId] = useState(youId);
   const [stockAutoKey, setStockAutoKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -1032,22 +1025,12 @@ export function GameHud({
           >
             资产
           </button>
-          <button data-testid="open-chat" onClick={() => (panel === "chat" ? closeDrawer() : openDrawer("chat"))}>
-            聊天
-          </button>
           <button data-testid="open-history-dock" onClick={() => (panel === "history" ? closeDrawer() : openDrawer("history"))}>
             操作历史
           </button>
         </div>
       </div>
 
-      </div>
-      <div className="taunt-bar">
-        {TAUNTS.map((t) => (
-          <button key={t} data-testid={`taunt-${t}`} onClick={() => onTaunt(t)}>
-            {t}
-          </button>
-        ))}
       </div>
 
       {panel !== "none" ? (
@@ -1673,49 +1656,6 @@ export function GameHud({
             })}
             <small>持股合计 ¥{stockHoldValue(state, inspectPlayer.id).toLocaleString("zh-CN")}</small>
           </div>
-        </Sheet>
-      ) : null}
-
-      {panel === "chat" ? (
-        <Sheet title="房间聊天" testId="chat-panel" extraClass="chat-panel" onClose={closeDrawer}>
-          <div className="sheet-tabs" data-testid="chat-tabs">
-            <button type="button" className={chatTab === "chat" ? "picked" : ""} data-testid="chat-tab-chat" onClick={() => setChatTab("chat")}>
-              聊天
-            </button>
-            <button
-              type="button"
-              className={chatTab === "history" ? "picked" : ""}
-              data-testid="chat-tab-history"
-              onClick={() => setChatTab("history")}
-            >
-              操作历史
-            </button>
-          </div>
-          {chatTab === "history" ? (
-            <ActionHistoryPanel state={state} filterId={historyFilter} onFilter={setHistoryFilter} />
-          ) : (
-            <>
-              <div className="chat-log">
-                {state.chat.map((m) => (
-                  <div key={m.id} className={`chat-line ${m.kind}`}>
-                    <b>{m.name}</b> {m.text}
-                  </div>
-                ))}
-              </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  onChat(chat);
-                  setChat("");
-                }}
-              >
-                <input data-testid="chat-input" value={chat} onChange={(e) => setChat(e.target.value)} placeholder="说点什么…" />
-                <button data-testid="chat-send" type="submit">
-                  发送
-                </button>
-              </form>
-            </>
-          )}
         </Sheet>
       ) : null}
 
