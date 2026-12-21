@@ -112,7 +112,6 @@ import type {
   CardId,
   CashDelta,
   CashFlowEvent,
-  ChatMessage,
   GameState,
   LogEntry,
   LotteryDrawRecord,
@@ -201,7 +200,6 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     cashFlows: [],
     lotteryHistory: [],
     winnerId: null,
-    chat: [],
     remoteDice: null,
     consumeRemote: false,
     upgradedThisTurn: false,
@@ -566,18 +564,6 @@ function maybeAutoSkipLottery(state: GameState, p: PlayerState) {
   if (!lotterySalesOpen(state.round)) markLotteryPrompted(p, state.round);
 }
 
-function chatSys(state: GameState, text: string) {
-  const msg: ChatMessage = {
-    id: uid("chat"),
-    playerId: "system",
-    name: "系统",
-    text,
-    kind: "system",
-    at: Date.now(),
-  };
-  state.chat = [...state.chat.slice(-80), msg];
-}
-
 export function currentPlayer(state: GameState): PlayerState | undefined {
   return state.players[state.turnIndex];
 }
@@ -937,7 +923,6 @@ function bankrupt(state: GameState, p: PlayerState, reason: string) {
   pruneSportsBetPicks(state);
   log(state, `${p.name} 破产出局！${reason}`);
   banner(state, { title: "破产清算", text: `${p.name} 资产清零，含泪离场！`, tone: "bankrupt" });
-  chatSys(state, `💥 ${p.name} 破产了！`);
   const left = alive(state);
   if (left.length === 1) {
     state.phase = "ended";
@@ -985,7 +970,7 @@ export function drawLotteryNumbers(): number[] {
   return picked.sort((a, b) => a - b);
 }
 
-function finishByNetWorth(state: GameState, reason: string, title = "第 100 轮强制结算") {
+function finishByNetWorth(state: GameState, reason: string, title = `第 ${MAX_ROUNDS} 轮强制结算`) {
   refreshNetWorth(state);
   const ranked = [...state.players].sort((a, b) => {
     if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
@@ -1149,7 +1134,7 @@ function stockMarketTurnBlockMessage(state: GameState): string | null {
 function announceStockMarketUnlock(state: GameState) {
   const text = MAP_EXPANSION_ANNOUNCEMENT || STOCK_MARKET_UNLOCK_ANNOUNCEMENT;
   log(state, text);
-  banner(state, { title: "第 51 轮开启", text, tone: "jackpot" });
+  banner(state, { title: `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启`, text, tone: "jackpot" });
   noteAction(state, {
     kind: "event",
     actorId: "system",
@@ -1161,10 +1146,10 @@ function announceStockMarketUnlock(state: GameState) {
     cardId: null,
     cardName: null,
     amount: 0,
-    title: "第 51 轮开启",
+    title: `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启`,
     text,
     fx: "commerceEvent",
-    fxTitle: "第 51 轮开启",
+    fxTitle: `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启`,
     fxText: text,
     eventName: "地图扩展",
   });
@@ -1823,7 +1808,6 @@ function applyGlobalEvent(state: GameState, actor?: PlayerState | null, tileId: 
   const effects: string[] = [];
   banner(state, { title: `全服头条 · ${ev.name}`, text: ev.text, tone: "event" });
   log(state, `全服大事件：${ev.name} — ${ev.text}`);
-  chatSys(state, `📰 ${ev.name}：${ev.text}`);
   resetDeltas(state);
   if (ev.id === "boom") {
     state.landmarkTollMult = 2;
@@ -3718,17 +3702,6 @@ export function actionEndTurn(state: GameState, playerId: string): string | null
   advanceTurn(state);
   refreshNetWorth(state);
   return null;
-}
-
-export function addChat(state: GameState, playerId: string, text: string, kind: "chat" | "taunt") {
-  const p = playerById(state, playerId);
-  if (!p) return;
-  const clean = text.trim().slice(0, 80);
-  if (!clean) return;
-  state.chat = [
-    ...state.chat.slice(-80),
-    { id: uid("chat"), playerId, name: p.name, text: clean, kind, at: Date.now() },
-  ];
 }
 
 export function snapshot(state: GameState): GameState {

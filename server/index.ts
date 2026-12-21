@@ -131,8 +131,6 @@ io.on("connection", (socket) => {
     "payJail",
     "endTurn",
     "endGame",
-    "chat",
-    "taunt",
     "rename",
   ] as const;
 

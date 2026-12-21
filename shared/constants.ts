@@ -1,14 +1,16 @@
 export const MAX_PLAYERS = 6;
 export const MIN_PLAYERS = 2;
-export const BOARD_SIZE = 52;
+export const BOARD_SIZE = 42;
+export const PHASE1_BOARD_SIZE = 32;
+export const PHASE2_BOARD_SIZE = 42;
 export const STARTING_CASH = 18000;
 export const PASS_START_SALARY = 2500;
 export const HOSPITAL_TURNS = 2;
 export const JAIL_TURNS = 3;
 export const JAIL_BAIL = 800;
-export const JAIL_TILE = 13;
-export const PARKING_TILE = 26;
-export const HOSPITAL_TILE = 39;
+export const JAIL_TILE = 12;
+export const PARKING_TILE = 18;
+export const HOSPITAL_TILE = 24;
 export const PARKING_FEE = 1000;
 export const LOTTERY_TICKET_PRICE = 300;
 export const LOTTERY_MAX_TICKETS_PER_ROUND = 5;
@@ -24,7 +26,7 @@ export const LOTTERY_BASE_JACKPOT = 3000;
 export const LOTTERY_MIN = 1;
 export const LOTTERY_MAX = 10;
 export const LOTTERY_WIN_COUNT = 4;
-export const MAX_ROUNDS = 100;
+export const MAX_ROUNDS = 60;
 export const PLAYER_COLORS = ["#ff6b9d", "#845ef7", "#4dabf7", "#fa5252", "#51cf66", "#ff922b"] as const;
 
 export function playerColorOf(seat: number): string {
@@ -40,8 +42,8 @@ export function contrastInkOf(color: string): string {
   return lum > 0.62 ? "#2b180c" : "#fff8ee";
 }
 export const STOCK_LEVERAGE = 3;
-export const STOCK_MARKET_UNLOCK_ROUND = 51;
-export const STAGE_TWO_UNLOCK_ROUND = 51;
+export const STOCK_MARKET_UNLOCK_ROUND = 31;
+export const STAGE_TWO_UNLOCK_ROUND = 31;
 
 export function isStockMarketUnlocked(round: number): boolean {
   return round >= STOCK_MARKET_UNLOCK_ROUND;
@@ -56,7 +58,7 @@ export function stockMarketLockedHint(round: number): string {
 }
 
 export const STOCK_MARKET_LOCKED_TRADE_MSG = `全球股市将于第 ${STOCK_MARKET_UNLOCK_ROUND} 轮正式开市`;
-export const STOCK_MARKET_UNLOCK_ANNOUNCEMENT = `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启：15 座高价新城市解锁（地图扩展至 52 格）且全球股市正式开市`;
+export const STOCK_MARKET_UNLOCK_ANNOUNCEMENT = `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启：10 座高价新城市解锁（地图扩展至 42 格）且全球股市正式开市`;
 export const MAP_EXPANSION_ANNOUNCEMENT = STOCK_MARKET_UNLOCK_ANNOUNCEMENT;
 export const LOAN_MAX = 8000;
 export const LOAN_INTEREST = 0.2;
@@ -93,8 +95,6 @@ export function avatarColorOf(avatarId: string): string {
 export function avatarEmojiOf(avatarId: string): string {
   return AVATARS.find((a) => a.id === avatarId)?.emoji ?? "🙂";
 }
-
-export const TAUNTS = ["坏笑😏", "破防😭", "暴富🤑", "别踩我地!", "还我血汗钱!"] as const;
 
 export const BUILDING_NAMES = ["地契旗", "可爱小屋", "商铺", "摩天大楼", "发光城市地标"] as const;
 

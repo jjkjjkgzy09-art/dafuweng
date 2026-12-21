@@ -3,18 +3,18 @@ import assert from "node:assert/strict";
 import { TILES, activeTileIdsForRound, advanceActiveTileId, PHASE2_CITY_IDS } from "../shared/board.ts";
 import { createTourLayout, TILE, WORLD_WIDTH, WORLD_HEIGHT } from "../src/scene/pixel/layout.ts";
 
-const first = activeTileIdsForRound(50);
-const all = activeTileIdsForRound(51);
+const first = activeTileIdsForRound(30);
+const all = activeTileIdsForRound(31);
 assert.deepEqual(activeTileIdsForRound(1), first);
-assert.deepEqual(activeTileIdsForRound(100), all);
+assert.deepEqual(activeTileIdsForRound(60), all);
 assert.deepEqual(all.filter(id => !first.includes(id)), PHASE2_CITY_IDS);
 assert.equal(advanceActiveTileId(first, 0, 2), 3);
 assert.equal(advanceActiveTileId(all, 0, 2), 2);
-assert.equal(advanceActiveTileId(first, 50, 1), 0);
-assert.equal(advanceActiveTileId(all, 50, 1), 51);
+assert.equal(advanceActiveTileId(first, 41, 1), 0);
+assert.equal(advanceActiveTileId(all, 41, 1), 0);
 for (const ids of [first, all]) {
   const layout = createTourLayout(ids);
-  assert.equal(ids.length, ids === all ? 52 : 37);
+  assert.equal(ids.length, ids === all ? 42 : 32);
   assert.equal(ids.filter(i => TILES[i].kind === "city").length, ids.length - 17);
   for (const [n,id] of ids.entries()) {
     const {x,y} = layout.tileCenter(id);
@@ -22,7 +22,7 @@ for (const ids of [first, all]) {
     for(const dx of [-33,0,33]) for(const dy of [-33,0,33])
       assert.equal(layout.hitTile(x+dx,y+dy), id);
     const next = layout.tileCenter(ids[(n+1)%ids.length]);
-    assert(Math.hypot(next.x-x,next.y-y) < 200);
+    assert(Math.hypot(next.x-x,next.y-y) < 220);
     for(const j of ids.slice(n+1)) {
       const p = layout.tileCenter(j);
       assert(Math.max(Math.abs(p.x-x), Math.abs(p.y-y)) >= TILE);

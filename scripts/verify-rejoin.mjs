@@ -39,9 +39,9 @@ function snapshotSeat(player) {
   player.cash = 4321;
   player.position = 7;
   player.cards = ["bomb", "stay"];
-  room.state.tiles[3].ownerId = player.id;
-  room.state.tiles[3].level = 2;
-  room.state.tiles[3].propertyType = "residential";
+  room.state.tiles[1].ownerId = player.id;
+  room.state.tiles[1].level = 2;
+  room.state.tiles[1].propertyType = "residential";
 
   const unbound = rooms.unbindSocket("sock-guest");
   assert(unbound?.playerId === guest.session.playerId, "disconnect must unbind the guest socket");
@@ -54,7 +54,7 @@ function snapshotSeat(player) {
   assert(player.isBot === false, "reconnect must restore human control");
   assert(player.cash === 4321 && player.position === 7, "reconnect must keep cash and position");
   assert(player.cards.join(",") === "bomb,stay", "reconnect must keep cards");
-  assert(room.state.tiles[3].ownerId === player.id && room.state.tiles[3].level === 2, "reconnect must keep properties");
+  assert(room.state.tiles[1].ownerId === player.id && room.state.tiles[1].level === 2, "reconnect must keep properties");
   rooms.bindSocket(room, guest.session.playerId, "sock-guest-2");
 }
 
@@ -66,9 +66,9 @@ function snapshotSeat(player) {
   player.cash = 8888;
   player.position = 11;
   player.cards = ["bomb"];
-  room.state.tiles[5].ownerId = player.id;
-  room.state.tiles[5].level = 1;
-  room.state.tiles[5].propertyType = "resort";
+  room.state.tiles[4].ownerId = player.id;
+  room.state.tiles[4].level = 1;
+  room.state.tiles[4].propertyType = "resort";
   const before = snapshotSeat(player);
 
   rooms.leave(room, guest.session.playerId);
@@ -105,9 +105,9 @@ function snapshotSeat(player) {
   assert(player.position === afterAi.position, `rejoin must keep position, got ${player.position}`);
   assert(player.cards.join(",") === afterAi.cards.join(","), "rejoin must keep cards");
   assert(player.seat === before.seat && player.name === "LeaveMe", "rejoin must keep seat and original nickname");
-  assert(room.state.tiles[5].ownerId === player.id && room.state.tiles[5].level === 1, "rejoin must keep properties");
+  assert(room.state.tiles[4].ownerId === player.id && room.state.tiles[4].level === 1, "rejoin must keep properties");
   assert(
-    room.state.chat.some((m) => m.kind === "system" && m.text === "LeaveMe 重新回到了对局"),
+    room.state.log.some((m) => m.text === "LeaveMe 重新回到了对局"),
     "rejoin must announce the returning player",
   );
 
@@ -123,7 +123,7 @@ function snapshotSeat(player) {
   const player = room.state.players.find((p) => p.id === guest.session.playerId);
   assert(player, "stock player must exist");
   rooms.leave(room, guest.session.playerId);
-  room.state.round = 51;
+  room.state.round = 31;
   player.cash = 20000;
   openGlobalStockMarket(room.state, room.state.players[0]);
   assert(room.state.stockMarket, "stock market must open");

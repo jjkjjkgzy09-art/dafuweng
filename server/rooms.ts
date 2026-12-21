@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { AVATARS, MAX_PLAYERS, ROOM_CODE_LEN, TAUNTS } from "../shared/constants";
+import { AVATARS, MAX_PLAYERS, ROOM_CODE_LEN } from "../shared/constants";
 import {
   BOT_NICKNAMES,
   duplicateNicknameError,
@@ -30,7 +30,6 @@ import {
   actionStockConfirm,
   actionUpgrade,
   actionUseCard,
-  addChat,
   createLobbyState,
   currentPlayer,
   makePlayer,
@@ -115,18 +114,8 @@ function sessionForPlayer(room: Room, playerId: string): SeatSession | undefined
   return undefined;
 }
 
-function pushSystemChat(state: GameState, text: string) {
-  state.chat = [
-    ...state.chat,
-    {
-      id: `sys_${Date.now()}`,
-      playerId: "system",
-      name: "系统",
-      text,
-      kind: "system",
-      at: Date.now(),
-    },
-  ];
+function pushSystemLog(state: GameState, text: string) {
+  state.log = [...state.log, { id: `sys_${Date.now()}_${state.log.length}`, text, at: Date.now() }];
 }
 
 export class RoomManager {
@@ -171,7 +160,7 @@ export class RoomManager {
     const session: SeatSession = { token: makeToken(), playerId, roomCode: room.code };
     room.sessions.set(session.token, session);
     this.tokenIndex.set(session.token, session);
-    pushSystemChat(room.state, `${player.name} 加入了房间`);
+    pushSystemLog(room.state, `${player.name} 加入了房间`);
     return { room, session };
   }
 
@@ -187,7 +176,7 @@ export class RoomManager {
         room.sessions.set(session.token, session);
         this.tokenIndex.set(session.token, session);
       }
-      pushSystemChat(room.state, `${match.name} 重新回到了对局`);
+      pushSystemLog(room.state, `${match.name} 重新回到了对局`);
       return { room, session };
     }
     const reclaimable = room.state.players.filter((p) => isOriginalHuman(p) && !p.connected).map((p) => p.name);
@@ -328,15 +317,6 @@ export class RoomManager {
         return actionEndTurn(s, playerId);
       case "endGame":
         return actionEndGame(s, playerId);
-      case "chat":
-        addChat(s, playerId, String(payload.text ?? ""), "chat");
-        return null;
-      case "taunt": {
-        const text = String(payload.text ?? "");
-        if (!(TAUNTS as readonly string[]).includes(text)) return "无效表情";
-        addChat(s, playerId, text, "taunt");
-        return null;
-      }
       case "rename":
         return this.rename(room, playerId, String(payload.name ?? ""));
       default:

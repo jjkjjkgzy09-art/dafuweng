@@ -102,7 +102,7 @@ export function isMapExpansionNotice(
 ): boolean {
   if (!action) return false;
   const blob = `${action.title ?? ""} ${action.text ?? ""} ${action.eventName ?? ""}`;
-  return blob.includes("第 51 轮开启") && blob.includes("地图扩展至 52 格");
+  return blob.includes("第 31 轮开启") && blob.includes("地图扩展至 42 格");
 }
 
 export function overlayFxOf(

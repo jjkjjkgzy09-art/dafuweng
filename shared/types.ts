@@ -103,7 +103,7 @@ export interface TileDef {
   region?: RegionId;
   price?: number;
   color?: string;
-  /** Round when this tile becomes active. Phase-2 cities use 51; others default to 1. */
+  /** Round when this tile becomes active. Phase-2 cities use 31; others default to 1. */
   unlockRound?: number;
 }
 
@@ -260,15 +260,6 @@ export interface ActionEvent {
   effects: string[] | null;
 }
 
-export interface ChatMessage {
-  id: string;
-  playerId: string;
-  name: string;
-  text: string;
-  kind: "chat" | "taunt" | "system";
-  at: number;
-}
-
 export interface LogEntry {
   id: string;
   text: string;
@@ -392,7 +383,7 @@ export interface GameState {
   turnPhase: TurnPhase;
   dice: [number, number] | null;
   lastMove: { playerId: string; from: number; to: number; path: number[] } | null;
-  /** Server-authoritative active tile IDs, sorted ascending. 37 tiles in rounds 1–50, 52 tiles from round 51. */
+  /** Server-authoritative active tile IDs, sorted ascending. 32 tiles in rounds 1–30, 42 tiles from round 31. */
   activeTileIds: number[];
   mapPhase: 1 | 2;
   tiles: TileRuntime[];
@@ -410,7 +401,6 @@ export interface GameState {
   cashFlows: CashFlowEvent[];
   lotteryHistory: LotteryDrawRecord[];
   winnerId: string | null;
-  chat: ChatMessage[];
   remoteDice: number | null;
   consumeRemote: boolean;
   upgradedThisTurn: boolean;

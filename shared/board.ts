@@ -17,7 +17,8 @@ export const REGIONS: Record<
   overseas: { name: "海外名城", color: "#5c7cfa", cities: ["多伦多", "东京", "纽约", "墨尔本"] },
 };
 
-const CITY_PRICE: Record<string, number> = {
+/** Full 35-city catalog. Prices, regions, and later signature data stay here even if a city is off the test map. */
+export const CITY_PRICE: Record<string, number> = {
   北京: 5000,
   天津: 2200,
   保定: 1700,
@@ -54,6 +55,63 @@ const CITY_PRICE: Record<string, number> = {
   纽约: 6000,
   墨尔本: 5000,
 };
+
+export const ALL_CITY_NAMES = Object.keys(CITY_PRICE);
+
+export const CITY_REGION: Record<string, RegionId> = Object.fromEntries(
+  (Object.entries(REGIONS) as [RegionId, { cities: string[] }][]).flatMap(([region, def]) =>
+    def.cities.map((name) => [name, region]),
+  ),
+) as Record<string, RegionId>;
+
+export interface CityCatalogEntry {
+  name: string;
+  region: RegionId;
+  price: number;
+}
+
+export const CITY_CATALOG: CityCatalogEntry[] = ALL_CITY_NAMES.map((name) => ({
+  name,
+  region: CITY_REGION[name]!,
+  price: CITY_PRICE[name]!,
+}));
+
+/** Phase 1 base cities on the 32-tile test map. */
+export const PHASE1_CITY_NAMES = [
+  "天津",
+  "保定",
+  "哈尔滨",
+  "沈阳",
+  "大连",
+  "牡丹江",
+  "威海",
+  "青岛",
+  "厦门",
+  "杭州",
+  "南京",
+  "苏州",
+  "西安",
+  "兰州",
+  "乌鲁木齐",
+] as const;
+
+/** Phase 2 high-price cities unlocked at round 31. */
+export const PHASE2_CITY_NAMES = [
+  "北京",
+  "上海",
+  "深圳",
+  "广州",
+  "香港",
+  "澳门",
+  "多伦多",
+  "东京",
+  "纽约",
+  "墨尔本",
+] as const;
+
+export const MAP_CITY_NAMES = [...PHASE1_CITY_NAMES, ...PHASE2_CITY_NAMES];
+
+export const RESERVED_CITY_NAMES = ALL_CITY_NAMES.filter((name) => !MAP_CITY_NAMES.includes(name as (typeof MAP_CITY_NAMES)[number]));
 
 function city(id: number, name: string, region: RegionId, unlockRound = 1): TileDef {
   return {
@@ -96,57 +154,47 @@ function commerce(id: number): TileDef {
 
 export const TILES: TileDef[] = [
   special(0, "起点", "🏁起点", "start", "#ff8fab"),
-  city(1, "北京", "jingjinji", STAGE_TWO_UNLOCK_ROUND),
-  special(2, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
-  city(3, "天津", "jingjinji"),
-  rail(4, "北京南站", "🚄京南"),
-  city(5, "保定", "jingjinji"),
+  city(1, "天津", "jingjinji"),
+  city(2, "北京", "jingjinji", STAGE_TWO_UNLOCK_ROUND),
+  special(3, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
+  city(4, "保定", "jingjinji"),
+  rail(5, "北京南站", "🚄京南"),
   city(6, "哈尔滨", "dongbei"),
   special(7, "黑市道具店", "🛒黑市", "market", "#495057"),
   city(8, "沈阳", "dongbei"),
   city(9, "大连", "dongbei"),
   special(10, "全服大事件", "⚡大事件", "swan", "#212529"),
-  city(11, "威海", "haibin"),
-  city(12, "青岛", "haibin"),
-  special(13, "监狱", "⛓️监狱", "jail", "#868e96"),
-  city(14, "厦门", "haibin"),
-  commerce(15),
-  city(16, "牡丹江", "dongbei"),
-  rail(17, "上海虹桥站", "🚄虹桥"),
-  city(18, "台北", "haibin", STAGE_TWO_UNLOCK_ROUND),
-  city(19, "上海", "yangtze", STAGE_TWO_UNLOCK_ROUND),
-  special(20, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
-  city(21, "杭州", "yangtze"),
-  city(22, "南京", "yangtze"),
-  city(23, "苏州", "yangtze"),
-  special(24, "税务局", "🏛️税务", "tax", "#e03131"),
-  city(25, "乌鲁木齐", "xibei"),
-  special(26, "收费停车区", "🅿️停车区", "rest", "#20c997"),
-  city(27, "多伦多", "overseas", STAGE_TWO_UNLOCK_ROUND),
-  commerce(28),
-  city(29, "东京", "overseas", STAGE_TWO_UNLOCK_ROUND),
-  city(30, "纽约", "overseas", STAGE_TWO_UNLOCK_ROUND),
-  sports(31),
-  city(32, "墨尔本", "overseas", STAGE_TWO_UNLOCK_ROUND),
-  city(33, "深圳", "gba", STAGE_TWO_UNLOCK_ROUND),
-  city(34, "广州", "gba", STAGE_TWO_UNLOCK_ROUND),
-  special(35, "黑市道具店", "🛒黑市", "market", "#495057"),
-  city(36, "香港", "gba", STAGE_TWO_UNLOCK_ROUND),
-  city(37, "澳门", "gba", STAGE_TWO_UNLOCK_ROUND),
-  city(38, "武汉", "huazhong", STAGE_TWO_UNLOCK_ROUND),
-  special(39, "医院", "🏥医院", "hospital", "#ff6b6b"),
-  city(40, "长沙", "huazhong"),
-  city(41, "郑州", "huazhong"),
-  special(42, "全服大事件", "⚡大事件", "swan", "#212529"),
-  city(43, "西安", "xibei"),
-  stock(44),
-  city(45, "兰州", "xibei"),
-  city(46, "成都", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
-  city(47, "重庆", "chuanyu", STAGE_TWO_UNLOCK_ROUND),
-  city(48, "昆明", "xinan"),
-  city(49, "桂林", "xinan"),
-  city(50, "拉萨", "xinan"),
-  city(51, "三亚", "xinan", STAGE_TWO_UNLOCK_ROUND),
+  city(11, "牡丹江", "dongbei"),
+  special(12, "监狱", "⛓️监狱", "jail", "#868e96"),
+  city(13, "威海", "haibin"),
+  commerce(14),
+  city(15, "青岛", "haibin"),
+  rail(16, "上海虹桥站", "🚄虹桥"),
+  city(17, "厦门", "haibin"),
+  special(18, "收费停车区", "🅿️停车区", "rest", "#20c997"),
+  special(19, "命运奇遇", "🎁奇遇", "chance", "#fcc419"),
+  city(20, "杭州", "yangtze"),
+  city(21, "上海", "yangtze", STAGE_TWO_UNLOCK_ROUND),
+  commerce(22),
+  city(23, "南京", "yangtze"),
+  special(24, "医院", "🏥医院", "hospital", "#ff6b6b"),
+  sports(25),
+  city(26, "苏州", "yangtze"),
+  special(27, "税务局", "🏛️税务", "tax", "#e03131"),
+  city(28, "西安", "xibei"),
+  city(29, "深圳", "gba", STAGE_TWO_UNLOCK_ROUND),
+  city(30, "广州", "gba", STAGE_TWO_UNLOCK_ROUND),
+  special(31, "黑市道具店", "🛒黑市", "market", "#495057"),
+  city(32, "兰州", "xibei"),
+  city(33, "香港", "gba", STAGE_TWO_UNLOCK_ROUND),
+  city(34, "澳门", "gba", STAGE_TWO_UNLOCK_ROUND),
+  special(35, "全服大事件", "⚡大事件", "swan", "#212529"),
+  city(36, "乌鲁木齐", "xibei"),
+  city(37, "多伦多", "overseas", STAGE_TWO_UNLOCK_ROUND),
+  city(38, "东京", "overseas", STAGE_TWO_UNLOCK_ROUND),
+  city(39, "纽约", "overseas", STAGE_TWO_UNLOCK_ROUND),
+  city(40, "墨尔本", "overseas", STAGE_TWO_UNLOCK_ROUND),
+  stock(41),
 ];
 
 export function tileBoardLabel(def: TileDef): string {
@@ -168,8 +216,10 @@ export function regionTiles(region: RegionId): TileDef[] {
   return TILES.filter((t) => t.region === region);
 }
 
-export const SIDE_TILES = BOARD_SIZE / 4;
-export const CORNER_TILES = [0, SIDE_TILES, SIDE_TILES * 2, SIDE_TILES * 3] as const;
+export const SIDE_TILES = 10;
+export const CORNER_TILES = TILES.filter((t) => t.kind === "start" || t.kind === "jail" || t.kind === "rest" || t.kind === "hospital").map(
+  (t) => t.id,
+);
 
 /** 外圈半宽：略收紧，方便竖屏一次看清更多格子。 */
 export const BOARD_HALF = 6.35;
@@ -178,7 +228,7 @@ export const BOARD_HALF = 6.35;
 export function tileWorldPosition(index: number): { x: number; z: number; side: number } {
   const i = ((index % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE;
   const half = BOARD_HALF;
-  const side = SIDE_TILES;
+  const side = Math.max(1, Math.round(BOARD_SIZE / 4));
   if (i <= side) {
     return { x: half - (i * (half * 2)) / side, z: half, side: 0 };
   }
@@ -192,8 +242,8 @@ export function tileWorldPosition(index: number): { x: number; z: number; side: 
 }
 
 export function isCorner(index: number): boolean {
-  const i = ((index % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE;
-  return i % SIDE_TILES === 0;
+  const def = TILES[((index % BOARD_SIZE) + BOARD_SIZE) % BOARD_SIZE];
+  return def?.kind === "start" || def?.kind === "jail" || def?.kind === "rest" || def?.kind === "hospital";
 }
 
 export function isStockTile(index: number): boolean {
@@ -208,6 +258,10 @@ export function isSpecialEventTile(index: number): boolean {
 
 export function cityTileByName(name: string): TileDef | undefined {
   return TILES.find((t) => t.kind === "city" && t.name === name);
+}
+
+export function catalogCityByName(name: string): CityCatalogEntry | undefined {
+  return CITY_CATALOG.find((c) => c.name === name);
 }
 
 export const PHASE2_CITY_IDS = TILES.filter((t) => t.kind === "city" && (t.unlockRound ?? 1) >= STAGE_TWO_UNLOCK_ROUND).map(

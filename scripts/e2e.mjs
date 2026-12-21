@@ -249,13 +249,17 @@ try {
   await dismissNotices(a);
 
   const cities = await a.getByTestId("board-city-list").innerText();
-  for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "天津", "青岛", "昆明"]) {
+  for (const city of ["保定", "杭州", "大连", "牡丹江", "威海", "天津", "青岛", "兰州"]) {
     if (!cities.includes(city)) throw new Error(`phase-1 board missing city ${city}`);
     console.log("found city", city);
   }
-  for (const city of ["北京", "上海", "深圳", "成都", "纽约", "东京", "多伦多", "墨尔本", "台北", "武汉", "三亚"]) {
+  for (const city of ["北京", "上海", "深圳", "成都", "纽约", "东京", "多伦多", "墨尔本", "台北", "武汉", "三亚", "昆明"]) {
     if (cities.includes(city)) throw new Error(`phase-1 board must hide locked city ${city}`);
   }
+  if (await a.getByTestId("open-chat").count()) throw new Error("chat button must be removed");
+  if (await a.getByTestId("chat-input").count()) throw new Error("chat input must be removed");
+  await a.getByTestId("world-channel").waitFor();
+  await a.getByTestId("open-history-dock").waitFor();
   await a.getByTestId("open-cards").click();
   await a.getByTestId("cards-panel").waitFor();
   const cardSelect = a.getByTestId("card-tile");
@@ -351,7 +355,7 @@ try {
   await m.getByTestId("stock-panel").waitFor();
   const mobileStockPanelText = await m.getByTestId("stock-panel").innerText();
   if (
-    !mobileStockPanelText.includes("全球股市将于第 51 轮开市") &&
+    !mobileStockPanelText.includes("全球股市将于第 31 轮开市") &&
     !mobileStockPanelText.includes("全球股市未开盘，当前仅可查看价格、持仓与盈亏") &&
     !mobileStockPanelText.includes("全球股市已开盘")
   ) {
@@ -618,7 +622,7 @@ try {
   await a.getByTestId("stock-panel").waitFor();
   const stockPanelText = await a.getByTestId("stock-panel").innerText();
   if (
-    !stockPanelText.includes("全球股市将于第 51 轮开市") &&
+    !stockPanelText.includes("全球股市将于第 31 轮开市") &&
     !stockPanelText.includes("全球股市未开盘，当前仅可查看价格、持仓与盈亏") &&
     !stockPanelText.includes("全球股市已开盘")
   ) {

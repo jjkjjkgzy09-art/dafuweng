@@ -43,7 +43,6 @@ export default function App() {
   const [muted, setMutedState] = useState(false);
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
-  const [bubbles, setBubbles] = useState<Record<string, string>>({});
   const [diceFx, setDiceFx] = useState<{ a: number; b: number; total: number } | null>(null);
   const [blockingUi, setBlockingUi] = useState(false);
   const [holdHop, setHoldHop] = useState(false);
@@ -94,17 +93,6 @@ export default function App() {
     socket.on("state", (s: ClientGameView) => {
       if (ignoreRoomStateRef.current) return;
       setState(s);
-      const last = s.chat[s.chat.length - 1];
-      if (last && (last.kind === "taunt" || last.kind === "chat") && last.playerId !== "system") {
-        setBubbles((b) => ({ ...b, [last.playerId]: last.text }));
-        setTimeout(() => {
-          setBubbles((b) => {
-            const n = { ...b };
-            if (n[last.playerId] === last.text) delete n[last.playerId];
-            return n;
-          });
-        }, 3500);
-      }
       if (s.banner?.tone === "jackpot") sfx.jackpot();
       if (s.banner?.tone === "sabotage") sfx.card();
       if (s.banner?.tone === "bankrupt") sfx.boom();
@@ -240,7 +228,7 @@ export default function App() {
     showToast("请手动复制邀请内容");
   };
 
-  const bubblesMemo = useMemo(() => bubbles, [bubbles]);
+  const bubblesMemo = useMemo(() => ({} as Record<string, string>), []);
 
   useEffect(() => {
     if (!state?.dice) return;
@@ -377,8 +365,6 @@ export default function App() {
         onMortgage={(tileId, on) => emit("mortgage", { tileId, on })}
         onLoan={(amount, repay) => emit("loan", { amount, repay })}
         onPayJail={() => emit("payJail")}
-        onChat={(text) => emit("chat", { text })}
-        onTaunt={(text) => emit("taunt", { text })}
         onSelectTile={(id) => setSelectedTile(id)}
         onCopyWechat={() => void copyWechatInvite(state.roomCode)}
         onEndGame={() => emit("endGame")}
