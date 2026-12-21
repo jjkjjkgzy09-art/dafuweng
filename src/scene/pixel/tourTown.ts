@@ -53,7 +53,9 @@ export function buildTourTown(layout: TourLayout): HTMLCanvasElement {
       ctx.save();
       ctx.translate(sx > 0 ? W * 2 : 0, sy > 0 ? H * 2 : 0);
       ctx.scale(sx ? -1 : 1, sy ? -1 : 1);
-      ctx.drawImage(img, 0, 0, W, H);
+      const aspect = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+      const sw = W / aspect, sh = H / aspect;
+      ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, 0, 0, W, H);
       ctx.restore();
     }
     road(ctx, layout);
