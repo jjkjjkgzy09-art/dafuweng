@@ -577,6 +577,28 @@ function alive(state: GameState): PlayerState[] {
   return state.players.filter((p) => !p.bankrupt);
 }
 
+function nextAliveIndex(state: GameState, fromIndex: number): number | null {
+  const n = state.players.length;
+  if (!n) return null;
+  for (let i = 1; i <= n; i++) {
+    const idx = (fromIndex + i) % n;
+    if (!state.players[idx]!.bankrupt) return idx;
+  }
+  return null;
+}
+
+const advanceTurnDepth = new WeakMap<GameState, number>();
+
+/** If the current seat is bankrupt and the match is still going, hand the turn to the next survivor. */
+export function advanceIfCurrentBankrupt(state: GameState): boolean {
+  if (state.phase !== "playing") return false;
+  const cur = currentPlayer(state);
+  if (cur && !cur.bankrupt) return false;
+  if (alive(state).length <= 1) return false;
+  advanceTurn(state);
+  return state.phase !== "playing" || Boolean(currentPlayer(state) && !currentPlayer(state)!.bankrupt);
+}
+
 function railCount(state: GameState, ownerId: string): number {
   return railActiveCount(state, ownerId);
 }
@@ -642,6 +664,10 @@ function maybeOfferRailTransfer(state: GameState, p: PlayerState): boolean {
 }
 
 function finishTurnAfterLanding(state: GameState, p: PlayerState) {
+  if (state.phase !== "playing" || p.bankrupt) {
+    refreshNetWorth(state);
+    return;
+  }
   if (maybeOfferRailTransfer(state, p)) {
     refreshNetWorth(state);
     return;
@@ -1868,58 +1894,73 @@ function applyGlobalEvent(state: GameState, actor?: PlayerState | null, tileId: 
 
 function advanceTurn(state: GameState) {
   if (state.phase !== "playing") return;
-  const n = state.players.length;
-  const start = state.turnIndex;
-  let next = start;
-  for (let i = 0; i < n; i++) {
-    next = (next + 1) % n;
-    if (!state.players[next]!.bankrupt) break;
-  }
-  const wrapped = next <= start;
-  state.turnIndex = next;
-  state.dice = null;
-  state.pending = null;
-  state.turnPhase = "preRoll";
-  state.lastMove = null;
-  state.upgradedThisTurn = false;
-  resetBlackMarketBuy(state);
-  resetRailTransferFlags(state);
-  if (wrapped) {
-    if (state.round >= MAX_ROUNDS) {
-      finishByNetWorth(state, `第 ${MAX_ROUNDS} 轮全部行动完毕。`);
-      return;
-    }
-    state.round += 1;
-    syncMapPhase(state);
-    tickStocks(state, false);
-    for (const p of alive(state)) {
-      if (p.loan > 0) {
-        const interest = Math.round(p.loan * LOAN_INTEREST);
-        p.loan += interest;
-        log(state, `${p.name} 高利贷利息 ${money(interest)}，负债 ${money(p.loan)}。`);
-        if (p.loan > LOAN_MAX * 1.8) {
-          charge(state, p, p.loan, "高利贷到期强制清算", null);
-          p.loan = 0;
+  const depth = (advanceTurnDepth.get(state) ?? 0) + 1;
+  if (depth > state.players.length * 2 + 4) return;
+  advanceTurnDepth.set(state, depth);
+  try {
+    const start = state.turnIndex;
+    const next = nextAliveIndex(state, start);
+    if (next === null) return;
+    const wrapped = next <= start;
+    state.turnIndex = next;
+    state.dice = null;
+    state.pending = null;
+    state.turnPhase = "preRoll";
+    state.lastMove = null;
+    state.upgradedThisTurn = false;
+    resetBlackMarketBuy(state);
+    resetRailTransferFlags(state);
+    if (wrapped) {
+      if (state.round >= MAX_ROUNDS) {
+        finishByNetWorth(state, `第 ${MAX_ROUNDS} 轮全部行动完毕。`);
+        return;
+      }
+      state.round += 1;
+      syncMapPhase(state);
+      tickStocks(state, false);
+      for (const p of alive(state)) {
+        if (p.loan > 0) {
+          const interest = Math.round(p.loan * LOAN_INTEREST);
+          p.loan += interest;
+          log(state, `${p.name} 高利贷利息 ${money(interest)}，负债 ${money(p.loan)}。`);
+          if (p.loan > LOAN_MAX * 1.8) {
+            charge(state, p, p.loan, "高利贷到期强制清算", null);
+            p.loan = 0;
+          }
         }
       }
-    }
-    if (lotterySalesOpen(state.round)) drawLottery(state);
-    if (state.event) {
-      state.event.roundsLeft -= 1;
-      if (state.event.roundsLeft <= 0) {
-        if (state.event.id === "boom") state.landmarkTollMult = 1;
-        state.event = null;
+      if (state.phase !== "playing") return;
+      if (currentPlayer(state)?.bankrupt) {
+        const skipped = nextAliveIndex(state, state.turnIndex);
+        if (skipped === null) return;
+        state.turnIndex = skipped;
       }
+      if (lotterySalesOpen(state.round)) drawLottery(state);
+      if (state.event) {
+        state.event.roundsLeft -= 1;
+        if (state.event.roundsLeft <= 0) {
+          if (state.event.id === "boom") state.landmarkTollMult = 1;
+          state.event = null;
+        }
+      }
+      log(state, `—— 第 ${state.round} 轮 ——`);
+      if (state.round === STOCK_MARKET_UNLOCK_ROUND) announceStockMarketUnlock(state);
     }
-    log(state, `—— 第 ${state.round} 轮 ——`);
-    if (state.round === STOCK_MARKET_UNLOCK_ROUND) announceStockMarketUnlock(state);
+    beginTurn(state);
+  } finally {
+    const nextDepth = (advanceTurnDepth.get(state) ?? 1) - 1;
+    if (nextDepth <= 0) advanceTurnDepth.delete(state);
+    else advanceTurnDepth.set(state, nextDepth);
   }
-  beginTurn(state);
 }
 
 function beginTurn(state: GameState) {
   const p = currentPlayer(state);
   if (!p || state.phase !== "playing") return;
+  if (p.bankrupt) {
+    advanceTurn(state);
+    return;
+  }
   state.upgradedThisTurn = false;
   resetBlackMarketBuy(state);
   resetRailTransferFlags(state);
@@ -2248,6 +2289,11 @@ function offerHomeUpgrade(state: GameState, p: PlayerState, tileId: number) {
 }
 
 function resolveLanding(state: GameState, p: PlayerState, fromMove: boolean) {
+  resolveLandingOnTile(state, p, fromMove);
+  advanceIfCurrentBankrupt(state);
+}
+
+function resolveLandingOnTile(state: GameState, p: PlayerState, fromMove: boolean) {
   if (p.bankrupt || state.phase !== "playing") return;
   resetDeltas(state);
   const pos = p.position;
