@@ -675,6 +675,7 @@ function finishTurnAfterLanding(state: GameState, p: PlayerState) {
   state.pending = null;
   state.turnPhase = "postRoll";
   refreshNetWorth(state);
+  maybeAutoEndTurn(state);
 }
 
 function stockValue(state: GameState, p: PlayerState): number {
@@ -1417,6 +1418,7 @@ function closeStockMarket(state: GameState, reason: string) {
     text: reason,
   });
   refreshNetWorth(state);
+  maybeAutoEndTurn(state);
 }
 
 export function openGlobalStockMarket(state: GameState, trigger: PlayerState): void {
@@ -1550,6 +1552,7 @@ function closeSportsBet(state: GameState, reason: string) {
   }
   log(state, `⚽ 体彩竞猜结束：${reason}`);
   refreshNetWorth(state);
+  maybeAutoEndTurn(state);
 }
 
 function resolveSportsBet(state: GameState) {
@@ -1935,10 +1938,10 @@ function advanceTurn(state: GameState) {
     if (next === null) return;
     const wrapped = next <= start;
     state.turnIndex = next;
-    state.dice = null;
+    // Keep dice + lastMove so every client can finish the dice-cup animation
+    // and tile-by-tile hops after the server has already advanced the turn.
     state.pending = null;
     state.turnPhase = "preRoll";
-    state.lastMove = null;
     state.upgradedThisTurn = false;
     resetBlackMarketBuy(state);
     resetRailTransferFlags(state);
@@ -2368,6 +2371,7 @@ function resolveLandingOnTile(state: GameState, p: PlayerState, fromMove: boolea
     });
     state.turnPhase = "postRoll";
     refreshNetWorth(state);
+    maybeAutoEndTurn(state);
     return;
   }
 
@@ -2794,6 +2798,7 @@ export function actionRoll(state: GameState, playerId: string): string | null {
         banner(state, { title: "监狱", text: `${p.name} 摇骰子出狱失败，继续服刑。掷出双数即可出狱。`, tone: "event" });
         state.turnPhase = "postRoll";
         refreshNetWorth(state);
+        maybeAutoEndTurn(state);
         return null;
       }
       p.jailTurns = 0;
@@ -2972,6 +2977,7 @@ export function actionSkipBuild(state: GameState, playerId: string): string | nu
   });
   state.pending = null;
   state.turnPhase = "postRoll";
+  maybeAutoEndTurn(state);
   return null;
 }
 
@@ -3038,6 +3044,7 @@ export function actionUpgrade(state: GameState, playerId: string, tileId: number
       finishTurnAfterLanding(state, p);
     } else {
       state.turnPhase = "postRoll";
+      maybeAutoEndTurn(state);
     }
   }
   refreshNetWorth(state);
@@ -3070,6 +3077,7 @@ export function actionSkipUpgrade(state: GameState, playerId: string): string | 
     finishTurnAfterLanding(state, p);
   } else {
     state.turnPhase = "postRoll";
+    maybeAutoEndTurn(state);
   }
   return null;
 }
@@ -3102,6 +3110,7 @@ export function actionRailTransfer(state: GameState, playerId: string, destTileI
     state.pending = null;
     state.turnPhase = "postRoll";
     refreshNetWorth(state);
+    maybeAutoEndTurn(state);
     return null;
   }
   if (!state.pending.destinations.includes(destTileId) || tileById(destTileId).kind !== "rail") {
@@ -3525,6 +3534,7 @@ export function actionBuyCard(state: GameState, playerId: string): string | null
     state.actionFeed = [...state.actionFeed.slice(0, -1), state.lastAction];
   }
   refreshNetWorth(state);
+  maybeAutoEndTurn(state);
   return null;
 }
 
@@ -3838,11 +3848,64 @@ export function actionPayJail(state: GameState, playerId: string): string | null
   return null;
 }
 
+const INTERACTIVE_TURN_PHASES: ReadonlySet<TurnPhase> = new Set([
+  "awaitBuy",
+  "awaitBuild",
+  "awaitUpgrade",
+  "awaitPay",
+  "awaitRailTransfer",
+  "awaitStockMarket",
+  "awaitSportsBet",
+  "awaitCommerceSelect",
+]);
+
+const autoEndTurnLock = new WeakMap<GameState, boolean>();
+
+function shouldHoldTurnForOptionalAction(state: GameState): boolean {
+  const p = currentPlayer(state);
+  if (!p || p.bankrupt) return false;
+  return canBuyBlackMarketCard(state, p.id);
+}
+
+/**
+ * Server-authoritative auto end-of-turn.
+ * Advances only from a fully settled `postRoll` with no interactive decision left.
+ * Black-market extra buy is the remaining optional post-roll confirmation.
+ */
+export function maybeAutoEndTurn(state: GameState): boolean {
+  if (state.phase !== "playing") return false;
+  if (autoEndTurnLock.get(state)) return false;
+  if (isStockMarketOpen(state) || isSportsBetOpen(state)) return false;
+  if (INTERACTIVE_TURN_PHASES.has(state.turnPhase)) return false;
+  if (state.turnPhase !== "postRoll") return false;
+  const p = currentPlayer(state);
+  if (!p) return false;
+  if (p.bankrupt) return advanceIfCurrentBankrupt(state);
+  if (shouldHoldTurnForOptionalAction(state)) return false;
+  autoEndTurnLock.set(state, true);
+  try {
+    markLotteryPrompted(p, state.round);
+    advanceTurn(state);
+    refreshNetWorth(state);
+    return true;
+  } finally {
+    autoEndTurnLock.delete(state);
+  }
+}
+
 export function actionEndTurn(state: GameState, playerId: string): string | null {
   const blocked = stockMarketTurnBlockMessage(state);
   if (blocked) return blocked;
-  const p = requireTurn(state, playerId);
-  if (typeof p === "string") return p;
+  const sportsBlocked = sportsBetTurnBlockMessage(state);
+  if (sportsBlocked) return sportsBlocked;
+  if (state.phase !== "playing") return "对局未开始";
+  const current = currentPlayer(state);
+  // Stale / duplicate / late timeout endTurn after auto-advance must not skip anyone.
+  if (!current || current.id !== playerId) return null;
+  if (current.bankrupt) {
+    advanceIfCurrentBankrupt(state);
+    return null;
+  }
   if (state.turnPhase === "awaitBuy") return "请先决定是否买地";
   if (state.turnPhase === "awaitBuild") return "请先选择房产类型或暂不建造";
   if (state.turnPhase === "awaitRailTransfer") return "请先决定是否换乘高铁";
@@ -3854,7 +3917,7 @@ export function actionEndTurn(state: GameState, playerId: string): string | null
     state.turnPhase = "postRoll";
   }
   if (state.turnPhase === "preRoll") return "请先掷骰";
-  markLotteryPrompted(p, state.round);
+  markLotteryPrompted(current, state.round);
   advanceTurn(state);
   refreshNetWorth(state);
   return null;

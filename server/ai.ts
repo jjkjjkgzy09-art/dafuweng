@@ -275,7 +275,7 @@ export function runAiTurn(state: GameState): boolean {
     ) {
       actionBuyCard(state, me.id);
     }
-    actionEndTurn(state, me.id);
+    if (state.turnPhase === "postRoll") actionEndTurn(state, me.id);
     return true;
   }
 
