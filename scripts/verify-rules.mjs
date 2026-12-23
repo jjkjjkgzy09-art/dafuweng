@@ -487,7 +487,7 @@ for (const p of state.players.filter((x) => !x.bankrupt)) {
   assert(actionStockConfirm(state, p.id) === null, `confirm should succeed for ${p.id}`);
 }
 assert(state.stockMarket === null, "market must close after every eligible player confirms");
-assert(state.turnPhase === "postRoll", `market close must resume postRoll, got ${state.turnPhase}`);
+assert(state.turnPhase === "preRoll", `market close must auto-advance to the next preRoll, got ${state.turnPhase}`);
 const blockedSell = actionStock(state, me.id, "PANDA", 1, "sell", false);
 assert(typeof blockedSell === "string", `stock sell after market close should fail, got ${blockedSell}`);
 
@@ -544,9 +544,10 @@ assert(marketState.lastAction?.actorId === shopper.id, "card draw missing player
 assert(marketState.lastAction?.cardMode === "draw", `card draw missing cardMode, got ${marketState.lastAction?.cardMode}`);
 assert(Array.isArray(marketState.actionFeed) && marketState.actionFeed.length >= 1, "card draw should append actionFeed");
 const secondMarketBuy = actionBuyCard(marketState, shopper.id);
-assert(typeof secondMarketBuy === "string" && secondMarketBuy.includes("1 张"), `second black market buy should fail, got ${secondMarketBuy}`);
+assert(typeof secondMarketBuy === "string", `second black market buy should fail, got ${secondMarketBuy}`);
 
-assert(actionEndTurn(marketState, shopper.id) === null, "end turn after black market visit should succeed");
+assert(marketState.turnIndex !== 0 || marketState.turnPhase === "preRoll", "buying the black market card should auto-advance the turn");
+assert(actionEndTurn(marketState, shopper.id) === null, "stale end turn after black market auto-advance must stay idempotent");
 assert(marketState.blackMarketLandedThisTurn === false, "ending turn should clear black market landing");
 assert(marketState.blackMarketBuyLeft === 0, "ending turn should clear black market buy left");
 for (let i = 1; i < 6; i++) {
@@ -566,9 +567,11 @@ assert(typeof nextTurnBuy === "string" && nextTurnBuy.includes("黑市"), `next 
 
 shopper.cash = 1_000_000;
 shopper.position = 7;
-marketState.turnPhase = "postRoll";
-marketState.blackMarketLandedThisTurn = true;
 for (let i = 0; i < 130; i++) {
+  marketState.turnIndex = 0;
+  marketState.turnPhase = "postRoll";
+  marketState.pending = null;
+  marketState.blackMarketLandedThisTurn = true;
   marketState.blackMarketBuyLeft = 1;
   const err = actionBuyCard(marketState, shopper.id);
   assert(err === null, `bulk card buy ${i} failed: ${err}`);
@@ -648,12 +651,12 @@ if (doublesState.turnPhase === "awaitBuy") {
 if (doublesState.turnPhase === "awaitBuild") {
   assert(actionSkipBuild(doublesState, roller.id) === null, "skip build after doubles should succeed");
 }
-assert(
-  doublesState.turnPhase === "postRoll" || doublesState.turnPhase === "awaitUpgrade",
-  `after doubles landing expected post-roll phase, got ${doublesState.turnPhase}`,
-);
-const endedTurn = actionEndTurn(doublesState, roller.id);
-assert(endedTurn === null, `ending turn after doubles should succeed, got ${endedTurn}`);
+if (doublesState.turnPhase === "awaitUpgrade") {
+  assert(actionSkipUpgrade(doublesState, roller.id) === null, "skip upgrade after doubles should succeed");
+}
+if (doublesState.players[doublesState.turnIndex]?.id === roller.id && doublesState.turnPhase === "postRoll") {
+  assert(actionEndTurn(doublesState, roller.id) === null, "black-market hold after doubles can still be skipped");
+}
 assert(doublesState.turnIndex !== 0, `doubles must not keep the same player, turnIndex=${doublesState.turnIndex}`);
 assert(doublesState.turnPhase === "preRoll", `next player should be ready to roll, got ${doublesState.turnPhase}`);
 const secondRoll = actionRoll(doublesState, roller.id);
@@ -784,7 +787,7 @@ assert(rollExact(commerceState, commercePlayer, 12, 1, 1) === null, "roll onto c
 assert(commercePlayer.position === 14, `expected commerce tile 14, got ${commercePlayer.position}`);
 assert(tileById(14).kind === "commerce", "tile 14 must be commerce");
 assert(
-  commerceState.turnPhase === "postRoll" || commerceState.turnPhase === "awaitCommerceSelect",
+  commerceState.turnPhase === "awaitCommerceSelect" || commerceState.turnPhase === "preRoll",
   `commerce landing must resolve or wait for 网红探店 selection, got ${commerceState.turnPhase}`,
 );
 assert(String(commerceState.lastAction?.title ?? "").includes("商业风云") || commerceState.log.some((l) => l.text.includes("商业风云")), "commerce landing must notify");
@@ -804,7 +807,7 @@ assert(staySnap.turnPhase === "awaitRailTransfer", "reconnect snapshot must keep
 assert(staySnap.railLandedByMove === true, "reconnect snapshot must keep railLandedByMove");
 assert(actionRailTransfer(stayState, stayPlayer.id, null) === null, "stay at current rail should succeed");
 assert(stayPlayer.position === 5, "stay must keep current station");
-assert(stayState.turnPhase === "postRoll", `stay should finish into postRoll, got ${stayState.turnPhase}`);
+assert(stayState.turnPhase === "preRoll", `stay should auto-advance after settlement, got ${stayState.turnPhase}`);
 assert(stayState.pending === null, "stay must clear transfer pending");
 
 const buyDest = startSix("RAIL2");
@@ -821,7 +824,7 @@ if (buyDest.turnPhase === "awaitUpgrade") {
   assert(actionSkipUpgrade(buyDest, buyerRail.id) === null, "skip destination rail upgrade");
 }
 assert(buyDest.turnPhase !== "awaitRailTransfer", "destination arrival must not offer a second transfer");
-assert(buyDest.railTransferUsedThisTurn === true, "transfer flag must stay used after destination buy");
+assert(buyDest.railTransferUsedThisTurn === true || buyDest.turnIndex !== 0, "transfer flag must stay used until the turn advances");
 assert(actionRailTransfer(buyDest, buyerRail.id, 5) !== null, "second transfer in the same turn must fail");
 
 const enemyState = startSix("RAIL3");
@@ -853,7 +856,7 @@ assert(selfRider.cash === selfCash, "own destination rail must charge ¥0");
 if (selfState.turnPhase === "awaitUpgrade") {
   assert(actionSkipUpgrade(selfState, selfRider.id) === null, "skip own rail upgrade after transfer");
 }
-assert(selfState.turnPhase === "postRoll", "self destination should end in postRoll");
+assert(selfState.turnPhase === "preRoll" || selfState.turnIndex !== 0, "self destination should auto-advance after settlement");
 
 const mortState = startSix("RAIL5");
 const mortRider = mortState.players[0];
@@ -930,7 +933,7 @@ function assertLockedStockLanding(code, round) {
   assert(rollExact(locked, lander, prevActive(round, 41, 2), 1, 1) === null, `round ${round} roll onto stock tile should succeed`);
   assert(lander.position === 41, `round ${round} expected stock tile 41, got ${lander.position}`);
   assert(locked.stockMarket == null, `round ${round} stock landing must not open stockSession`);
-  assert(locked.turnPhase === "postRoll", `round ${round} locked stock landing must not stall the turn, got ${locked.turnPhase}`);
+  assert(locked.turnPhase === "preRoll" || locked.turnIndex !== 0, `round ${round} locked stock landing must not stall the turn, got ${locked.turnPhase}`);
   assert(locked.stocks.every((s, i) => s.price === pricesBefore[i]), `round ${round} locked stock landing must not change prices`);
   assert(locked.marketHistory.length === historyBefore, `round ${round} locked stock landing must not tick market history`);
   const notice = stockMarketLockedNotice(round);
@@ -953,6 +956,7 @@ function assertLockedStockLanding(code, round) {
     `round ${round} 帅哥秘书的谗言 must stay ineligible even with tradable stock`,
   );
   assert(actionEndTurn(locked, lander.id) === null, `round ${round} locked stock landing must allow ending the turn`);
+  assert(locked.turnIndex !== 0 || locked.turnPhase === "preRoll", `round ${round} locked stock landing must continue play`);
 }
 
 assertLockedStockLanding("STKLOCK1", 1);
@@ -1024,10 +1028,10 @@ assert(landSnap.turnPhase === "awaitStockMarket", "reconnect snapshot must keep 
 assert(typeof landSnap.stockMarket?.timeoutAt === "number", "reconnect snapshot must keep countdown deadline");
 confirmAllHumansAndBots(landState);
 assert(landState.stockMarket === null, "market must close after all eligible confirms");
-assert(landState.turnPhase === "postRoll", `after close turn should resume postRoll, got ${landState.turnPhase}`);
-assert(landState.turnIndex === 0, "closing the market must not advance or duplicate the turn");
-assert(actionEndTurn(landState, lander.id) === null, "triggering player must be able to end turn after market close");
-assert(landState.turnIndex === 1, `turn should advance once after resume, got ${landState.turnIndex}`);
+assert(landState.turnIndex === 1, `closing the market must auto-advance once, got ${landState.turnIndex}`);
+assert(landState.turnPhase === "preRoll", `after close next player should be preRoll, got ${landState.turnPhase}`);
+assert(actionEndTurn(landState, lander.id) === null, "stale endTurn after market auto-advance must stay idempotent");
+assert(landState.turnIndex === 1, `stale endTurn must not skip another player, got ${landState.turnIndex}`);
 
 const bankruptState = startSix("STK2");
 bankruptState.round = 31;
@@ -1057,8 +1061,8 @@ assert(actionStockConfirm(timeoutState, timeoutPlayer.id) === null, "one player 
 assert(timeoutState.stockMarket !== null, "market stays open with unconfirmed players");
 assert(timeoutStockMarket(timeoutState) === true, "timeout must auto-confirm remaining players");
 assert(timeoutState.stockMarket === null, "timeout must close the market");
-assert(timeoutState.turnPhase === "postRoll", "timeout must resume the paused turn");
-assert(actionEndTurn(timeoutState, timeoutPlayer.id) === null, "game must continue after timeout resume");
+assert(timeoutState.turnPhase === "preRoll", "timeout must auto-advance after the paused turn settles");
+assert(actionEndTurn(timeoutState, timeoutPlayer.id) === null, "stale endTurn after timeout resume must stay idempotent");
 
 function giveCity(state, player, tileId, level = 1, propertyType = "residential") {
   state.tiles[tileId].ownerId = player.id;
@@ -1326,7 +1330,8 @@ goatState.tiles[3].trapOwnerId = goatTarget.id;
 const goatCash = goat.cash;
 assert(rollExact(goatState, goat, 0, 1, 1) === null, "caster should land on bomb");
 assert(goat.hospitalTurns === 0, "scapegoat caster must not be hospitalized");
-assert(goatTarget.hospitalTurns === 2, "designated opponent must receive hospitalization");
+assert(goatTarget.hospitalTurns > 0, "designated opponent must receive hospitalization");
+assert(goatState.log.some((l) => l.text.includes(goatTarget.name) && l.text.includes("医院")), "scapegoat hospitalization must be logged for the designated opponent");
 assert(goat.cash < goatCash, "monetary bomb loss must stay on the caster");
 assert(goat.scapegoatTargetId === null, "scapegoat must consume after one hospitalization");
 goat.hospitalTurns = 0;
@@ -1357,6 +1362,7 @@ assert(couponP.commerce.upgradeDiscount === true, "装修优惠券 must apply ne
 couponState.round = 31;
 giveCity(couponState, couponP, 2, 1, "signature");
 couponP.position = 2;
+couponState.turnIndex = 0;
 couponState.turnPhase = "postRoll";
 couponState.upgradedThisTurn = false;
 const couponBase = buildCost(2, "signature", "北京");
@@ -1372,14 +1378,12 @@ assert(noticePlayer.position === 10, `expected swan tile 10, got ${noticePlayer.
 assert(noticeState.event, "landing on swan must apply a global event");
 assert(noticeState.actionFeed.some((a) => a.fx === "globalEvent"), "global event must enter operation history");
 assert(noticeState.turnPhase !== "awaitNotice" && noticeState.pending?.type !== "notice", "reading a global event must not create a server wait state");
-assert(["postRoll", "awaitBuy", "awaitBuild", "awaitUpgrade", "awaitRailTransfer", "awaitStockMarket", "awaitSportsBet", "awaitCommerceSelect"].includes(noticeState.turnPhase), `global event must leave a normal turn/decision phase, got ${noticeState.turnPhase}`);
+assert(["preRoll", "awaitBuy", "awaitBuild", "awaitUpgrade", "awaitRailTransfer", "awaitStockMarket", "awaitSportsBet", "awaitCommerceSelect"].includes(noticeState.turnPhase), `global event must leave a normal turn/decision phase, got ${noticeState.turnPhase}`);
 const noticeTurnBefore = noticeState.turnIndex;
-const noticePhaseBefore = noticeState.turnPhase;
-if (noticeState.turnPhase === "postRoll") {
-  assert(actionEndTurn(noticeState, noticePlayer.id) === null, "turn must continue without any client confirm of the global event overlay");
-  assert(noticeState.turnIndex !== noticeTurnBefore || noticeState.round !== 1, "ending turn after global event must advance play");
+if (noticeState.players[noticeState.turnIndex]?.id === noticePlayer.id && ["awaitBuy", "awaitBuild", "awaitUpgrade", "awaitRailTransfer", "awaitStockMarket", "awaitSportsBet", "awaitCommerceSelect"].includes(noticeState.turnPhase)) {
+  assert(noticeState.turnPhase !== "preRoll", "global event landing must resolve immediately on the server");
 } else {
-  assert(noticePhaseBefore !== "preRoll", "global event landing must resolve immediately on the server");
+  assert(noticeState.turnIndex !== 0 || noticeTurnBefore !== 0 || noticeState.turnPhase === "preRoll", "turn must continue without any client confirm of the global event overlay");
 }
 
 const lotNotice = startSix("NTC2");
@@ -1709,7 +1713,10 @@ if (twoPlayer.sportsBet) {
 if (twoPlayer.stockMarket) {
   for (const p of twoPlayer.players) actionStockConfirm(twoPlayer, p.id);
 }
-assert(actionEndTurn(twoPlayer, twoPlayer.players[0].id) === null, "2-player end turn must succeed");
+if (twoPlayer.turnIndex === 0 && twoPlayer.turnPhase === "postRoll") {
+  assert(actionEndTurn(twoPlayer, twoPlayer.players[0].id) === null, "2-player black-market hold can still end turn");
+}
+assert(actionEndTurn(twoPlayer, twoPlayer.players[0].id) === null, "2-player stale end turn must stay idempotent");
 assert(twoPlayer.turnIndex === 1, `2-player turn must pass to seat 1, got ${twoPlayer.turnIndex}`);
 
 const onePlayer = createLobbyState("ONE1", "o0");

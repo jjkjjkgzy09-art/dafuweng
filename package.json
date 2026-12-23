@@ -12,7 +12,7 @@
     "start": "NODE_ENV=production tsx server/index.ts",
     "preview": "npm run build && npm start",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "test": "tsx scripts/verify-rules.mjs && tsx scripts/verify-tour.mjs && tsx scripts/verify-rejoin.mjs && tsx scripts/verify-sports.mjs && tsx scripts/verify-round30.mjs && tsx scripts/verify-bankruptcy.mjs && tsx scripts/verify-d02-d05.mjs"
+    "test": "tsx scripts/verify-rules.mjs && tsx scripts/verify-tour.mjs && tsx scripts/verify-rejoin.mjs && tsx scripts/verify-sports.mjs && tsx scripts/verify-round30.mjs && tsx scripts/verify-bankruptcy.mjs && tsx scripts/verify-d02-d05.mjs && tsx scripts/verify-auto-turn.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",

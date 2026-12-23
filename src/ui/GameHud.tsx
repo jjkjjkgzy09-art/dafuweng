@@ -519,6 +519,7 @@ export function GameHud({
         : `体彩竞猜中：${picked}/${total} 位玩家已选定 · 剩余 ${Math.round(sportsRemainSec)}s`;
     }
     if (!myTurn) return `等待 ${cur?.name ?? "对手"} 行动`;
+    if (diceFx || landingHold) return "骰子与棋子行动中…";
     if ((me?.jailTurns ?? 0) > 0 && state.turnPhase === "preRoll") return "你在监狱：点「摇骰子出狱」，掷出双数即可出狱";
     if (state.turnPhase === "preRoll") return "轮到你了：可先用机会卡，再点「掷骰子」";
     if (state.turnPhase === "awaitBuy") return "踩中空地！决定买下或放弃";
@@ -529,14 +530,16 @@ export function GameHud({
     if (state.turnPhase === "awaitUpgrade" || (state.turnPhase === "postRoll" && canUpgradeNow))
       return "回到自家地！可以升级这一块，或暂不升级";
     if (special) {
-      if (landed?.kind === "market" && !canBuyMarketCard) return "本回合黑市买卡已用完，点「结束回合」继续";
+      if (landed?.kind === "market" && !canBuyMarketCard) return "本回合黑市买卡已用完，回合将自动继续";
+      if (landed?.kind === "market" && canBuyMarketCard) return "踩中黑市！可再买 1 张机会卡，或点「结束回合」跳过";
       return special.hint;
     }
     if (landed?.kind === "rest") return "收费停车区：已强制缴纳停车费 ¥1,000 放行";
     if (landed?.kind === "jail") return "路过监狱：这里只是参观，入狱后掷出双数即可出狱";
     if ((me?.cash ?? 0) < 2500) return "现金不多，可打开银行办理贷款";
-    if (state.turnPhase === "postRoll" && state.upgradedThisTurn) return "本回合已升级，点「结束回合」继续";
-    if (state.turnPhase === "postRoll") return "本回合行动完毕，点「结束回合」";
+    if (state.turnPhase === "postRoll" && canBuyMarketCard) return "黑市可再买 1 张机会卡，买完或跳过后自动进入下一位";
+    if (state.turnPhase === "postRoll" && state.upgradedThisTurn) return "本回合已升级，即将自动进入下一位";
+    if (state.turnPhase === "postRoll") return "本回合行动完毕，即将自动进入下一位";
     return "轮到你了";
   })();
 
@@ -768,7 +771,7 @@ export function GameHud({
       <WorldChannel state={state} onOpenHistory={() => openDrawer("history")} />
 
       <div className="action-dock">
-        {myTurn && state.turnPhase === "preRoll" ? (
+        {myTurn && !landingHold && !diceFx && state.turnPhase === "preRoll" ? (
           <button className="primary big" data-testid="roll-dice" onClick={onRoll}>
             {(me?.jailTurns ?? 0) > 0 ? "摇骰子出狱" : "掷骰子"}
           </button>
@@ -836,7 +839,7 @@ export function GameHud({
             </div>
           </div>
         ) : null}
-        {myTurn && !landingHold && state.turnPhase === "postRoll" ? (
+        {myTurn && !landingHold && state.turnPhase === "postRoll" && canBuyMarketCard ? (
           <div className="turn-actions">
             <button className="primary big" data-testid="end-turn" onClick={onEndTurn}>
               结束回合
@@ -1053,7 +1056,7 @@ export function GameHud({
             <button data-testid="tile-prompt-dismiss" onClick={() => setPromptDismissed(promptKey)}>
               继续
             </button>
-            {myTurn && state.turnPhase === "postRoll" ? (
+            {myTurn && state.turnPhase === "postRoll" && canBuyMarketCard ? (
               <button
                 data-testid="tile-prompt-end"
                 onClick={() => {
