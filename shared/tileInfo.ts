@@ -9,6 +9,10 @@ import {
   PARKING_FEE,
   SPORTS_BET_AMOUNT,
   PASS_START_SALARY,
+  PASS_START_SALARY_BOOST_ROUND,
+  PASS_START_SALARY_LATE_LARGE,
+  PASS_START_SALARY_LATE_SMALL,
+  START_LANDING_BONUS,
   STOCK_MARKET_UNLOCK_ROUND,
   TAX_TILE_MIN,
   TAX_TILE_RATE,
@@ -63,7 +67,7 @@ export function tileCategoryName(kind: TileKind): string {
 export function tileRuleText(def: TileDef): string {
   switch (def.kind) {
     case "start":
-      return `路过或停在起点都会领薪水。经过领取 ¥${PASS_START_SALARY.toLocaleString("zh-CN")}，正好停在起点再额外领 ¥800。`;
+      return `路过或停在起点都会领薪水。第 1～${PASS_START_SALARY_BOOST_ROUND - 1} 轮经过领取 ¥${PASS_START_SALARY.toLocaleString("zh-CN")}；第 ${PASS_START_SALARY_BOOST_ROUND} 轮起，开局 2～4 人领取 ¥${PASS_START_SALARY_LATE_SMALL.toLocaleString("zh-CN")}，开局 5～6 人领取 ¥${PASS_START_SALARY_LATE_LARGE.toLocaleString("zh-CN")}。中途有人破产也不改档。正好停在起点再额外领 ¥${START_LANDING_BONUS.toLocaleString("zh-CN")}。`;
     case "city": {
       const sig = signatureOf(def.name);
       const types = PROPERTY_TYPES.map((p) => `${p.icon}${p.name}`).join("、");

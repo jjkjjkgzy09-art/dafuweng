@@ -11,6 +11,10 @@ import {
   MIN_PLAYERS,
   SPORTS_BET_AMOUNT,
   MAX_ROUNDS,
+  LOAN_INTEREST,
+  LOAN_MAX,
+  loanInterestPercent,
+  passStartSalary,
   PARKING_TILE,
   STARTING_CARDS,
   STOCK_MARKET_LOCKED_TRADE_MSG,
@@ -328,6 +332,14 @@ assert(15 + 17 === 32, "phase 1 formula must equal 32");
 assert(!CARDS.roadblock, "roadblock card must be removed");
 const stockRule = tileRuleText(TILES.find((t) => t.kind === "stock"));
 assert(stockRule.includes("第 31 轮起正式开市"), `stock tile rule must mention round 31 unlock: ${stockRule}`);
+const startRule = tileRuleText(TILES.find((t) => t.kind === "start"));
+assert(startRule.includes("2,500") && startRule.includes("5,000") && startRule.includes("6,000"), `start tile rule must mention salary tiers: ${startRule}`);
+assert(startRule.includes("800"), `start tile rule must keep the landing bonus: ${startRule}`);
+assert(passStartSalary(1, 6) === 2500 && passStartSalary(30, 2) === 2500, "rounds 1-30 must keep ¥2,500 salary");
+assert(passStartSalary(31, 2) === 5000 && passStartSalary(31, 4) === 5000, "round 31+ with 2-4 starters must pay ¥5,000");
+assert(passStartSalary(31, 5) === 6000 && passStartSalary(60, 6) === 6000, "round 31+ with 5-6 starters must pay ¥6,000");
+assert(LOAN_INTEREST === 0.1 && loanInterestPercent() === 10, "loan interest must be 10%");
+assert(LOAN_MAX === 8000, "loan cap must stay ¥8,000");
 const commerceRule = tileRuleText(TILES.find((t) => t.kind === "commerce"));
 assert(commerceRule.includes("1–3") && commerceRule.includes("4–6"), `commerce rule missing dice split: ${commerceRule}`);
 assert(commerceRule.includes("商业危机") && commerceRule.includes("商业机遇"), `commerce rule missing event types: ${commerceRule}`);
@@ -738,14 +750,26 @@ assert(normal.critMult === null, "non-crit nightmarket roll should not mark crit
 assert(normal.note.includes("夜市幸运骰"), `normal nightmarket note mismatch: ${normal.note}`);
 
 function startSix(code) {
+  return startPlayers(code, 6);
+}
+
+function startPlayers(code, n) {
   const s = createLobbyState(code, `${code}-0`);
-  for (let i = 0; i < 6; i++) s.players.push(makePlayer(`${code}-${i}`, `测试${i}`, "panda", i, i === 0, i > 0));
+  for (let i = 0; i < n; i++) s.players.push(makePlayer(`${code}-${i}`, `测试${i}`, "panda", i, i === 0, i > 0));
   assert(!startGame(s), `${code} should start`);
   s.turnIndex = 0;
   s.turnPhase = "preRoll";
   s.players[0].jailTurns = 0;
   s.players[0].hospitalTurns = 0;
   return s;
+}
+
+function passStartByMove(state, player) {
+  player.cash = Math.max(player.cash, 30000);
+  player.position = 41;
+  const before = player.cash;
+  moveAlong(state, player, 1);
+  return player.cash - before;
 }
 
 function rollExact(state, player, from, d1, d2) {
@@ -1451,6 +1475,14 @@ assert(actionMortgage(cashNotice, cashP.id, 2, true) === null, "mortgage should 
 assert(cashNotice.actionFeed.some((a) => String(a.title).includes("抵押房产")), "mortgage cash transfer must enter history");
 assert(actionLoan(cashNotice, cashP.id, 1000, false) === null, "loan should succeed");
 assert(cashNotice.actionFeed.some((a) => String(a.title).includes("借入高利贷")), "loan cash transfer must enter history");
+assert(
+  cashNotice.actionFeed.some((a) => String(a.text).includes("每轮利息 10%")),
+  `loan history must read interest from LOAN_INTEREST, got ${JSON.stringify(cashNotice.actionFeed.filter((a) => String(a.title).includes("借入高利贷")))}`,
+);
+assert(
+  cashNotice.log.some((entry) => String(entry.text).includes("每轮利息 10%")),
+  "loan log must read interest from LOAN_INTEREST",
+);
 cashP.cards = ["tax"];
 cashNotice.turnIndex = 0;
 cashNotice.turnPhase = "preRoll";
@@ -1602,6 +1634,81 @@ assert(rollExact(salaryLoop, salaryWalker, 41, 1, 1) === null, "phase 1 roll acr
 assert(salaryLoop.lastMove?.path[0] === 0, `phase 1 path from 41 must visit start first, got ${salaryLoop.lastMove?.path}`);
 assert(!salaryLoop.lastMove.path.includes(37), "hidden 多伦多 must not count as a step");
 assert(salaryWalker.cash >= salaryCashBefore + 2500, "passing start on the active loop must pay salary");
+
+{
+  const earlySix = startSix("SAL30");
+  assert(passStartByMove(earlySix, earlySix.players[0]) === 2500, "round 1 six-player pass-start must pay ¥2,500");
+}
+{
+  const lateSix = startSix("SAL31A");
+  lateSix.round = 30;
+  assert(passStartByMove(lateSix, lateSix.players[0]) === 2500, "round 30 must still pay ¥2,500");
+  lateSix.round = 31;
+  assert(lateSix.startingPlayerCount === 6, "six-player start must lock opening count at 6");
+  assert(passStartByMove(lateSix, lateSix.players[0]) === 6000, "round 31 six-player pass-start must pay ¥6,000");
+  lateSix.players[5].bankrupt = true;
+  lateSix.players[4].bankrupt = true;
+  assert(lateSix.players.filter((p) => !p.bankrupt).length === 4, "bankruptcy fixture must leave 4 live players");
+  assert(passStartByMove(lateSix, lateSix.players[0]) === 6000, "mid-game bankruptcy must not drop the 5-6 player salary tier");
+}
+{
+  const lateFour = startPlayers("SAL31B", 4);
+  lateFour.round = 31;
+  assert(lateFour.startingPlayerCount === 4, "four-player start must lock opening count at 4");
+  assert(passStartByMove(lateFour, lateFour.players[0]) === 5000, "round 31 four-player pass-start must pay ¥5,000");
+}
+{
+  const lateTwo = startPlayers("SAL31C", 2);
+  lateTwo.round = 31;
+  assert(passStartByMove(lateTwo, lateTwo.players[0]) === 5000, "round 31 two-player pass-start must pay ¥5,000");
+}
+{
+  const lateFive = startPlayers("SAL31D", 5);
+  lateFive.round = 31;
+  assert(passStartByMove(lateFive, lateFive.players[0]) === 6000, "round 31 five-player pass-start must pay ¥6,000");
+}
+{
+  const chanceSalary = startSix("SALCH");
+  chanceSalary.round = 31;
+  const chanceP = chanceSalary.players[0];
+  chanceP.cash = 30000;
+  chanceP.position = 1;
+  chanceP.cards = ["remote"];
+  chanceSalary.turnIndex = 0;
+  chanceSalary.turnPhase = "preRoll";
+  assert(actionUseCard(chanceSalary, chanceP.id, "remote", { dice: 2 }) === null, "remote dice onto round-31 chance");
+  const originalChanceRandom = Math.random;
+  Math.random = () => 0.7;
+  assert(actionRoll(chanceSalary, chanceP.id) === null, "chance send-back roll must succeed");
+  Math.random = originalChanceRandom;
+  assert(chanceP.position === 0, `chance send-back must land on start, got ${chanceP.position}`);
+  assert(chanceP.cash === 36000, `chance send-back must pay the same round-31 salary, cash ${chanceP.cash}`);
+}
+{
+  const landStart = startSix("SALND");
+  landStart.round = 31;
+  const landP = landStart.players[0];
+  landP.cash = 30000;
+  landP.position = 41;
+  landP.cards = ["remote"];
+  landStart.turnIndex = 0;
+  landStart.turnPhase = "preRoll";
+  assert(actionUseCard(landStart, landP.id, "remote", { dice: 1 }) === null, "remote dice onto start");
+  assert(actionRoll(landStart, landP.id) === null, "landing on start must succeed");
+  assert(landP.position === 0, `landing must stop on start, got ${landP.position}`);
+  assert(landP.cash === 36800, `landing on start must pay pass salary plus ¥800, cash ${landP.cash}`);
+}
+{
+  const loanTick = startPlayers("LOAN10", 3);
+  const borrower = loanTick.players[0];
+  borrower.loan = 2000;
+  loanTick.turnIndex = 2;
+  loanTick.turnPhase = "postRoll";
+  loanTick.pending = null;
+  assert(actionEndTurn(loanTick, loanTick.players[2].id) === null, "round wrap should apply loan interest");
+  assert(borrower.loan === 2200, `10% interest on ¥2,000 must raise loan to ¥2,200, got ${borrower.loan}`);
+  assert(LOAN_MAX * 1.8 === 14400, "liquidation line must stay at cap × 1.8");
+}
 
 const backMove = startSix("MAP4");
 const backP = backMove.players[0];

@@ -10,6 +10,7 @@ import {
   JAIL_TURNS,
   PARKING_FEE,
   LOAN_INTEREST,
+  loanInterestPercent,
   LOAN_MAX,
   LOTTERY_BASE_JACKPOT,
   LOTTERY_DRAW_EVERY,
@@ -29,7 +30,7 @@ import {
   MAX_BUILDING_LEVEL,
   MAX_ROUNDS,
   MORTGAGE_RATIO,
-  PASS_START_SALARY,
+  passStartSalary,
   avatarColorOf,
   avatarEmojiOf,
   playerColorOf,
@@ -171,6 +172,7 @@ export function createLobbyState(roomCode: string, hostId: string): GameState {
     phase: "lobby",
     hostId,
     round: 1,
+    startingPlayerCount: 0,
     turnIndex: 0,
     turnPhase: "preRoll",
     dice: null,
@@ -575,6 +577,14 @@ export function playerById(state: GameState, id: string): PlayerState | undefine
 
 function alive(state: GameState): PlayerState[] {
   return state.players.filter((p) => !p.bankrupt);
+}
+
+function openingPlayerCount(state: GameState): number {
+  return state.startingPlayerCount > 0 ? state.startingPlayerCount : state.players.length;
+}
+
+function currentPassStartSalary(state: GameState): number {
+  return passStartSalary(state.round, openingPlayerCount(state));
 }
 
 function nextAliveIndex(state: GameState, fromIndex: number): number | null {
@@ -2043,8 +2053,9 @@ export function moveAlong(state: GameState, p: PlayerState, steps: number): { pa
     pos = nextActiveTileId(ids, pos, dir);
     path.push(pos);
     if (dir > 0 && pos === 0) {
-      credit(p, PASS_START_SALARY, state, { reason: "起点工资", tileId: 0 });
-      log(state, `${p.name} 经过起点，领取薪水 ${money(PASS_START_SALARY)}。`);
+      const salary = currentPassStartSalary(state);
+      credit(p, salary, state, { reason: "起点工资", tileId: 0 });
+      log(state, `${p.name} 经过起点，领取薪水 ${money(salary)}。`);
       noteAction(state, {
         kind: "fee",
         actorId: p.id,
@@ -2055,10 +2066,10 @@ export function moveAlong(state: GameState, p: PlayerState, steps: number): { pa
         tileName: tileById(0).name,
         cardId: null,
         cardName: null,
-        amount: PASS_START_SALARY,
+        amount: salary,
         title: "经过起点",
-        text: `${actorLabel(p)} 经过起点，领取薪水 ${yuan(PASS_START_SALARY)}。`,
-        deltas: [{ playerId: p.id, amount: PASS_START_SALARY, tileId: 0, reason: "起点工资" }],
+        text: `${actorLabel(p)} 经过起点，领取薪水 ${yuan(salary)}。`,
+        deltas: [{ playerId: p.id, amount: salary, tileId: 0, reason: "起点工资" }],
       });
     }
   }
@@ -2091,8 +2102,9 @@ function resolveChance(state: GameState, p: PlayerState): CardId[] {
   }
   if (roll < 0.74) {
     p.position = 0;
-    credit(p, PASS_START_SALARY, state, { reason: "起点工资", detail: "奇遇送回起点" });
-    log(state, `${p.name} 被奇遇送回起点并领薪。`);
+    const salary = currentPassStartSalary(state);
+    credit(p, salary, state, { reason: "起点工资", detail: "奇遇送回起点" });
+    log(state, `${p.name} 被奇遇送回起点并领薪 ${money(salary)}。`);
     return [];
   }
   if (roll < 0.86) {
@@ -2696,6 +2708,7 @@ export function startGame(state: GameState): string | null {
   if (state.players.length > MAX_PLAYERS) return `最多 ${MAX_PLAYERS} 名玩家`;
   state.phase = "playing";
   state.round = 1;
+  state.startingPlayerCount = state.players.length;
   syncMapPhase(state);
   state.turnIndex = 0;
   state.winnerId = null;
@@ -3794,7 +3807,7 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
     p.loan += amt;
     resetDeltas(state);
     credit(p, amt, state, { reason: "银行贷款" });
-    log(state, `${p.name} 借了高利贷 ${money(amt)}，每轮利息 20%！`);
+    log(state, `${p.name} 借了高利贷 ${money(amt)}，每轮利息 ${loanInterestPercent()}%！`);
     banner(state, { title: "高利贷", text: `${p.name} 借了 ${money(amt)} 搏命翻盘！`, tone: "event" });
     noteAction(state, {
       kind: "fee",
@@ -3808,7 +3821,7 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
       cardName: null,
       amount: amt,
       title: "借入高利贷",
-      text: `${actorLabel(p)} 借了高利贷 ${yuan(amt)}，每轮利息 20%。`,
+      text: `${actorLabel(p)} 借了高利贷 ${yuan(amt)}，每轮利息 ${loanInterestPercent()}%。`,
       deltas: [{ playerId: p.id, amount: amt, reason: "银行贷款" }],
     });
   }
