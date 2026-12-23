@@ -5,6 +5,16 @@ export const PHASE1_BOARD_SIZE = 32;
 export const PHASE2_BOARD_SIZE = 42;
 export const STARTING_CASH = 18000;
 export const PASS_START_SALARY = 2500;
+export const PASS_START_SALARY_LATE_SMALL = 5000;
+export const PASS_START_SALARY_LATE_LARGE = 6000;
+export const PASS_START_SALARY_BOOST_ROUND = 31;
+export const START_LANDING_BONUS = 800;
+
+/** Pass-START salary uses the opening seat count, not the remaining live players. */
+export function passStartSalary(round: number, startingPlayerCount: number): number {
+  if (round < PASS_START_SALARY_BOOST_ROUND) return PASS_START_SALARY;
+  return startingPlayerCount >= 5 ? PASS_START_SALARY_LATE_LARGE : PASS_START_SALARY_LATE_SMALL;
+}
 export const HOSPITAL_TURNS = 2;
 export const JAIL_TURNS = 3;
 export const JAIL_BAIL = 800;
@@ -61,7 +71,11 @@ export const STOCK_MARKET_LOCKED_TRADE_MSG = `全球股市将于第 ${STOCK_MARK
 export const STOCK_MARKET_UNLOCK_ANNOUNCEMENT = `第 ${STOCK_MARKET_UNLOCK_ROUND} 轮开启：10 座高价新城市解锁（地图扩展至 42 格）且全球股市正式开市`;
 export const MAP_EXPANSION_ANNOUNCEMENT = STOCK_MARKET_UNLOCK_ANNOUNCEMENT;
 export const LOAN_MAX = 8000;
-export const LOAN_INTEREST = 0.2;
+export const LOAN_INTEREST = 0.1;
+
+export function loanInterestPercent(): number {
+  return Math.round(LOAN_INTEREST * 100);
+}
 export const MORTGAGE_RATIO = 0.5;
 export const UNMORTGAGE_INTEREST = 0.1;
 export const TAX_TILE_RATE = 0.1;

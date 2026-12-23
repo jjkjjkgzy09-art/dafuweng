@@ -379,6 +379,8 @@ export interface GameState {
   phase: GamePhase;
   hostId: string;
   round: number;
+  /** Seat count locked at startGame. Mid-game bankruptcy must not change salary tiers. */
+  startingPlayerCount: number;
   turnIndex: number;
   turnPhase: TurnPhase;
   dice: [number, number] | null;
