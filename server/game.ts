@@ -960,11 +960,43 @@ function bankrupt(state: GameState, p: PlayerState, reason: string) {
   }
 }
 
+function settleCreditorOnBankruptcy(
+  state: GameState,
+  p: PlayerState,
+  amountOwed: number,
+  reason: string,
+  creditor: PlayerState | null,
+) {
+  if (!creditor || creditor.bankrupt) return;
+  const owed = Math.round(amountOwed);
+  const actualPaid = Math.min(Math.max(0, Math.round(p.cash)), owed);
+  const forgiven = owed - actualPaid;
+  if (actualPaid > 0) {
+    p.cash -= actualPaid;
+    pushDelta(state, p.id, -actualPaid, {
+      reason: cashLabelForCharge(reason, creditor, true),
+      counterpartyId: creditor.id,
+      counterpartyName: creditor.name,
+    });
+    creditor.cash += actualPaid;
+    pushDelta(state, creditor.id, actualPaid, {
+      reason: cashLabelForCharge(reason, creditor, false),
+      counterpartyId: p.id,
+      counterpartyName: p.name,
+    });
+  }
+  log(
+    state,
+    `${p.name} ${reason}，破产清算后实付 ${money(actualPaid)} 给 ${creditor.name}，豁免未付 ${money(forgiven)}。`,
+  );
+}
+
 function charge(state: GameState, p: PlayerState, amount: number, reason: string, creditor: PlayerState | null): boolean {
   const pay = Math.round(amount);
   if (pay <= 0) return true;
   if (p.cash < pay) tryLiquidate(state, p, pay);
   if (p.cash < pay) {
+    settleCreditorOnBankruptcy(state, p, pay, reason, creditor);
     bankrupt(state, p, reason);
     return false;
   }
@@ -3651,6 +3683,13 @@ export function actionLotterySkip(state: GameState, playerId: string): string | 
   return null;
 }
 
+function minigameBankCreditBlockMessage(state: GameState, action: "loan" | "mortgage"): string | null {
+  const verb = action === "loan" ? "办理贷款" : "抵押房产";
+  if (isStockMarketOpen(state)) return `全球股市交易进行中，暂不能${verb}`;
+  if (isSportsBetOpen(state)) return `体彩竞猜进行中，暂不能${verb}`;
+  return null;
+}
+
 export function actionMortgage(state: GameState, playerId: string, tileId: number, on: boolean): string | null {
   const p = playerById(state, playerId);
   if (!p || p.bankrupt) return "无法操作";
@@ -3659,6 +3698,8 @@ export function actionMortgage(state: GameState, playerId: string, tileId: numbe
   if (!rt || rt.ownerId !== p.id) return "这不是你的地";
   const base = tileAssetPrice(def.kind, def.price);
   if (on) {
+    const blocked = minigameBankCreditBlockMessage(state, "mortgage");
+    if (blocked) return blocked;
     if (rt.mortgaged) return "已经抵押";
     if (rt.level > 0) return "请先卖掉建筑";
     rt.mortgaged = true;
@@ -3737,6 +3778,8 @@ export function actionLoan(state: GameState, playerId: string, amount: number, r
       deltas: [{ playerId: p.id, amount: -pay, reason: "银行还款" }],
     });
   } else {
+    const blocked = minigameBankCreditBlockMessage(state, "loan");
+    if (blocked) return blocked;
     if (p.loan + amt > LOAN_MAX) return `最多还能借 ${money(LOAN_MAX - p.loan)}`;
     p.loan += amt;
     resetDeltas(state);
