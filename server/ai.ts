@@ -22,6 +22,7 @@ import {
   actionStockConfirm,
   actionUpgrade,
   actionUseCard,
+  advanceIfCurrentBankrupt,
   autoPickSportsBet,
   canTradeStocks,
   currentPlayer,
@@ -211,6 +212,7 @@ export function runAiStockMarket(state: GameState): boolean {
 export function runAiTurn(state: GameState): boolean {
   const me = currentPlayer(state);
   if (!me || state.phase !== "playing") return false;
+  if (me.bankrupt) return advanceIfCurrentBankrupt(state);
   if (isStockMarketOpen(state)) return runAiStockMarket(state);
   if (isSportsBetOpen(state)) return runAiSportsBet(state);
   if (!me.isBot && me.connected) return false;
@@ -283,7 +285,9 @@ export function runAiTurn(state: GameState): boolean {
 export function autoHumanTimeout(state: GameState): boolean {
   if (isStockMarketOpen(state) || isSportsBetOpen(state)) return false;
   const me = currentPlayer(state);
-  if (!me || me.isBot) return false;
+  if (!me) return false;
+  if (me.bankrupt) return advanceIfCurrentBankrupt(state);
+  if (me.isBot) return false;
   if (state.turnPhase === "awaitBuy") {
     actionBuy(state, me.id, false);
     return true;

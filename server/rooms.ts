@@ -33,6 +33,7 @@ import {
   actionStockConfirm,
   actionUpgrade,
   actionUseCard,
+  advanceIfCurrentBankrupt,
   createLobbyState,
   currentPlayer,
   makePlayer,
@@ -382,6 +383,13 @@ export class RoomManager {
     }
     const cur = currentPlayer(room.state);
     if (!cur) return;
+    if (cur.bankrupt) {
+      if (advanceIfCurrentBankrupt(room.state)) this.broadcast(room);
+      if (room.state.phase === "playing" && currentPlayer(room.state) && !currentPlayer(room.state)!.bankrupt) {
+        this.schedule(room);
+      }
+      return;
+    }
     const needsAi = needsAiControl(cur);
     if (needsAi) {
       const hops = room.state.lastMove?.path.length ?? 0;
