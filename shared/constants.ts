@@ -76,7 +76,7 @@ export const STOCK_MARKET_TIMEOUT_MS = 60000;
 export const AI_DELAY_MS = 850;
 export const HOP_MS_PER_TILE = 160;
 export const HOP_SETTLE_MS = 150;
-export const DICE_FX_MS = 780;
+export const DICE_FX_MS = 2000;
 export const ROOM_CODE_LEN = 6;
 
 export const AVATARS = [
