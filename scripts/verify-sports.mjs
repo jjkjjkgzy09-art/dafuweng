@@ -151,9 +151,10 @@ function humans(state) {
   assert.equal(typeof actionEndTurn(state, state.players[0].id), "string", "cannot end turn while result is showing");
   assert.equal(timeoutSportsBet(state), true, "result display timeout must close sports betting");
   assert.equal(state.sportsBet, null, "sports bet must clear after result");
-  assert.equal(state.turnPhase, "postRoll", `turn must resume after sports, got ${state.turnPhase}`);
-  assert.equal(actionEndTurn(state, state.players[0].id), null, "turn must continue after sports settlement");
   assert.equal(state.turnIndex, 1, "next player must receive the turn");
+  assert.equal(state.turnPhase, "preRoll", `turn must auto-advance after sports, got ${state.turnPhase}`);
+  assert.equal(actionEndTurn(state, state.players[0].id), null, "stale endTurn after sports auto-advance must stay idempotent");
+  assert.equal(state.turnIndex, 1, "stale endTurn must not skip another player");
 }
 
 {

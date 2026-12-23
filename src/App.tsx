@@ -16,7 +16,8 @@ import {
   clearSavedSession,
 } from "./net";
 import { PixelBoard, type CameraCommand } from "./scene/PixelBoard";
-import { DICE_FX_MS, HOP_SETTLE_MS } from "../shared/constants";
+import { DICE_ANIMATION_MS, HOP_SETTLE_MS } from "../shared/constants";
+import { dicePresentationKey, startDiceCupAnimation, type DiceCupAnimationHandle } from "./diceCupAnimation";
 import { TOAST_MS, enqueueUnique } from "../shared/notifications";
 import { copyText, wechatInviteText } from "./share";
 import { SpecialEffectOverlay } from "./components/SpecialEffectOverlay";
@@ -49,6 +50,7 @@ export default function App() {
   const [hopBusy, setHopBusy] = useState(false);
   const [settledMoveKey, setSettledMoveKey] = useState("");
   const diceKeyRef = useRef("");
+  const diceAnimRef = useRef<DiceCupAnimationHandle | null>(null);
   const ignoreRoomStateRef = useRef(false);
   const hopSeenRef = useRef(false);
   const moveKey = state?.lastMove?.path.length
@@ -244,17 +246,31 @@ export default function App() {
 
   useEffect(() => {
     if (!state?.dice) return;
-    const key = `${state.lastMove?.playerId ?? ""}-${state.dice[0]}-${state.dice[1]}-${state.lastMove?.to ?? ""}-${state.round}-${state.turnIndex}`;
-    if (diceKeyRef.current === key) return;
+    const key = dicePresentationKey({
+      playerId: state.lastMove?.playerId,
+      dice: state.dice,
+      from: state.lastMove?.from,
+      to: state.lastMove?.to,
+      path: state.lastMove?.path,
+    });
+    if (!key || diceKeyRef.current === key) return;
     diceKeyRef.current = key;
     const total = state.dice[0] + state.dice[1];
-    setDiceFx({ a: state.dice[0], b: state.dice[1], total });
+    const presentation = { a: state.dice[0], b: state.dice[1], total, playerId: state.lastMove?.playerId ?? null, key };
+    setDiceFx({ a: presentation.a, b: presentation.b, total: presentation.total });
     setHoldHop(true);
-    window.setTimeout(() => {
+    diceAnimRef.current?.cancel();
+    diceAnimRef.current = startDiceCupAnimation(presentation, () => {
       setDiceFx(null);
       setHoldHop(false);
-    }, DICE_FX_MS);
-  }, [state?.dice, state?.lastMove, state?.round, state?.turnIndex]);
+    });
+  }, [state?.dice, state?.lastMove]);
+
+  useEffect(() => {
+    return () => {
+      diceAnimRef.current?.cancel();
+    };
+  }, []);
 
   useEffect(() => {
     hopSeenRef.current = false;
@@ -273,7 +289,7 @@ export default function App() {
 
   useEffect(() => {
     if (!landingHold || !state?.lastMove?.path.length) return;
-    const ms = DICE_FX_MS + state.lastMove.path.length * 160 + HOP_SETTLE_MS + 900;
+    const ms = DICE_ANIMATION_MS + state.lastMove.path.length * 160 + HOP_SETTLE_MS + 900;
     const t = window.setTimeout(() => setSettledMoveKey(moveKey), ms);
     return () => window.clearTimeout(t);
   }, [landingHold, moveKey, state?.lastMove?.path.length]);
@@ -349,6 +365,7 @@ export default function App() {
         toast={toast}
         diceFx={diceFx}
         landingHold={landingHold}
+        onDiceCupComplete={() => diceAnimRef.current?.complete()}
         onMute={() => {
           const next = !muted;
           setMutedState(next);

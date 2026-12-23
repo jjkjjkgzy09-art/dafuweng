@@ -9,7 +9,7 @@ import {
   sanitizeNickname,
 } from "../shared/nicknames";
 import type { AvatarId, GameState } from "../shared/types";
-import { AI_DELAY_MS, HOP_MS_PER_TILE, TURN_TIMEOUT_MS } from "../shared/constants";
+import { AI_DELAY_MS, DICE_ANIMATION_MS, HOP_MS_PER_TILE, HOP_SETTLE_MS, TURN_TIMEOUT_MS } from "../shared/constants";
 import {
   actionBuy,
   actionBuyCard,
@@ -393,8 +393,12 @@ export class RoomManager {
     const needsAi = needsAiControl(cur);
     if (needsAi) {
       const hops = room.state.lastMove?.path.length ?? 0;
+      const presenting = Boolean(room.state.dice || hops);
+      const presentationMs = presenting
+        ? DICE_ANIMATION_MS + hops * HOP_MS_PER_TILE + HOP_SETTLE_MS + 320
+        : 0;
       const delay =
-        room.state.turnPhase === "preRoll" ? AI_DELAY_MS : AI_DELAY_MS + hops * HOP_MS_PER_TILE + 320;
+        room.state.turnPhase === "preRoll" ? AI_DELAY_MS + presentationMs : AI_DELAY_MS + presentationMs;
       room.aiTimer = setTimeout(() => {
         const acted = runAiTurn(room.state);
         if (acted) this.broadcast(room);
