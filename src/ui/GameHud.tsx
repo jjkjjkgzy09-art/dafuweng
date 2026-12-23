@@ -684,7 +684,7 @@ export function GameHud({
         </span>
       </div>
       <div className="board-dashboard" data-testid="board-dashboard">
-      <aside className={`player-rail ${railOpen ? "open" : "collapsed"}`} data-testid="player-rail">
+      <aside className={`player-rail ${railOpen ? "open" : "collapsed"}`} data-testid="player-rail" data-player-count={state.players.length}>
         {state.players.map((p) => (
           <div
             key={p.id}
@@ -998,13 +998,20 @@ export function GameHud({
 
       {diceFx && !sportsOpen ? (
         <div className="dice-fx" data-testid="dice-fx">
-          <div className="dice-fx-dice">
-            <img className="pixel-dice" src="/assets/sprites/ui/dice.png" alt="" />
-            <span className="dice-cube">{diceFx.a}</span>
-            {diceFx.b ? <span className="dice-cube delay">{diceFx.b}</span> : null}
+          <div className="dice-cup" aria-hidden="true">
+            <div className="dice-cup-base" />
+            <div className="dice-cup-dice">
+              {[diceFx.a, diceFx.b].filter(Boolean).map((face, index) => (
+                <span key={index} className="cup-die">
+                  <span className="cup-die-face" data-face={face}>
+                    {Array.from({ length: 9 }, (_, i) => <i key={i} />)}
+                  </span>
+                </span>
+              ))}
+            </div>
+            <div className="dice-cup-glass" />
           </div>
-          <b className="dice-fx-total">{diceFx.total}</b>
-          <small>点！</small>
+          <b className="dice-fx-total" aria-label={`骰子点数 ${diceFx.total}`}>{diceFx.total}</b>
         </div>
       ) : null}
 

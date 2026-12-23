@@ -77,13 +77,13 @@ export const AI_DELAY_MS = 850;
 export const HOP_MS_PER_TILE = 160;
 export const HOP_SETTLE_MS = 150;
 /**
- * Reserved 2-second dice-cup presentation window.
+ * Shared 2-second dice-cup presentation window.
  * Server still decides the dice immediately; clients must finish this animation
- * (or the fallback timer) before token hops begin. ChatGPT's transparent
- * dice-cup visual plugs into `src/diceCupAnimation.ts`.
+ * (or the fallback timer) before token hops begin. The transparent dice-cup
+ * visual plugs into `src/diceCupAnimation.ts`.
  */
 export const DICE_ANIMATION_MS = 2000;
-/** Existing overlay uses the same window so hops stay sequenced behind the dice result. */
+/** Overlay duration stays aliased so hops, HUD, and AI scheduling share one clock. */
 export const DICE_FX_MS = DICE_ANIMATION_MS;
 export const ROOM_CODE_LEN = 6;
 
