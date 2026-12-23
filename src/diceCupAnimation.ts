@@ -11,9 +11,10 @@
  * 3. When a new dice key arrives, App calls `startDiceCupAnimation`. Token hops
  *    stay held (`holdHop`) until `onComplete`.
  * 4. Plug in the visual by rendering a component while `diceFx` is non-null.
- *    Call the returned `complete()` when the cup animation finishes. A fallback
- *    timer always fires at `durationMs + DICE_ANIMATION_FALLBACK_GRACE_MS` so a
- *    missing callback cannot stall hops.
+ *    The HUD dice cup calls `complete()` when the 2-second presentation ends.
+ *    A duration timer also completes at `durationMs`, and a fallback always
+ *    fires at `durationMs + DICE_ANIMATION_FALLBACK_GRACE_MS` so a missing
+ *    callback cannot stall hops.
  * 5. Do not start tile hops, landing prompts, or the next player's roll button
  *    until this controller reports completion.
  * 6. Tests may pass a short `durationMs` so verify scripts stay fast.
@@ -93,9 +94,10 @@ export function startDiceCupAnimation(
     fallbackTimer = null;
   };
 
-  // Default path: no custom visual yet, so the reserved window itself completes the phase.
+  // Visual path: GameHud calls complete() when the transparent cup finishes.
+  // Duration timer still completes the reserved window if that callback is late.
   durationTimer = setTimeout(finish, durationMs);
-  // Safety net if a future visual forgets to call complete().
+  // Safety net if neither the visual nor the duration timer reports completion.
   fallbackTimer = setTimeout(finish, durationMs + fallbackGraceMs);
 
   return {

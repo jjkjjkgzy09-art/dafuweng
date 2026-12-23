@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DICE_ANIMATION_MS, MARKET_CARD_PRICE } from "../shared/constants.ts";
+import { DICE_ANIMATION_MS, DICE_FX_MS, MARKET_CARD_PRICE } from "../shared/constants.ts";
 import { SPORTS_TILE_IDS, STOCK_TILE_IDS, activeTileIdsForRound, tileById } from "../shared/board.ts";
 import { RAIL_PRICE } from "../shared/rails.ts";
 import { runAiTurn, autoHumanTimeout } from "../server/ai.ts";
@@ -367,6 +367,7 @@ function settleInteractive(state) {
 
 {
   assert.equal(DICE_ANIMATION_MS, 2000, "dice-cup window must stay 2 seconds");
+  assert.equal(DICE_FX_MS, DICE_ANIMATION_MS, "overlay timing must share the 2-second dice-cup clock");
   const key = dicePresentationKey({ playerId: "p0", dice: [2, 5], from: 3, to: 9, path: [4, 6, 9] });
   assert.equal(key, "p0-2-5-3-9-4,6,9");
   assert.equal(
@@ -415,6 +416,9 @@ function settleInteractive(state) {
   assert.match(board, /holdHop/, "PixelBoard must honor holdHop until dice animation completes");
   const hud = readFileSync(new URL("../src/ui/GameHud.tsx", import.meta.url), "utf8");
   assert.match(hud, /canBuyMarketCard \?/, "manual end-turn remains only for black-market skip");
+  assert.match(hud, /className="dice-cup"/, "HUD must render the transparent dice cup");
+  assert.match(hud, /onDiceCupComplete/, "HUD dice cup must report completion into the holdHop lifecycle");
+  assert.match(app, /onDiceCupComplete=\{\(\) => diceAnimRef\.current\?\.complete\(\)\}/, "App must release hops when the dice cup finishes");
   console.log("AUTO: dice animation hook sequencing OK");
 }
 

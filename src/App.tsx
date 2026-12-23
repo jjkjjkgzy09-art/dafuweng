@@ -365,6 +365,7 @@ export default function App() {
         toast={toast}
         diceFx={diceFx}
         landingHold={landingHold}
+        onDiceCupComplete={() => diceAnimRef.current?.complete()}
         onMute={() => {
           const next = !muted;
           setMutedState(next);

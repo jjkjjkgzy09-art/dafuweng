@@ -9,6 +9,7 @@ import {
   LOTTERY_WIN_COUNT,
   MAX_BUILDING_LEVEL,
   MAX_ROUNDS,
+  DICE_ANIMATION_MS,
   SPORTS_BET_AMOUNT,
   avatarEmojiOf,
   contrastInkOf,
@@ -229,6 +230,7 @@ export function GameHud({
   toast,
   diceFx,
   landingHold = false,
+  onDiceCupComplete,
   onMute,
   onCamera,
   onRoll,
@@ -263,6 +265,7 @@ export function GameHud({
   toast: string;
   diceFx: { a: number; b: number; total: number } | null;
   landingHold?: boolean;
+  onDiceCupComplete?: () => void;
   onMute: () => void;
   onCamera: (type: "fit" | "me" | "turn" | "in" | "out") => void;
   onRoll: () => void;
@@ -311,6 +314,8 @@ export function GameHud({
   const [cashPulse, setCashPulse] = useState<"in" | "out" | null>(null);
   const seenCashRef = useRef<Set<string> | null>(null);
   const cashPulseTimer = useRef<number | null>(null);
+  const onDiceCupCompleteRef = useRef(onDiceCupComplete);
+  onDiceCupCompleteRef.current = onDiceCupComplete;
   const inspectPlayer = state.players.find((p) => p.id === inspectId) ?? me;
   const viewingSelf = !inspectPlayer || inspectPlayer.id === youId;
   const activeIds = useMemo(() => activeTileIdsOf(state), [state.activeTileIds, state.round]);
@@ -501,6 +506,14 @@ export function GameHud({
   useEffect(() => {
     onBlockingUiChange?.(blockingUi);
   }, [blockingUi, onBlockingUiChange]);
+
+  useEffect(() => {
+    if (!diceFx) return;
+    const timer = window.setTimeout(() => {
+      onDiceCupCompleteRef.current?.();
+    }, DICE_ANIMATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [diceFx]);
 
   useEffect(() => {
     return () => onBlockingUiChange?.(false);
