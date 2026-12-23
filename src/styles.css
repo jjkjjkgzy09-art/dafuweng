@@ -2526,3 +2526,31 @@ button.picked, .avatar-pick button.picked { outline: 3px solid #c44536; }
 .game-root[data-board-view="detail"] .turn-strip { display: none; }
 .game-root[data-board-view="detail"] .turn-hint { top: calc(124px + var(--safe-top)); font-size: 13px; padding: 4px 7px; }
 .game-root[data-board-view="detail"] .player-rail.collapsed ~ .turn-hint { top: calc(74px + var(--safe-top)); }
+
+
+/* Compact player cards: keep cash on its own line and preserve seat colors. */
+.game-root[data-board-view="overview"] .player-rail[data-player-count="2"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.game-root[data-board-view="overview"] .player-rail[data-player-count="4"] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.game-root[data-board-view] .player-chip { border-width: 1px; overflow: hidden; }
+.game-root[data-board-view] .player-chip-main { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-width: 0; padding: 0; }
+.game-root[data-board-view] .player-chip-name { min-width: 0; width: 100%; justify-content: center; }
+.game-root[data-board-view] .player-name-text { flex: 0 1 auto; min-width: 0; }
+.game-root[data-board-view] .player-chip-main .player-cash { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.game-root[data-board-view] .player-chip.active { outline: 2px solid #e4a936; outline-offset: -2px; background: #fff0ba; }
+/* Transparent pixel-style dice cup. Result is authoritative, never randomized here. */
+.hud .dice-fx { min-width: 0; width: 144px; padding: 6px; border: 0; background: transparent; box-shadow: none; gap: 4px; pointer-events: none; animation: none; }
+.dice-cup { position: relative; width: 116px; height: 100px; transform-origin: 50% 85%; animation: cup-shake 1.6s ease-out both; }
+.dice-cup-base { position: absolute; inset: auto 0 0; height: 18px; background: #647f83; border: 3px solid #354f55; border-radius: 25%; box-shadow: 0 4px 0 #243a4055; }
+.dice-cup-glass { position: absolute; inset: 4px 5px 8px; border: 3px solid #729ba3; border-top: 5px solid #b6dce0; border-radius: 12px 12px 8px 8px; background: linear-gradient(90deg,#d8f7ff55 0 9%,#ffffffbb 9% 13%,#c5eef51a 13% 85%,#e5fbff88 85% 90%,#b7e3ed44 90%); box-shadow: inset 0 -4px 0 #9ac8cf66; }
+.dice-cup-dice { position: absolute; inset: 0 8px 12px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; }
+.cup-die { display: block; width: 36px; height: 36px; padding: 4px; border: 2px solid #695a48; border-radius: 4px; background: #fff9e9; box-shadow: 2px 3px 0 #9c8a72; animation: cup-die-tumble 1.6s ease-out both; }
+.cup-die:nth-child(2) { animation-direction: normal; --spin: -1; }
+.cup-die-face { display: grid; width: 100%; height: 100%; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr); place-items: center; }
+.cup-die-face i { width: 5px; height: 5px; background: #49372b; border-radius: 1px; visibility: hidden; }
+.cup-die-face[data-face="1"] i:nth-child(5), .cup-die-face[data-face="2"] i:is(:nth-child(1),:nth-child(9)), .cup-die-face[data-face="3"] i:is(:nth-child(1),:nth-child(5),:nth-child(9)), .cup-die-face[data-face="4"] i:is(:nth-child(1),:nth-child(3),:nth-child(7),:nth-child(9)), .cup-die-face[data-face="5"] i:is(:nth-child(1),:nth-child(3),:nth-child(5),:nth-child(7),:nth-child(9)), .cup-die-face[data-face="6"] i:is(:nth-child(1),:nth-child(3),:nth-child(4),:nth-child(6),:nth-child(7),:nth-child(9)) { visibility: visible; }
+.cup-die-face[data-face="1"] i { background: #b94335; }
+.hud .dice-fx-total { font-size: 20px; line-height: 1.2; min-width: 30px; padding: 2px 7px; text-align: center; color: #493725; background: #fff4d8; border: 2px solid #8b663e; border-radius: 4px; animation: cup-result 2s linear both; }
+@keyframes cup-shake { 0%,100% {transform: none} 10%,30%,50%,70% {transform: translate(-5px,-5px) rotate(-12deg)} 20%,40%,60%,80% {transform: translate(5px,-9px) rotate(12deg)} 90% {transform: rotate(-4deg)} }
+@keyframes cup-die-tumble { 0%,100% {transform: none} 15%,45%,75% {transform: translateY(-30px) rotate(calc(var(--spin,1)*100deg))} 30%,60%,90% {transform: translateY(-8px) rotate(calc(var(--spin,1)*-55deg))} }
+@keyframes cup-result { 0%,79% {opacity: 0} 80%,100% {opacity: 1} }
+@media (prefers-reduced-motion: reduce) { .dice-cup,.cup-die { animation: none; } }
